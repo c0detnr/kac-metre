@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deneme: kamera, vakit, hava, prop</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+  pre { position: fixed; left: 8px; top: 8px; margin: 0; color: #9aa; font: 11px monospace; pointer-events: none; }
+  i { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #ccc; }
+</style>
+<canvas></canvas><i></i>
+<pre></pre>
+<script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { createRender } from '../src/render.js';
+import { createProps } from '../src/props.js';
+import { createSoldier } from '../src/soldier.js';
+
+// ?time=evening&weather=dry&mode=aim&map=forest&yaw=0&pitch=0
+const query = new URLSearchParams(location.search);
+const canvas = document.querySelector('canvas'), info = document.querySelector('pre');
+const render = createRender(canvas), { scene } = render;
+const map = query.get('map') === 'forest' ? (await import('../src/forest.js')).createForest(scene) : (await import('../src/world.js')).createWorld(scene);
+const groundY = (x, z = 0) => map.groundY(x, z);
+const props = createProps(scene, { groundY });
+
+const state = { x: Number(query.get('x') ?? map.start ?? 40), time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'rain', mode: query.get('mode') ?? 'cover', yaw: Number(query.get('yaw') ?? 0), pitch: Number(query.get('pitch') ?? 0), suppress: 0 };
+const mood = () => render.setMood(state);
+mood();
+
+const at = new THREE.Vector3(), from = new THREE.Vector3(), dir = new THREE.Vector3();
+const stand = (side, x, z, pose, angle) => {
+  const s = createSoldier({ side, seed: Math.abs(x * 7 + z) | 0, groundY });
+  s.group.position.set(x, groundY(x, z), z);
+  s.setFacing(angle, true); s.setState(pose);
+  scene.add(s.group);
+  return s;
+};
+const man = stand('player', state.x, 0, 'aim', Math.PI / 2);
+const enemies = [[-1.5, -12], [2.5, -25], [-3.5, -25], [0.8, -40], [5, -40]].map(([dx, z]) => stand('enemy', state.x + dx, z, 'aim', -Math.PI / 2));
+const wall = new THREE.Mesh(new THREE.BoxGeometry(2, 1.2, 0.3), new THREE.MeshStandardMaterial({ color: 0x5b553f, roughness: 0.9 }));
+wall.castShadow = wall.receiveShadow = true;
+wall.position.set(state.x, groundY(state.x) + 0.6, -0.9);
+scene.add(wall);
+props.add({ type: 'barrel', x: state.x + 3, z: -6, rot: 0 });
+props.add({ type: 'crate', x: state.x - 3, z: -6, rot: 0.3 });
+props.add({ type: 'vehicle', x: state.x + 7, z: -16, rot: 2.6 });
+['mg', 'shotgun', 'launcher', 'ammo'].forEach((weapon, i) => props.drop({ weapon, x: state.x + [-2.4, -1.4, 1.5, 2.5][i], z: -0.6 }));
+
+const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
+const keys = {
+  Digit1: () => { state.time = cycle(['morning', 'noon', 'evening', 'night'], state.time); mood(); },
+  Digit2: () => { state.weather = cycle(['dry', 'rain', 'storm', 'fog'], state.weather); mood(); },
+  Digit3: () => { state.mode = cycle(['cover', 'aim', 'run', 'dead'], state.mode); },
+  KeyS: () => render.setSuppress(state.suppress = (state.suppress + 0.5) % 1.5),
+  KeyF: () => { render.flash(man.muzzle(at), 0xffb060, 50, 0.08); render.kick(1); man.kick(); },
+  KeyG: () => render.flare(state.x + 3),
+  KeyE: () => { for (const p of props.list) props.explode(p); render.flash(at.set(state.x + 3, 1, -6), 0xff7a2c, 600, 0.7); render.shake(0.7); },
+};
+addEventListener('keydown', (e) => { if (!e.repeat) keys[e.code]?.(); });
+addEventListener('resize', render.resize);
+canvas.addEventListener('pointermove', (e) => { state.yaw = (e.clientX / innerWidth - 0.5) * 1.8; state.pitch = 0.12 - (e.clientY / innerHeight - 0.5) * 0.9; });
+
+/** Işın her modda ekran ortasıyla aynı olmalı; sapma piksel/ekran oranı olarak döner. */
+function checkAim() {
+  render.aimRay(from, dir);
+  const p = at.copy(from).addScaledVector(dir, 30).project(render.camera);
+  return Math.hypot(p.x, p.y);
+}
+
+let last = performance.now(), frames = 0, since = last;
+function step(dt, t) {
+  man.setState(state.mode === 'aim' ? 'aim' : 'crouch');
+  render.setView({ x: state.x, y: groundY(state.x), mode: state.mode, yaw: state.yaw, pitch: state.pitch });
+  map.update(dt, t, state.x);
+  render.update(dt, t);
+  render.aimRay(from, dir);
+  man.aimAt(at.copy(from).addScaledVector(dir, 25));
+  man.update(dt);
+  for (const e of enemies) { e.aimAt(at.set(state.x, 1.4, 0)); e.update(dt); }
+  props.update(dt);
+}
+function frame(now) {
+  step(Math.min((now - last) / 1000, 1 / 30), now / 1000);
+  last = now;
+  render.render();
+  frames++;
+  if (now - since > 500) {
+    const { calls, triangles } = render.renderer.info.render;
+    info.textContent = `${state.time} ${state.weather} ${state.mode}  ${Math.round(frames * 1000 / (now - since))} fps  ${calls} çizim  ${triangles} üçgen\n1 vakit  2 hava  3 kamera  F ateş  E patlat  G fişek  S bastırılma  fare bakış`;
+    frames = 0; since = now;
+  }
+}
+info.hidden = query.get('hud') === '0';
+render.renderer.setAnimationLoop(frame);
+window.__dev = { render, props, state, mood, keys, checkAim, step };
+</script>
+</html>

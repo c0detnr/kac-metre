@@ -1,6 +1,22 @@
 // render.js ve world.js'in ortak gölgelendirici parçaları.
 import * as THREE from 'three';
 
+// Vakit ve hava. Düz nesneler: three.js uniform klonlarken bunları kopyalamaz, bütün malzemeler aynı değeri okur.
+export const mood = {
+  uMoodFog: { value: { x: 0.012, y: 0.05, z: 22, w: 0 } }, // sabit yoğunluk, alçak yoğunluk, ufuk pusunun inceliği
+  uSunDir: { value: { x: -0.42, y: 0.40, z: -0.82, w: 26 } }, // güneş ya da ay; w: hâlenin darlığı
+  uSunGlow: { value: { x: 0, y: 0, z: 0 } },
+  uWet: { value: { x: 1, y: 1 } }, // ıslaklık, yağmur halkası
+};
+const MOOD_FOG = { uMoodFog: mood.uMoodFog, uSunDir: mood.uSunDir, uSunGlow: mood.uSunGlow };
+Object.assign(THREE.UniformsLib.fog, MOOD_FOG);
+for (const lib of Object.values(THREE.ShaderLib)) if (lib.uniforms.fogColor) Object.assign(lib.uniforms, MOOD_FOG);
+const SUN = /* glsl */`
+uniform vec4 uSunDir;
+uniform vec3 uSunGlow;
+vec3 sunGlow(vec3 dir) { return uSunGlow * pow(max(dot(dir, uSunDir.xyz), 0.0), uSunDir.w); }
+`;
+
 // Yangınlar z=-130 düzleminde; hem gökyüzü hem sis aynı fonksiyonu kullanır ki dikiş görünmesin.
 const FIRE = /* glsl */`
 float fireBlob(vec2 p, vec3 f) { // f: x, genişlik, güç
@@ -33,8 +49,9 @@ THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
   uniform vec3 fogColor;
   uniform float fogNear;
   uniform float fogFar;
+  uniform vec4 uMoodFog;
   varying vec3 vFogWorld;
-  ${FIRE}
+  ${FIRE}${SUN}
   float fogHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 17.0); }
   float fogNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -51,9 +68,11 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
     float drift = fogNoise(q) * 0.65 + fogNoise(q * 2.3 + 7.0) * 0.35;
     float low = exp(-max(vFogWorld.y, 0.0) * 0.32);
     behind += 2.4 * smoothstep(0.3, 1.1, behind) * low; // siper içindeki pus: çömelen asker duvardan ayrılsın
-    float amount = 1.0 - exp(-behind * (0.022 + 0.085 * low * drift));
+    // 41 m'den sonra yerdeki pus koyulaşır: uzak düşman çamura değil açık fona düşer.
+    float amount = 1.0 - exp(-(behind * uMoodFog.x + (behind + 2.5 * max(behind - 41.0, 0.0)) * uMoodFog.y * low * drift));
     amount = max(amount, 0.10 * drift * exp(-max(vFogWorld.y, 0.0) * 2.5) * step(vFogWorld.z, 2.0));
-    vec3 tint = fogColor + FIRE_COLOR * glow * fogFar * fireGlow(cameraPosition, normalize(vFogWorld - cameraPosition));
+    vec3 look = normalize(vFogWorld - cameraPosition);
+    vec3 tint = fogColor + glow * (FIRE_COLOR * fogFar * fireGlow(cameraPosition, look) + 0.55 * sunGlow(look));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, tint, amount);
   }
 #endif
@@ -104,8 +123,8 @@ export const noiseTexture = makeNoise();
 
 function inject(material, uniforms, edits) {
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nuniform float uTime;');
+    Object.assign(shader.uniforms, uniforms, { uWet: mood.uWet });
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNoise;\nuniform float uTime;\nuniform vec2 uWet;');
     for (const [chunk, code] of Object.entries(edits)) shader.fragmentShader = shader.fragmentShader.replace(`#include <${chunk}>`, `#include <${chunk}>\n${code}`);
   };
   material.customProgramCacheKey = () => Object.values(edits).join('');
@@ -136,21 +155,21 @@ export function mudMaterial(uTime) {
       vec4 mudC = texture2D(uNoise, mudP * 0.81 + mudA.rg * 0.15);
       vec3 mudN = normalize(cross(dFdx(vFogWorld), dFdy(vFogWorld)));
       float flatness = smoothstep(0.90, 0.985, abs(mudN.y));
-      float puddle = smoothstep(0.555, 0.585, mudA.a * 0.6 + (1.0 - mudB.r) * 0.4) * flatness * step(-40.0, vFogWorld.z);
-      float wetness = smoothstep(0.35, 0.65, mudB.a * 0.6 + mudA.r * 0.4);
+      float puddle = smoothstep(0.555, 0.585, mudA.a * 0.6 + (1.0 - mudB.r) * 0.4 - (1.0 - uWet.x) * 0.07) * flatness * step(-40.0, vFogWorld.z);
+      float wetness = smoothstep(0.35, 0.65, mudB.a * 0.6 + mudA.r * 0.4) * uWet.x;
       diffuseColor.rgb = mix(vec3(0.078, 0.053, 0.031), vec3(0.030, 0.021, 0.013), wetness) * (0.2 + 1.6 * mudC.r);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.013, 0.012), puddle);
       diffuseColor.rgb *= mix(0.4, 1.0, smoothstep(0.25, 0.75, abs(mudN.y)));`,
     roughnessmap_fragment: 'roughnessFactor = mix(clamp(mix(0.95, 0.5, wetness) - smoothstep(0.52, 0.72, mudC.a) * 0.35, 0.3, 1.0), 0.27, puddle);',
     // Sıyırma açısında çamur bembeyaz parlamasın (kar gibi duruyordu); parlaklık suda ve ıslak lekelerde kalsın.
-    lights_physical_fragment: 'material.specularF90 = mix(0.12 + 0.28 * wetness, 1.0, puddle);',
+    lights_physical_fragment: 'material.specularF90 = mix(0.05 + 0.12 * wetness, 0.8, puddle);',
     // Fişek ve ay alçaktan gelir: yansıma tavana vurmasın, parlak kalan yalnızca su olsun.
     lights_fragment_end: /* glsl */`
-      { vec3 s = reflectedLight.directSpecular * mix(0.3, 0.8, puddle);
-        reflectedLight.directSpecular = s / (1.0 + mix(9.0, 2.5, puddle) * max(s.r, max(s.g, s.b))); }`,
+      { vec3 s = reflectedLight.directSpecular * mix(0.12, 0.42, puddle);
+        reflectedLight.directSpecular = s / (1.0 + mix(16.0, 5.0, puddle) * max(s.r, max(s.g, s.b))); }`,
     normal_fragment_maps: /* glsl */`
       vec2 slope = (mudA.gb - 0.5) * 0.35 + (mudB.bg - 0.5) * 0.9 + (mudC.gb - 0.5) * 1.5 + (texture2D(uNoise, mudP * 2.9).gb - 0.5) * 1.1;
-      slope = mix(slope, rainRings(mudP) * 0.22 + (mudC.gb - 0.5) * vec2(0.05, 0.16), puddle);
+      slope = mix(slope, rainRings(mudP) * 0.22 * uWet.y + (mudC.gb - 0.5) * vec2(0.05, 0.16), puddle);
       normal = normalize(normal - (viewMatrix * vec4(slope.x, -0.25 * slope.y, slope.y, 0.0)).xyz * (1.0 - 0.6 * smoothstep(8.0, 40.0, -vFogWorld.z)));`,
   });
 }
@@ -165,7 +184,7 @@ export function grimy(material, uTime) {
       float splash = (1.0 - smoothstep(0.0, 0.55, vFogWorld.y - 0.5 * grimeA.a)) * step(-3.0, vFogWorld.z);
       diffuseColor.rgb *= mix(1.3, 0.5, grime);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.037, 0.028), splash * 0.75);`,
-    roughnessmap_fragment: 'roughnessFactor = clamp(roughnessFactor - 0.38 * smoothstep(0.4, 0.62, grimeB.r), 0.34, 1.0);',
+    roughnessmap_fragment: 'roughnessFactor = clamp(roughnessFactor - 0.38 * uWet.x * smoothstep(0.4, 0.62, grimeB.r), 0.34, 1.0);',
   });
 }
 
@@ -181,10 +200,10 @@ export const skyShader = {
   fragmentShader: /* glsl */`
     uniform sampler2D uNoise;
     uniform float uTime, uFlicker;
-    uniform vec3 uHorizon;
-    uniform vec4 uBlast; // x, y, yarıçap, güç
+    uniform vec3 uHorizon, uGap, uCloud, uLift; // uLift: fişek ve şimşeğin buluta verdiği ışık
+    uniform vec4 uMoodFog, uBlast; // x, y, yarıçap, güç
     varying vec3 vDir;
-    ${FIRE}
+    ${FIRE}${SUN}
     void main() {
       vec3 d = normalize(vDir);
       float up = max(d.y, 0.0);
@@ -192,10 +211,8 @@ export const skyShader = {
       float big = texture2D(uNoise, uv + uTime * vec2(0.0016, 0.0005)).r;
       float small = texture2D(uNoise, uv * 2.7 + uTime * vec2(0.0034, 0.0) + big * 0.12).a;
       float cloud = smoothstep(0.36, 0.62, big * 0.62 + small * 0.38);
-      vec3 moonDir = normalize(vec3(-0.42, 0.40, -0.82));
-      float moon = pow(max(dot(d, moonDir), 0.0), 26.0);
-      vec3 sky = mix(vec3(0.005, 0.008, 0.0105), vec3(0.062, 0.078, 0.081), cloud);
-      sky += vec3(0.075, 0.095, 0.105) * moon * (1.15 - cloud);
+      vec3 glow = sunGlow(d);
+      vec3 sky = mix(uGap, uCloud, cloud) + glow * (1.15 - 0.5 * cloud);
       float fire = fireGlow(cameraPosition, d) * uFlicker;
       // Bulutun altı yangını, duman sütunu ise karanlığı taşır.
       sky += FIRE_COLOR * fire * (0.55 + 0.9 * cloud);
@@ -207,11 +224,11 @@ export const skyShader = {
         float c = (p.x - x0 - h * 0.45 - (n - 0.5) * 22.0) / width;
         sky *= 1.0 - 0.72 * exp(-c * c) * exp(-h * 0.012) * smoothstep(0.0, 8.0, h) * smoothstep(0.25, 0.6, n + 0.15);
       }
-      sky += max(uHorizon - vec3(0.040, 0.050, 0.052), 0.0) * 1.2; // fişek bulutu da aydınlatır
+      sky += uLift * (0.5 + 1.2 * cloud);
       vec2 b = (p - uBlast.xy) / uBlast.z;
       sky += vec3(0.75, 0.50, 0.30) * uBlast.w * exp(-dot(b, b)) * (0.5 + cloud);
-      vec3 horizon = uHorizon + FIRE_COLOR * fire;
-      gl_FragColor = vec4(mix(sky, horizon, exp(-up * 22.0)), 1.0);
+      vec3 horizon = uHorizon + FIRE_COLOR * fire + 0.55 * glow;
+      gl_FragColor = vec4(mix(sky, horizon, exp(-up * uMoodFog.z)), 1.0);
     }`,
 };
 
@@ -220,24 +237,23 @@ export const LIGHTS = 4;
 export const rainShader = {
   vertexShader: /* glsl */`
     attribute vec4 aSeed;
-    uniform float uTime;
-    uniform vec3 uCenter, uSize, uLightPos[${LIGHTS}], uLightColor[${LIGHTS}], uFlarePos, uFlareColor;
+    uniform float uTime, uWind;
+    uniform vec3 uCenter, uSize, uRainColor, uLightPos[${LIGHTS}], uLightColor[${LIGHTS}], uFlarePos, uFlareColor;
     varying vec3 vColor;
     varying float vAlong;
     void main() {
-      float speed = 11.0 + aSeed.w * 4.0;
-      vec3 vel = vec3(-1.7, -speed, 0.0);
-      vec3 p = aSeed.xyz * uSize + vel * uTime;
-      p.xy = mod(p.xy - uCenter.xy, uSize.xy) + uCenter.xy - uSize.xy * 0.5;
-      // Yürüme şeridi (-2.2..1.6) boş: sığınakların içine yağmasın.
-      p.z = aSeed.z < 0.6 ? mix(-13.0, -2.2, aSeed.z / 0.6) : mix(1.6, 7.0, (aSeed.z - 0.6) / 0.4);
-      vec3 light = vec3(0.030, 0.037, 0.040);
-      for (int i = 0; i < ${LIGHTS}; i++) { vec3 d = uLightPos[i] - p; light += uLightColor[i] * 0.010 / (0.6 + dot(d, d)); }
-      vec3 fd = uFlarePos - p; light += uFlareColor * 0.55 / (1.0 + 0.012 * dot(fd, fd));
-      vColor = light * (0.5 + aSeed.w);
+      vec3 vel = vec3(-uWind, -11.0 - aSeed.w * 4.0, uWind * 0.3);
+      // Damla dünyada durur, kutu kamerayla gezer: kamera oynayınca yağmur sürüklenmez.
+      vec3 p = mod(aSeed.xyz * uSize + vel * uTime - uCenter, uSize) + uCenter - uSize * 0.5;
+      vec3 light = uRainColor;
+      for (int i = 0; i < ${LIGHTS}; i++) { vec3 d = uLightPos[i] - p; light += uLightColor[i] * 0.008 / (0.8 + dot(d, d)); }
+      vec3 fd = uFlarePos - p; light += uFlareColor * 0.14 / (1.0 + 0.012 * dot(fd, fd));
+      float dist = distance(cameraPosition, p);
+      // Yakın damla ekranda kalın dikine çizgi olur: 3 m'den yakını çizilmez.
+      vColor = light * (0.25 + 0.6 * aSeed.w) * smoothstep(3.0, 6.5, dist);
       vAlong = position.y;
       vec3 dir = normalize(vel), side = normalize(cross(dir, cameraPosition - p));
-      p += dir * position.y * (0.28 + 0.3 * aSeed.w) + side * position.x * 0.0075;
+      p += dir * position.y * (0.22 + 0.25 * aSeed.w) + side * position.x * 0.0006 * dist;
       gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     }`,
   fragmentShader: /* glsl */`
@@ -269,7 +285,7 @@ export const finalShader = {
     uniform sampler2D tScene, tBloom, tDepth, uNoise;
     uniform mat4 uInvViewProj;
     uniform vec3 uCam, uLightPos[${LIGHTS}], uLightColor[${LIGHTS}], uFlarePos, uFlareColor;
-    uniform float uTime, uHurt, uFade, uAspect;
+    uniform float uTime, uHurt, uSuppress, uFade, uAspect;
     varying vec2 vUv;
 
     // Işığın sis içindeki parıltısı: bakış ışını boyunca 1/r² integralinin kapalı çözümü.
@@ -280,6 +296,15 @@ export const finalShader = {
     }
     void main() {
       vec3 c = texture2D(tScene, vUv).rgb;
+      float squeeze = 0.0; // bastırılma: görüş kenardan daralır, daralan yer bulanır
+      if (uSuppress > 0.0) {
+        squeeze = uSuppress * smoothstep(0.34 - 0.24 * uSuppress, 0.68 - 0.12 * uSuppress, length((vUv - 0.5) * vec2(mix(1.0, uAspect, 0.5), 1.0)));
+        for (int i = 0; i < 8; i++) {
+          float a = float(i) * 2.4;
+          c += min(texture2D(tScene, vUv + vec2(cos(a) / uAspect, sin(a)) * (0.004 + 0.0014 * float(i)) * squeeze).rgb, vec3(8.0));
+        }
+        c /= 9.0;
+      }
       vec4 wp = uInvViewProj * vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2.0 - 1.0, 1.0);
       vec3 ray = wp.xyz / wp.w - uCam;
       float len = length(ray);
@@ -298,7 +323,7 @@ export const finalShader = {
 
       vec2 v = (vUv - 0.5) * vec2(mix(1.0, uAspect, 0.35), 1.0);
       float edge = dot(v, v);
-      c *= 1.0 - 0.75 * smoothstep(0.10, 0.75, edge);
+      c *= (1.0 - 0.75 * smoothstep(0.10, 0.75, edge)) * (1.0 - 0.88 * squeeze);
 
       // Tepe sıkıştırma tonu korur: patlama limon sarısına değil turuncudan beyaza gider.
       c *= 1.95 / (1.0 + 0.14 * max(c.r, max(c.g, c.b)));
