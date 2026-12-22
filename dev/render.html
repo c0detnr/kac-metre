@@ -8,6 +8,7 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   canvas { display: block; width: 100%; height: 100%; }
   pre { position: fixed; left: 8px; top: 8px; margin: 0; color: #9aa; font: 11px monospace; pointer-events: none; }
+  i[hidden] { display: none; }
   i { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #ccc; }
 </style>
 <canvas></canvas><i></i>
@@ -21,13 +22,13 @@ import { createSoldier } from '../src/soldier.js';
 
 // ?time=evening&weather=dry&mode=aim&map=forest&yaw=0&pitch=0
 const query = new URLSearchParams(location.search);
-const canvas = document.querySelector('canvas'), info = document.querySelector('pre');
+const canvas = document.querySelector('canvas'), dotEl = document.querySelector('i'), info = document.querySelector('pre');
 const render = createRender(canvas), { scene } = render;
 const map = query.get('map') === 'forest' ? (await import('../src/forest.js')).createForest(scene) : (await import('../src/world.js')).createWorld(scene);
 const groundY = (x, z = 0) => map.groundY(x, z);
 const props = createProps(scene, { groundY });
 
-const state = { x: Number(query.get('x') ?? map.start ?? 40), time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'rain', mode: query.get('mode') ?? 'cover', yaw: Number(query.get('yaw') ?? 0), pitch: Number(query.get('pitch') ?? 0), zoom: Number(query.get('zoom') ?? 0), suppress: 0 }; // zoom 0: dürbün 4, diğerleri 1
+const state = { x: Number(query.get('x') ?? map.start ?? 40), time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'rain', mode: query.get('mode') ?? 'cover', yaw: Number(query.get('yaw') ?? 0), pitch: Number(query.get('pitch') ?? 0), zoom: Number(query.get('zoom') ?? 0), optic: query.get('optic') ?? 'sniper', suppress: 0 }; // zoom 0: nişangâhın kendi büyütmesi
 const mood = () => render.setMood(state);
 mood();
 
@@ -55,6 +56,7 @@ const keys = {
   Digit1: () => { state.time = cycle(['morning', 'noon', 'evening', 'night'], state.time); mood(); },
   Digit2: () => { state.weather = cycle(['dry', 'rain', 'storm', 'fog'], state.weather); mood(); },
   Digit3: () => { state.mode = cycle(['cover', 'aim', 'scope', 'run', 'dead'], state.mode); },
+  Digit4: () => { state.optic = cycle(['iron', 'reddot', 'holo', 'x2', 'x3', 'aug', 'sniper'], state.optic); },
   KeyS: () => render.setSuppress(state.suppress = (state.suppress + 0.5) % 1.5),
   KeyF: () => { render.flash(man.muzzle(at), 0xffb060, 50, 0.08); render.kick(1); man.kick(); },
   KeyG: () => render.flare(state.x + 3),
@@ -73,13 +75,15 @@ function checkAim() {
 
 let last = performance.now(), frames = 0, since = last;
 function step(dt, t) {
+  dotEl.hidden = state.mode === 'scope';
   man.setState(state.mode === 'aim' || state.mode === 'scope' ? 'aim' : 'crouch');
-  render.setView({ x: state.x, y: groundY(state.x), mode: state.mode, yaw: state.yaw, pitch: state.pitch, zoom: state.zoom || (state.mode === 'scope' ? 4 : 1) });
+  render.setView({ x: state.x, y: groundY(state.x), mode: state.mode, yaw: state.yaw, pitch: state.pitch, optic: state.optic, zoom: state.zoom || undefined });
   map.update(dt, t, state.x);
   render.update(dt, t);
   render.aimRay(from, dir);
   man.aimAt(at.copy(from).addScaledVector(dir, 25));
   man.update(dt);
+  man.group.visible = !render.scoped;
   for (const e of enemies) { e.aimAt(at.set(state.x, 1.4, 0)); e.update(dt); }
   props.update(dt);
 }
@@ -90,7 +94,7 @@ function frame(now) {
   frames++;
   if (now - since > 500) {
     const { calls, triangles } = render.renderer.info.render;
-    info.textContent = `${state.time} ${state.weather} ${state.mode}  ${Math.round(frames * 1000 / (now - since))} fps  ${calls} çizim  ${triangles} üçgen\n1 vakit  2 hava  3 kamera  F ateş  E patlat  G fişek  S bastırılma  fare bakış`;
+    info.textContent = `${state.time} ${state.weather} ${state.mode}  ${Math.round(frames * 1000 / (now - since))} fps  ${calls} çizim  ${triangles} üçgen\n1 vakit  2 hava  3 kamera  4 nişangâh  F ateş  E patlat  G fişek  S bastırılma  fare bakış`;
     frames = 0; since = now;
   }
 }

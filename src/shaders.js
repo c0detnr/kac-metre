@@ -281,10 +281,156 @@ export const brightShader = {
     }`,
 };
 
+// Nişangâhlar. blur: tüpün dışı bulanır; tint: cam rengi ve yansıma; gain: camın aydınlattığı pay.
+// Birim: ekranın kısa kenarı 1, orta (0,0), yukarı +y. Doku ±0.6'yı kaplar, ötesinde kenar satırı uzar.
+export const OPTICS = {
+  iron: { zoom: 1, blur: 0, tint: 0, gain: 1 },
+  reddot: { zoom: 1, blur: 0, tint: 0.45, gain: 1 },
+  holo: { zoom: 1, blur: 0, tint: 0.6, gain: 1 },
+  x2: { zoom: 2, blur: 1, tint: 0.5, gain: 1.2 },
+  x3: { zoom: 3, blur: 1, tint: 0.5, gain: 1.3 },
+  aug: { zoom: 1.5, blur: 1, tint: 0.6, gain: 1.1 },
+  sniper: { zoom: 4, blur: 1, tint: 0, gain: 1.4 },
+};
+const OPTIC_PX = 1024;
+const opticTexture = (premultiplyAlpha) => {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = OPTIC_PX;
+  const tex = new THREE.CanvasTexture(canvas);
+  Object.assign(tex, { premultiplyAlpha, generateMipmaps: false, minFilter: THREE.LinearFilter });
+  return tex;
+};
+export const opticBody = opticTexture(true); // gövde: renk + örtme
+export const opticMark = opticTexture(false); // R koyu çizgi, G ışıklı işaret, B cam
+
+/** İki dokuyu seçilen nişangâha göre yeniden çizer; shader değişmez, bu yüzden derleme takılması olmaz. */
+export function drawOptic(name) {
+  const TAU = Math.PI * 2;
+  const open = (canvas) => {
+    const g = canvas.getContext('2d'), n = canvas.width;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.clearRect(0, 0, n, n);
+    g.setTransform(n / 1.2, 0, 0, -n / 1.2, n / 2, n / 2);
+    return g;
+  };
+  const body = open(opticBody.image), mark = open(opticMark.image);
+  const ring = (g, r, w, style, x = 0, y = 0) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.lineWidth = w; g.strokeStyle = style; g.stroke(); };
+  const disc = (g, r, style, x = 0, y = 0) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = style; g.fill(); };
+  const poly = (g, style, ...p) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); g.closePath(); g.fillStyle = style; g.fill(); };
+  const line = (g, w, style, ...p) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) i ? g.lineTo(p[i], p[i + 1]) : g.moveTo(p[i], p[i + 1]); g.lineWidth = w; g.strokeStyle = style; g.stroke(); };
+  const fade = (g, r0, r1, a, b) => { const f = g.createRadialGradient(0, 0, r0, 0, 0, r1); f.addColorStop(0, a); f.addColorStop(1, b); return f; };
+  // Göze yakın parçalar: küçük tuvale çizip büyütmek her tarayıcıda çalışan bulanıklıktır
+  const blurred = (n, draw) => {
+    const small = document.createElement('canvas');
+    small.width = small.height = n;
+    draw(open(small));
+    body.save(); body.setTransform(1, 0, 0, 1, 0, 0);
+    body.imageSmoothingQuality = 'high';
+    body.drawImage(small, 0, 0, OPTIC_PX, OPTIC_PX);
+    body.restore();
+  };
+  // Silahın üst hattı: ekranın altına doğru genişler
+  const receiver = (top, half, base = '#1d1f1e', edge = '#3a3d3b') => blurred(72, (g) => {
+    poly(g, base, -half, top, half, top, half * 2.3, -0.62, -half * 2.3, -0.62);
+    poly(g, edge, -half * 0.55, top, half * 0.55, top, half * 0.9, -0.62, -half * 0.9, -0.62);
+    for (let i = 0; i < 4; i++) { const y = top - 0.03 - i * i * 0.018 - i * 0.03; line(g, 0.012 + i * 0.005, base, -half * 1.6, y, half * 1.6, y); }
+  });
+  // İnce uzun işaretler açık zeminde koyu, karanlıkta belli belirsiz kırmızı
+  const etch = (w, ...p) => { line(mark, w, '#f00', ...p); line(mark, w, 'rgba(255,90,0,1)', ...p); };
+
+  mark.save(); mark.setTransform(1, 0, 0, 1, 0, 0); mark.fillStyle = '#000'; mark.fillRect(0, 0, OPTIC_PX, OPTIC_PX); mark.restore();
+  mark.globalCompositeOperation = 'lighter'; // kanallar birbirini silmesin
+  const glassDisc = (r0, r1) => { mark.fillStyle = fade(mark, r0, r1, '#00f', '#000'); mark.fillRect(-0.6, -0.6, 1.2, 1.2); };
+  const dot = (r) => { disc(mark, r * 3, fade(mark, r * 0.8, r * 3, 'rgba(0,255,0,0.28)', 'rgba(0,255,0,0)')); disc(mark, r, '#0f0'); };
+  // Tüpün içi: kenara doğru kararır
+  const tube = (r, dark = 0.9) => { body.fillStyle = fade(body, r * 0.76, r, 'rgba(0,0,0,0)', `rgba(0,0,0,${dark})`); body.beginPath(); body.arc(0, 0, r + 0.004, 0, TAU); body.fill(); };
+  const outside = (r, style) => { body.beginPath(); body.rect(-0.7, -0.7, 1.4, 1.4); body.arc(0, 0, r, 0, TAU, true); body.fillStyle = style; body.fill('evenodd'); };
+
+  if (name === 'iron') {
+    mark.fillStyle = '#00f'; mark.fillRect(-0.6, -0.6, 1.2, 1.2);
+    poly(mark, '#f00', -0.0065, 0, 0.0065, 0, 0.011, -0.3, -0.011, -0.3); // arpacık: ucu nişan noktası
+    ring(mark, 0.062, 0.008, '#c00', 0, -0.012);
+    disc(mark, 0.0042, 'rgba(0,255,0,0.75)', 0, -0.0055);
+    receiver(-0.2, 0.09);
+    blurred(150, (g) => {
+      ring(g, 0.128, 0.04, '#191b1a'); ring(g, 0.142, 0.008, '#41443f');
+      poly(g, '#191b1a', -0.05, -0.13, 0.05, -0.13, 0.08, -0.27, -0.08, -0.27);
+      for (const s of [-1, 1]) poly(g, '#212422', s * 0.185, 0.0, s * 0.215, 0.0, s * 0.2, -0.27, s * 0.09, -0.27, s * 0.165, -0.17);
+    });
+  } else if (name === 'reddot') {
+    disc(mark, 0.182, '#00f');
+    dot(0.0062);
+    receiver(-0.27, 0.12);
+    poly(body, '#171918', -0.085, -0.17, 0.085, -0.17, 0.11, -0.3, -0.11, -0.3);
+    poly(body, '#232624', 0.175, -0.05, 0.215, -0.045, 0.215, 0.045, 0.175, 0.05); // parlaklık düğmesi
+    ring(body, 0.187, 0.02, '#161817'); ring(body, 0.195, 0.003, '#565b57'); ring(body, 0.178, 0.002, '#343836');
+  } else if (name === 'holo') {
+    const window_ = [-0.225, -0.15, 0.225, -0.15, 0.225, 0.135, 0.19, 0.17, -0.19, 0.17, -0.225, 0.135];
+    poly(mark, '#00f', ...window_);
+    ring(mark, 0.064, 0.0042, '#0f0');
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2, c = Math.cos(a), s = Math.sin(a); line(mark, 0.0042, '#0f0', c * 0.064, s * 0.064, c * 0.08, s * 0.08); }
+    dot(0.0042);
+    receiver(-0.3, 0.15);
+    poly(body, '#191b1a', -0.27, -0.14, 0.27, -0.14, 0.255, -0.33, -0.255, -0.33);
+    poly(body, '#2b2e2c', -0.255, -0.16, 0.255, -0.16, 0.25, -0.175, -0.25, -0.175);
+    for (const x of [-0.05, 0.05]) poly(body, '#2f3330', x - 0.03, -0.22, x + 0.03, -0.22, x + 0.03, -0.265, x - 0.03, -0.265);
+    body.lineJoin = 'miter';
+    const frame = [...window_, -0.225, -0.15, 0.225, -0.15];
+    line(body, 0.036, '#151716', ...frame);
+    line(body, 0.003, '#5a5f5b', -0.243, -0.14, -0.243, 0.142, -0.197, 0.188, 0.197, 0.188, 0.243, 0.142, 0.243, -0.14);
+  } else if (name === 'x2') {
+    glassDisc(0.27, 0.37);
+    for (const [c, s] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) etch(0.0028, c * 0.022, s * 0.022, c * 0.37, s * 0.37);
+    dot(0.0055);
+    outside(0.49, 'rgba(8,9,9,0.62)');
+    receiver(-0.42, 0.2);
+    tube(0.37);
+    ring(body, 0.43, 0.124, '#101211'); ring(body, 0.375, 0.008, '#050505'); ring(body, 0.44, 0.02, '#1d201e'); ring(body, 0.487, 0.004, '#4b504c');
+  } else if (name === 'x3') {
+    glassDisc(0.25, 0.35);
+    line(mark, 0.0065, '#0f0', -0.03, -0.036, 0, 0, 0.03, -0.036); // ok ucu: tepesi nişan noktası
+    etch(0.0026, 0, -0.045, 0, -0.17);
+    [[0.062, 0.036], [0.095, 0.027], [0.125, 0.02], [0.152, 0.014]].forEach(([y, w]) => etch(0.003, -w, -y, w, -y));
+    for (const s of [-1, 1]) etch(0.0028, s * 0.1, 0, s * 0.35, 0);
+    outside(0.352, '#060707');
+    // Prizma gövdesi: köşeleri kesik kutu, üstte ve sağda ayar kuleleri
+    const a = 0.47, b = 0.29;
+    body.beginPath();
+    for (const [x, y] of [[a, b], [b, a], [-b, a], [-a, b], [-a, -b], [-b, -a], [b, -a], [a, -b]]) body.lineTo(x, y);
+    body.closePath(); body.moveTo(0.352, 0); body.arc(0, 0, 0.352, 0, TAU);
+    body.fillStyle = '#1a1c1b'; body.fill('evenodd');
+    line(body, 0.005, '#4a4f4b', -a, -b, -a, b, -b, a, b, a, a, b, a, -b);
+    for (const x of [-0.36, 0.36]) for (const y of [-0.3, 0.3]) { disc(body, 0.018, '#0b0c0c', x, y); line(body, 0.004, '#3b3f3c', x - 0.011, y - 0.008, x + 0.011, y + 0.008); }
+    tube(0.352); ring(body, 0.36, 0.014, '#0a0b0b'); ring(body, 0.369, 0.003, '#3a3e3b');
+  } else if (name === 'aug') {
+    glassDisc(0.32, 0.41);
+    for (const [c, s] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) etch(0.0024, c * 0.036, s * 0.036, c * 0.41, s * 0.41);
+    ring(mark, 0.036, 0.0034, '#f00'); ring(mark, 0.036, 0.0034, 'rgba(0,255,0,0.45)');
+    outside(0.44, 'rgba(8,9,8,0.42)');
+    receiver(-0.4, 0.17, '#2c3024', '#474c39');
+    tube(0.41, 0.75);
+    ring(body, 0.424, 0.03, '#24281f'); ring(body, 0.436, 0.004, '#666c54'); ring(body, 0.411, 0.004, '#0a0b09');
+  } else {
+    glassDisc(0.3, 0.46);
+    for (const [c, s] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      line(mark, 0.0026, '#f00', 0, 0, c * 0.46, s * 0.46);
+      line(mark, 0.0055, '#f00', c * 0.24, s * 0.24, c * 0.46, s * 0.46);
+      line(mark, 0.0026, 'rgba(0,255,0,0.45)', 0, 0, c * 0.03, s * 0.03);
+    }
+    outside(0.459, '#000');
+    tube(0.46, 1);
+  }
+  opticBody.needsUpdate = opticMark.needsUpdate = true;
+}
+
 export const finalShader = {
   vertexShader: fullscreen,
   fragmentShader: /* glsl */`
-    uniform sampler2D tScene, tBloom, tDepth, uNoise;
+    uniform sampler2D tScene, tBloom, tDepth, uNoise, tBody, tMark;
+    uniform vec2 uMark, uBodyAt; // nişan işaretinin ve gövdenin ekrandaki yeri
+    uniform vec3 uOptic; // bulanıklık, cam, parlaklık
+    uniform float uBodyLight;
     uniform mat4 uInvViewProj;
     uniform vec3 uCam, uLightPos[${LIGHTS}], uLightColor[${LIGHTS}], uFlarePos, uFlareColor;
     uniform float uTime, uHurt, uSuppress, uScope, uFade, uAspect;
@@ -300,10 +446,11 @@ export const finalShader = {
       vec3 c = texture2D(tScene, vUv).rgb;
       float squeeze = 0.0; // bastırılma: görüş kenardan daralır, daralan yer bulanır
       vec2 lens = (vUv - 0.5) * vec2(uAspect, 1.0) / min(uAspect, 1.0); // dürbün dairesi kısa kenara oturur
-      float rim = length(lens);
-      if (uSuppress + uScope > 0.0) {
+      vec2 bodyUv = (lens - uBodyAt) / 1.2 + 0.5;
+      float glass = uScope > 0.0 ? texture2D(tMark, bodyUv).b : 0.0;
+      if (uSuppress + uScope * uOptic.x > 0.0) {
         squeeze = uSuppress * smoothstep(0.34 - 0.24 * uSuppress, 0.68 - 0.12 * uSuppress, length((vUv - 0.5) * vec2(mix(1.0, uAspect, 0.5), 1.0)));
-        float soft = max(squeeze, uScope * 0.7 * smoothstep(0.28, 0.46, rim));
+        float soft = max(squeeze, uScope * uOptic.x * 1.2 * (1.0 - glass));
         for (int i = 0; i < 8; i++) {
           float a = float(i) * 2.4;
           c += min(texture2D(tScene, vUv + vec2(cos(a) / uAspect, sin(a)) * (0.004 + 0.0014 * float(i)) * soft).rgb, vec3(8.0));
@@ -328,7 +475,7 @@ export const finalShader = {
 
       vec2 v = (vUv - 0.5) * vec2(mix(1.0, uAspect, 0.35), 1.0);
       float edge = dot(v, v);
-      c *= (1.0 - 0.75 * smoothstep(0.10, 0.75, edge)) * (1.0 - 0.88 * squeeze) * (1.0 + 0.4 * uScope);
+      c *= (1.0 - 0.75 * smoothstep(0.10, 0.75, edge)) * (1.0 - 0.88 * squeeze) * mix(1.0, uOptic.z, uScope);
 
       // Tepe sıkıştırma tonu korur: patlama limon sarısına değil turuncudan beyaza gider.
       c *= 1.95 / (1.0 + 0.14 * max(c.r, max(c.g, c.b)));
@@ -348,15 +495,19 @@ export const finalShader = {
         c = mix(c, vec3(0.16, 0.012, 0.008) * (0.35 + 1.1 * n) + c * 0.12, blood * min(uHurt * 1.6, 1.0) * 0.92);
         c *= 1.0 - uHurt * 0.35 * smoothstep(0.05, 0.4, edge);
       }
+      float veil = 1.0; // gövdenin açık bıraktığı pay
       if (uScope > 0.0) {
-        vec2 px = abs(lens) / fwidth(lens); // piksel cinsinden: çizgi her çözünürlükte ince
-        float post = step(0.24, rim);
-        float cross = 1.0 - smoothstep(0.5 + post, 1.3 + post, min(px.x, px.y));
-        c = mix(c, rim < 0.03 ? vec3(0.42, 0.07, 0.04) : vec3(0.008), cross * 0.92); // orta kısım gece de seçilsin
-        c *= (1.0 - 0.7 * smoothstep(0.34, 0.46, rim)) * (1.0 - smoothstep(0.455, 0.462, rim));
+        float shine = smoothstep(0.10, 0.0, abs(bodyUv.x + bodyUv.y * 0.6 - 0.93)) + 0.6 * smoothstep(0.03, 0.0, abs(bodyUv.x + bodyUv.y * 0.6 - 0.80));
+        c = mix(c, c * vec3(0.90, 0.97, 1.0) + vec3(0.040, 0.050, 0.058) * shine * uBodyLight, glass * uOptic.y);
+        vec2 line = texture2D(tMark, (lens - uMark) / 1.2 + 0.5).rg * smoothstep(0.0, 0.08, glass);
+        c = mix(c, vec3(0.030, 0.032, 0.031) * uBodyLight, line.r * 0.94);
+        c = mix(c, mix(vec3(0.95, 0.10, 0.06), vec3(1.0, 0.45, 0.36), smoothstep(0.8, 1.0, line.g)), min(line.g, 1.0));
+        vec4 housing = texture2D(tBody, bodyUv);
+        c = c * (1.0 - housing.a) + housing.rgb * uBodyLight;
+        veil = 1.0 - 0.8 * housing.a;
       }
       float grain = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 91.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-      c += grain * (0.050 - 0.030 * g) * (1.0 - uScope * step(0.46, rim));
+      c += grain * (0.050 - 0.030 * g) * veil;
       gl_FragColor = vec4(c * (1.0 - uFade), 1.0);
     }`,
 };

@@ -66,6 +66,7 @@ Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 ## Birleştirme notları: render ve world
 - three.js'in sis shader'ı bütün malzemeler için değiştirildi (`src/shaders.js`); `scene.fog` zaman ve yangın titremesi taşır, dokunma. Additive malzemede `fog: false` olmalı.
 - `setView` isteğe bağlı `y` alır: `world.groundY(x)` ver. `kick(1)` tek M416 atışıdır ve yalnız görüntüdür; nişan sıçramasını (yaw/pitch) oyun yapar. `setMood` ortam haritasını yeniler: ekran kararmışken çağır.
+- `render.scoped`: açık nişangâhın adı ya da `null`; doluyken oyuncu askeri gizlenir (`soldier.group.visible = !render.scoped`). Büyüten nişangâhta 1,5 m'den yakını çizilmez: oyuncunun kendi siperi görünmez, mermi ona takılıyorsa oyun belli etmeli. `optic` verilmezse `sniper` çizilir.
 - Şimşeğin ses kancası yok; gök gürültüsünü `audio.setWeather('storm')` kendisi çalar. `props.js` aynı anda en çok 128 nesne tutar.
 - `flash` şiddeti kandela: namlu ~50, dron bombası ~250, top mermisi ~600. Havuzda 4 ışık var. Shader'lar ilk `render()`'da derlenir; bütün havuzlar ondan önce sahnede olmalı.
 - Siper hattı tek başına en kötü 97 draw call, 175 bin üçgen: uzaktaki ceset, siper ve prop gizlenmeli.
