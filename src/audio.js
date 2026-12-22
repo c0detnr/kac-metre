@@ -13,6 +13,17 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const SOUNDS = {
   shot_player: { n: 5, at: 0.3, dur: 1.1, synth: ['bp', 1700, 0.035, 120] },
   shot_enemy: { n: 3, at: 0.3, dur: 1.6, synth: ['bp', 600, 0.07, 70] },
+  shot_mg: { n: 2, at: 0.3, dur: 1.1, synth: ['bp', 900, 0.06, 90] },
+  shot_shotgun: { n: 1, at: 0.3, dur: 1.9, synth: ['lp', 1400, 0.12, 65] },
+  shot_launcher: { n: 1, at: 0.2, dur: 2.4, synth: ['lp', 900, 0.4, 60] },
+  jam: { n: 1, at: 0.1, dur: 0.7, synth: ['bp', 2200, 0.015, 240] },
+  clear_jam: { n: 1, at: 0.08, dur: 1.1, synth: ['bp', 1900, 0.03, 200] },
+  tourniquet: { n: 1, at: 0.05, dur: 2.2, synth: ['bp', 1500, 0.2, 0] },
+  headshot: { n: 1, at: 0.15, dur: 0.6, synth: ['bp', 2600, 0.04, 520] },
+  tree_fall: { n: 1, at: 0.08, dur: 3, synth: ['lp', 700, 0.4, 70] },
+  thunder: { n: 2, at: 0.08, dur: 6, synth: ['lp', 160, 1.2, 35] },
+  pickup: { n: 1, at: 0.08, dur: 0.9, synth: ['bp', 1700, 0.04, 200] },
+  fire: { n: 1, loop: 0.4 },
   explosion_near: { n: 3, at: 0.25, dur: 4, synth: ['lp', 420, 0.4, 45] },
   explosion_far: { n: 3, at: 0.1, dur: 3.4, synth: ['lp', 180, 0.5, 40] },
   impact_wood: { n: 3, at: 0.2, dur: 0.6, synth: ['bp', 900, 0.03, 320] },
@@ -193,6 +204,7 @@ function wanderLoop() {
   return Float32Array.from({ length: 4 * WANDER_RATE }, (_, n) => p.reduce((s, [k, ph, g]) => s + g * Math.sin(TAU * k * n / (4 * WANDER_RATE) + ph), 0));
 }
 
+const RAIN = { dry: 0.004, fog: 0.004, rain: 0.07, storm: 0.2 }; // ses düzeyi
 const NO_DRONE = { set() {}, stop() {} };
 
 // ctx ve ambient yalnızca dev/audio.html'deki ölçüm içindir; oyun parametresiz çağırır.
@@ -202,7 +214,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   let out, world, muffle, echo, wanderBuf, loops = null;
   const voices = new Set(), drones = new Set();
   let hurt = 0, deaf = 0, lastMuffle = -1, breathLevel = 0, lastBreath = -1, heartT = 0, ringVoice = null, track = null;
-  let windT = 0, gunT = 4, radioT = rnd(35, 80);
+  let weather = 'rain', fireLevel = 0, windT = 0, gunT = 4, radioT = rnd(35, 80);
 
   const ready = (shared ??= loadBank()).then(b => { bank = b; startLoops(); });
 
@@ -236,8 +248,8 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   }
 
   // Bir sese yer açar: doluysa önemi en düşük, en eski sesi keser. Uzaklık kısılması, boğulma ve gecikme burada.
-  function open({ x = 0, gain = 1, ref = 20, lp = 20000, send = 0.1, prio = 1, delay = 0, pan, bus = world }) {
-    const d = Math.abs(x), g = gain / (1 + d / ref);
+  function open({ x = 0, z = 0, gain = 1, ref = 20, lp = 20000, send = 0.1, prio = 1, delay = 0, pan, bus = world }) {
+    const d = Math.hypot(x, z), g = gain / (1 + d / ref);
     if (g < 0.002) return null;
     if (!offline && ctx.currentTime > 0 && ctx.state !== 'running') return null;
     if (voices.size >= MAX_VOICES) {
@@ -327,7 +339,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       src.start(0, rnd(buffer.duration));
       loops[name] = { src, gain: amp.gain };
     };
-    if (ambient) { start('rain', 0.07, world); start('wind', 0.02, world); }
+    if (ambient) { start('rain', RAIN[weather], world); start('wind', 0.02, world); start('fire', 0, world); }
     start('breath_calm', 0, out);
     start('breath_panic', 0, out);
   }
@@ -375,6 +387,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
 
     if (!ambient) return;
     if ((windT -= dt) <= 0) {
+      if (weather === 'storm' && Math.random() < 0.12) thunder();
       const gust = rnd() ** 2; // çoğu zaman dingin, ara sıra sert
       windT = rnd(2, 6);
       loops.wind?.gain.setTargetAtTime(0.02 + 0.2 * gust, now, windT / 3);
@@ -390,18 +403,25 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     }
   }
 
-  function shot(who, x = 0) {
-    if (who === 'player') play('shot_player', { x, gain: 1.1 * rnd(0.9, 1.08), rate: rnd(0.96, 1.05), lp: rnd(13000, 20000), send: rnd(0.12, 0.2), prio: 3 });
-    else play('shot_enemy', { x, gain: rnd(0.85, 1.1), rate: rnd(0.93, 1.06), ref: 28, send: rnd(0.15, 0.25), prio: 2 });
+  const GUNS = { mg: [1.15, 0.16], shotgun: [1.3, 0.22], launcher: [1.2, 0.2] }; // [kazanç, yankı]
+  function shot(who, x = 0, z = 0, weapon = 'm416') {
+    if (GUNS[weapon]) {
+      const [gain, send] = GUNS[weapon];
+      play(`shot_${weapon}`, { x, z, gain: gain * rnd(0.92, 1.06), rate: rnd(0.95, 1.05), ref: 28, send, prio: 3 });
+    } else if (who === 'player') play('shot_player', { x, gain: 1.1 * rnd(0.9, 1.08), rate: rnd(0.96, 1.05), lp: rnd(13000, 20000), send: rnd(0.12, 0.2), prio: 3 });
+    else play('shot_enemy', { x, z, gain: rnd(0.85, 1.1), rate: rnd(0.93, 1.06), ref: 28, send: rnd(0.15, 0.25), prio: 2 });
   }
 
-  function impact(material, x = 0) {
-    play(`impact_${material}`, { x, gain: 0.45 * rnd(0.75, 1.1), rate: rnd(0.88, 1.14), ref: 10, send: 0.05 });
+  const SAME = { log: 'wood', trunk: 'wood' };
+  function impact(material, x = 0, z = 0) {
+    play(`impact_${SAME[material] ?? material}`, { x, z, gain: 0.45 * rnd(0.75, 1.1), rate: rnd(0.88, 1.14), ref: 10, send: 0.05 });
   }
 
-  function explosion(x = 0, size = 1) {
-    const s = clamp(size, 0.2, 4), d = Math.abs(x), near = clamp((130 - d) / 80, 0, 1); // 50 m'den sonra uzak kayda geçer
-    const opts = { x, rate: s ** -0.25 * rnd(0.92, 1.06), ref: 24 * s ** 0.5, send: 0.15, prio: 4 };
+  function thunder() { play('thunder', { gain: rnd(0.35, 0.8), pan: rnd(-0.6, 0.6), rate: rnd(0.85, 1.05), delay: rnd(0.2, 1.5), send: 0.1, prio: 2 }); }
+
+  function explosion(x = 0, size = 1, z = 0) {
+    const s = clamp(size, 0.2, 4), d = Math.hypot(x, z), near = clamp((130 - d) / 80, 0, 1); // 50 m'den sonra uzak kayda geçer
+    const opts = { x, z, rate: s ** -0.25 * rnd(0.92, 1.06), ref: 24 * s ** 0.5, send: 0.15, prio: 4 };
     if (near > 0) play('explosion_near', { ...opts, gain: 1.7 * s ** 0.5 * near ** 0.5 });
     if (near < 1) play('explosion_far', { ...opts, gain: 2.2 * s ** 0.5 * (1 - near) ** 0.5 });
   }
@@ -538,17 +558,31 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   }
 
   return {
-    ready, unlock, update, shot, impact, explosion, whistle, drone, radio, ring,
+    ready, unlock, update, shot, impact, explosion, whistle, drone, radio, ring, thunder,
+    jam() { play('jam', { gain: 0.4, send: 0.02, prio: 3 }); },
+    clearJam() { play('clear_jam', { gain: 0.35, rate: rnd(0.98, 1.04), send: 0.02, prio: 3 }); },
+    tourniquet() { return play('tourniquet', { gain: 0.35, send: 0, prio: 3 }); },
+    headshot(x = 0, z = 0) { play('headshot', { x, z, gain: 0.8, rate: rnd(0.95, 1.05), ref: 40, send: 0.06, prio: 3 }); },
+    treeFall(x = 0, z = 0) { play('tree_fall', { x, z, gain: 0.9, rate: rnd(0.9, 1.05), ref: 25, send: 0.12, prio: 3 }); },
+    pickup() { play('pickup', { gain: 0.35, send: 0.02, prio: 3 }); },
+    /** Yağmurun düzeyi haritanın havasından gelir. */
+    setWeather(name) { weather = name in RAIN ? name : 'dry'; loops?.rain?.gain.setTargetAtTime(RAIN[weather], ctx.currentTime, 0.5); },
+    /** Yanan araç: en yakın yangının uzaklığı, yoksa Infinity. */
+    setFire(dist) {
+      const g = dist < 80 ? 0.2 / (1 + dist / 10) : 0;
+      if (Math.abs(g - fireLevel) < 0.004) return;
+      fireLevel = g; loops?.fire?.gain.setTargetAtTime(g, ctx.currentTime, 0.4);
+    },
     music: name => music(name),
     casing() { play('casing', { gain: 0.09 * rnd(0.6, 1.2), rate: rnd(0.88, 1.2), delay: rnd(0.34, 0.5), pan: rnd(0, 0.35), send: 0, prio: 0 }); },
     reload() { play('reload', { gain: 0.28, rate: rnd(1.12, 1.2), send: 0.03, prio: 3 }); },
     empty() { play('empty', { gain: 0.15, send: 0.02, prio: 3 }); },
     step() { play('step', { gain: 0.24 * rnd(0.75, 1.15), rate: rnd(0.9, 1.12), pan: rnd(-0.12, 0.12), send: 0.02 }); },
-    flyby(x = 0) { play('flyby', { x, gain: rnd(0.45, 0.7), rate: rnd(0.9, 1.2), send: 0.12, prio: 2 }); },
-    collapse(x = 0) { play('collapse', { x, gain: 0.8, rate: rnd(0.85, 1.1), send: 0.08, prio: 2 }); },
-    bodyfall(x = 0) { play('bodyfall', { x, gain: 0.5, rate: rnd(0.9, 1.08), send: 0.04, prio: 2 }); },
-    flare(x = 0) { play('flare', { x, gain: 0.6, ref: 30, send: 0.15, prio: 2 }); },
-    scream(x = 0) { play('scream', { x, gain: 0.7, rate: rnd(0.92, 1.08), ref: 16, send: 0.12, prio: 3 }); },
+    flyby(x = 0, z = 0) { play('flyby', { x, z, gain: rnd(0.45, 0.7), rate: rnd(0.9, 1.2), send: 0.12, prio: 2 }); },
+    collapse(x = 0, z = 0) { play('collapse', { x, z, gain: 0.8, rate: rnd(0.85, 1.1), send: 0.08, prio: 2 }); },
+    bodyfall(x = 0, z = 0) { play('bodyfall', { x, z, gain: 0.5, rate: rnd(0.9, 1.08), send: 0.04, prio: 2 }); },
+    flare(x = 0, z = 0) { play('flare', { x, z, gain: 0.6, ref: 30, send: 0.15, prio: 2 }); },
+    scream(x = 0, z = 0) { play('scream', { x, z, gain: 0.7, rate: rnd(0.92, 1.08), ref: 16, send: 0.12, prio: 3 }); },
     breath(level) { breathLevel = clamp(level, 0, 1); },
     setHurt(v) { hurt = clamp(v, 0, 1); },
     // Yağmur ve rüzgâr sürer

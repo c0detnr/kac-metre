@@ -4,8 +4,9 @@ ES modülleri, importmap ile `three` → `./node_modules/three/build/three.modul
 Tek bağımlılık three. TypeScript, bundler ve olay kütüphanesi yok.
 
 ## Koordinatlar
-Birim metre, saniye. +x ilerleme yönü, +y yukarı, +z kameraya doğru. Çatışma z=0 düzlemindedir; ayakta asker 1.8 m.
-Mermi z=0 düzleminde (x,y) doğru parçasıdır. Oyuncu +x'e, düşman -x'e bakar.
+Birim metre, saniye. Kamera +z'de durur, -z'ye bakar. **Derinlik = -z: düşman orada.** +x sağ, +y yukarı.
+Oyuncu şeridi z=0; oyuncu siperleri z=-0.9'da, x-y düzleminde duran levhalardır. Düşman z -12..-45 arasında. Ayakta asker 1.8 m, çömelen baş ~1.1 m.
+Mermi 3B doğru parçasıdır (from, to: Vector3).
 
 ## Kurallar
 - Her modül yalnızca kendi dosyalarını yazar ve başka modülü import etmez; bağımlılık parametreyle gelir. Birleştiren yer `src/game.js`.
@@ -16,47 +17,49 @@ Mermi z=0 düzleminde (x,y) doğru parçasıdır. Oyuncu +x'e, düşman -x'e bak
 - Rastgelelik oynanışı etkilemiyorsa Math.random yeterli.
 
 ## src/render.js — `createRender(canvas)`
-`{ renderer, scene, camera, update(dt, t, focusX), render(), resize(), toPlane(clientX, clientY, out), flash(pos, color, intensity, duration), flare(x), shake(amount), setHurt(0..1), setFade(0..1) }`
-- `focusX` kameranın yumuşak izlediği x. `toPlane` ekran noktasını z=0 düzlemine çevirir. `flare` aydınlatma fişeği atar (~12 sn iner). `setFade(1)` tam siyah.
-- Gökyüzü, sis, yağmur, ışıklar ve son geçiş burada.
+`{ renderer, scene, camera, setView({ x, mode, yaw, pitch }), update(dt, t), render(), resize(), aimRay(from, dir), setMood({ time, weather }), flash(pos, color, intensity, duration), flare(x), horizon(x, power), shake(amount), kick(amount), setHurt(0..1), setSuppress(0..1), setFade(0..1) }`
+- `mode`: `'cover'` askerin arkasında, siper ve üstünden karşı cephe görünür (~z +4, y ~2) · `'aim'` sağ omuz (~z +1.6, x +0.55, y ~1.7, daha dar fov) · `'run'` cover'dan biraz geniş · `'dead'` yavaşça yere iner. Geçiş ~0.2 sn, yumuşak. Yön hiç yana dönmez.
+- `yaw` (+ sağ, ±0.9), `pitch` (+ yukarı, -0.35..0.6) her modda bakışı döndürür. `aimRay` ekran ortasından geçen ışını verir (sarsıntısız).
+- `time`: `'morning' | 'noon' | 'evening' | 'night'`, `weather`: `'dry' | 'rain' | 'storm' | 'fog'`. Shader yeniden derlenmeden değişir. Düşman silüeti 40 m'de her durumda seçilebilmeli (siste 25 m).
 
-## src/world.js — `createWorld(scene)`
-`{ length, groundY(x), coverSpots: [{x, w, h, material}], roofs: [{x0, x1}], corpseSpots: [{x, z, rot}], update(dt, t, focusX) }`
-- Çamur zemin, siper duvarları, tahta kaplama, dikenli tel, yanmış ağaç, uzak silüetler. `roofs` drondan koruyan üstü kapalı aralıklar.
-- z=0 yürüme şeridinde `groundY` yumuşaktır (eğim < 0.15). Eriyen siperleri çizmez, yalnızca yerlerini verir. Aralık 7-12 m.
+## src/props.js — `createProps(scene, { groundY })`
+`{ list, add({ type, x, z, rot }) → prop, hitTest(from, to) → { prop, point, t } | null, explode(prop), drop({ weapon, x, z }) → pickup, take(pickup), pickups, update(dt), clear() }`
+- `type`: `'barrel' | 'crate' | 'vehicle'`. `explode` yanmış, parçalanmış hâle çevirir (`prop.dead = true`); patlama hasarını ve efekti oyun yapar. Pickup yerde/sandık üstünde okunur durur (hafif parıltı, neon değil). `weapon`: `'mg' | 'shotgun' | 'launcher' | 'ammo'`.
 
-## src/covers.js — `createCovers(scene, { onChunk })`
-`{ list, add({x, y, w, h, material}) → cover, raycast(from, to) → {cover, point, t} | null, damage(point, radius, power), integrity(cover) → 0..1, blocks(cover, y) → bool, update(dt), clear() }`
-- `x` merkez, `y` taban. Izgara hücreleri ~0.12 m, z'de 2-3 katman; hepsi InstancedMesh. Mermi yolundaki ilk dolu hücrede durur, delikten geçer (delik = o x,y'de tüm z katmanları boş).
-- `t` 0..1, from→to üzerindeki oran. Desteksiz kalan hücreler düşer. `onChunk(pos, material, count)` parça koptuğunda çağrılır.
-- Hücre mantığı THREE'siz, saf bir sınıf olarak `src/covergrid.js` içinde; testi `src/covergrid.test.js`.
+## Haritalar: src/world.js (siper hattı) `createWorld(scene)`, src/forest.js (orman) `createForest(scene)`
+`{ id, name, length, start, groundY(x, z = 0), coverSpots: [{x, w, h, material}], enemySpots: [{x, z, w, h, material}], props: [{type, x, z, rot}], corpseSpots: [{x, z, rot}], update(dt, t, focusX), setVisible(bool) }`
+- Oyun `start` x'inde başlar, iki yana `coverSpots` (7-9 m arayla, toplam ~17). Siperleri ve prop'ları harita çizmez, yalnızca yerlerini verir. Siper w 1.6-2.4, h 1.15-1.25.
+- Göz (x, 1.5, 0) ile her `enemySpot`'un üstü arasında kalıcı engel olmamalı. Şeritte z -0.9..-3 arasında 1 m'yi geçen sabit engel ve z 0..+5 arasında kamerayı kapatan hiçbir şey olmaz.
+- `enemySpots`: x başına yoğunluk 10 m'de ~5, z -12, -20, -30, -42 civarı sıralar hâlinde ki düşman siperden sipere yaklaşabilsin. `material: null` = krater (yatar).
+
+## src/covers.js — `createCovers(scene, { onChunk, onTopple })`
+`{ list, add({x, y, z, w, h, material, coarse}) → cover, raycast(from, to) → {cover, point, t} | null, damage(point, radius, power), integrity(cover) → 0..1, remove(cover), update(dt), clear() }`
+- Siper z'sinde x-y düzleminde levhadır; mermi levhayı geçtiği noktada dolu hücreye çarpar ya da delikten geçer. Uzaktaki düşman siperi `coarse: true` (büyük hücre).
+- Malzemeler: `'wood' | 'sandbag' | 'concrete' | 'log' | 'trunk' | 'metal'`. `log`: üst üste devrik kütük. `trunk`: ayakta ağaç gövdesi (w ~0.5, h 5-8); vuruldukça incelir, zayıflayınca o noktadan kırılıp devrilir ve `onTopple(cover, x, z, dirX, dirZ, length)` çağrılır.
 
 ## src/fx.js — `createFx(scene, { groundY })`
-`{ muzzle(pos, dir), casing(pos, dir), tracer(from, to), impact(pos, dir, material), chunk(pos, material, count), blood(pos, dir, amount), drip(pos), explosion(pos, size), smoke(pos, size), update(dt), clear() }`
-- Yerde kalıcı izler (kan, kovan, krater) sınırlı havuzdadır, dolunca en eskisi silinir. Işık yaratmaz; `render.flash`'i oyun çağırır.
+Önceki imzalar geçerli, hepsi 3B: `muzzle, casing, tracer, impact, chunk, blood, drip, explosion, smoke, update, clear` + `burn(pos, size, duration)` (alev ve duman) + `rocket(from, to)`; `groundY(x, z)`.
 
-## src/soldier.js — `createSoldier({ side: 'player' | 'enemy', seed })`
-`{ group, state, setState(s), aimAt(pos), kick(), reload(duration), muzzle(out), ejector(out), hitTest(from, to) → {part, point, t} | null, sever(part, impulse), die(impulse), severed: Set, onBleed, update(dt), dispose() }`
-- `state`: `'crouch' | 'aim' | 'run' | 'prone' | 'crawl' | 'dead'`. Geçişler yumuşak, animasyon kodla (iki kemikli IK ile eller silahta, ayaklar yerde).
-- `group.position` ayak noktasıdır, oyun taşır. `sever` uzvu gövdeden ayırır, fiziksel düşen parça yapar, kesikte kanayan uç bırakır; `onBleed(pos, dir)` geri çağrısı kan için.
-- Silah modeli M416 (oyuncu) ve farklı siluetli bir tüfek (düşman), `src/rifle.js` içinde.
+## src/soldier.js — `createSoldier({ side, seed, groundY })`
+Önceki imzalar + `setFacing(angle, instant)`: 0 = +x, π/2 = -z (karşıya), -π/2 = +z (bize). `aimAt(pos)` 3B: gövde yönü ve namlu hedefe döner. `hitTest` 3B çalışır. `groundY(x, z)`.
+- Ek durumlar: `'crouchAim'` (çömelik, silah omuzda, delikten atış), `'blind'` (çömelik, silah siperin üstünden uzatılmış, baş aşağıda). Ek hareketler: `clearJam(duration)`, `tourniquet(duration)`, `throwGrenade(duration)`, `setWeapon('m416' | 'mg' | 'shotgun' | 'launcher')`, `flinch(dir)`.
 
 ## src/audio.js — `createAudio()`
 `{ ready, unlock(), update(dt), shot(who: 'player' | 'enemy', x), impact(material, x), flyby(x), casing(), reload(), empty(), explosion(x, size), whistle(x, duration), drone() → {set(x, dist, throttle), stop()}, step(), collapse(x), bodyfall(x), flare(x), scream(x), breath(level 0..1), radio(text?), music('tension' | 'death' | null), setHurt(0..1), ring(amount), stopAll() }`
 - `sounds/*.mp3` örneklerini çalar; açılmayan dosyanın yerine kısa sentez geçer (çığlık, telsiz, nefes ve müzik o zaman susar). Kulak çınlaması hep sentezdir.
 - `ready`: bütün sesler çözülünce biten Promise, hata vermez. Oyun ilk dokunuşu bundan sonra kabul etmeli. `ready` ve `unlock` tamamlanmadan her çağrı sessizce geçer; o sırada alınan `drone()` da sessiz kalır.
+- Eklenenler: `shot(who, x, z, weapon)`, `impact(material, x, z)`, `explosion(x, size, z)`; `flyby, collapse, bodyfall, flare, scream` isteğe bağlı ikinci `z` alır (oyuncuya göre derinlik, işareti önemsiz). Yeni: `jam()`, `clearJam()` (~1,1 sn), `tourniquet()` (~2,2 sn), `headshot(x, z)`, `treeFall(x, z)`, `pickup()`, `thunder()`, `setWeather(weather)`, `setFire(dist | Infinity)`.
 - `x` oyuncuya göre metredir: pan, mesafe kısılması ve gecikmesi buradan. `explosion.size` 1 = top mermisi, 0.4 = dron bombası.
 - `whistle(x, duration)` patlamadan hemen önce kesilir; `explosion` çağrısını `duration` sonunda oyun yapar. `flyby` yakından geçen mermidir, `impact` onu kendiliğinden çalmaz.
 - `breath` ve `setHurt` durumdur, değişince çağırmak yeter; kalp atışı ikisinden doğar. `update` her karede çağrılır.
 - `music` yumuşak geçer; `'tension'` çok kısıktır, sessiz anlarda `null` verilir. `stopAll` müziği de susturur, bu yüzden `music('death')` ondan sonra çağrılır. Yağmur ve rüzgâr `stopAll` sonrasında sürer.
 - `sounds/` dosyalarını `node tools/sounds.mjs` ElevenLabs ile üretir (var olanı atlar, yeniden üretmek için dosyayı sil); seviye ve kırpma yüklenirken yapılır.
 
-## src/game.js, src/input.js, src/hud.js, src/main.js, index.html
-Oynanış, düşman yapay zekâsı, dron, top atışı, tempo, asker kimlikleri, ölüm ekranı. `window.__game` test için durumu gösterir.
-Adım süresi en çok 1/30 sn ile sınırlanır; sekme gizlenince oyun durur.
+## src/game.js, src/rules.js, src/infantry.js, src/threats.js, src/input.js, src/hud.js, src/main.js, index.html
+Oynanış. `rules.js` saf ve testli. `window.__game` test için durumu gösterir. Adım en çok 1/30 sn; sekme gizlenince durur.
 
 ## dev/
-Her görsel modülün tek başına açılan deneme sayfası: `dev/<modül>.html`. Oyun bunlara bağlı değildir.
+Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 
 ## Birleştirme notları: render ve world
 - three.js'in sis shader'ı bütün malzemeler için değiştirildi (`src/shaders.js`); `scene.fog.near/far` zaman ve yangın titremesi taşır, dokunma. Additive malzemede `fog: false` olmalı.
