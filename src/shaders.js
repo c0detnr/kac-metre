@@ -144,6 +144,10 @@ export function mudMaterial(uTime) {
     roughnessmap_fragment: 'roughnessFactor = mix(clamp(mix(0.95, 0.5, wetness) - smoothstep(0.52, 0.72, mudC.a) * 0.35, 0.3, 1.0), 0.27, puddle);',
     // Sıyırma açısında çamur bembeyaz parlamasın (kar gibi duruyordu); parlaklık suda ve ıslak lekelerde kalsın.
     lights_physical_fragment: 'material.specularF90 = mix(0.12 + 0.28 * wetness, 1.0, puddle);',
+    // Fişek ve ay alçaktan gelir: yansıma tavana vurmasın, parlak kalan yalnızca su olsun.
+    lights_fragment_end: /* glsl */`
+      { vec3 s = reflectedLight.directSpecular * mix(0.3, 0.8, puddle);
+        reflectedLight.directSpecular = s / (1.0 + mix(9.0, 2.5, puddle) * max(s.r, max(s.g, s.b))); }`,
     normal_fragment_maps: /* glsl */`
       vec2 slope = (mudA.gb - 0.5) * 0.35 + (mudB.bg - 0.5) * 0.9 + (mudC.gb - 0.5) * 1.5 + (texture2D(uNoise, mudP * 2.9).gb - 0.5) * 1.1;
       slope = mix(slope, rainRings(mudP) * 0.22 + (mudC.gb - 0.5) * vec2(0.05, 0.16), puddle);

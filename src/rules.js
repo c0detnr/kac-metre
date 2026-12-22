@@ -1,14 +1,16 @@
 // Oynanışın saf mantığı: THREE'siz, DOM'suz. Testi game.test.js.
 
 // ---- Denge ----
-export const PLAYER = { hits: 3, mag: 30, reserve: 60, run: 4.4, rate: 0.092, reload: 2.5 };
+export const PLAYER = { hits: 3, mag: 30, reserve: 60, run: 4.4, tired: 2.9, rate: 0.092, reload: 2.3 };
 export const ENEMY = {
   run: 3.3, rate: 0.11,
-  ready: 0.95, // doğrulup ilk mermiye kadar geçen okunur hazırlık (sn)
-  missStart: [0.8, 1.15], // ilk merminin hedeften sapması (m)
+  ready: 0.85, // doğrulup ilk mermiye kadar geçen okunur hazırlık (sn)
+  missStart: [0.72, 1.05], // ilk merminin hedeften sapması (m)
   settle: 0.85, // açıkta duran oyuncuya her atışta sapma bu oranla küçülür
-  hide: [1.5, 3.2], // iki seri arasında siperde kalma (sn)
-  power: 0.8, // siper aşındırma; oyuncununki 1
+  hide: [1.2, 2.6], // iki seri arasında siperde kalma (sn)
+  burst: [3, 5], // açıktaki oyuncuya seri uzunluğu
+  press: [5, 8], // siperdeki oyuncuya: vurmak için değil, siperi yemek için
+  power: 0.7, // siper aşındırma; oyuncununki 1
 };
 export const CAMP = 42; // aynı siperde bu kadar saniye kalana top ayarlanır
 export const QUIET = 7; // iki tehdit arasındaki en kısa sessizlik (sn)
@@ -92,7 +94,7 @@ export function wound(body, part, rnd = Math.random) {
   return { state, sever };
 }
 
-/** Patlamanın isabet sayısı (0..3). size: dron bombası 1, top mermisi 1.7. Yatmak ve arada sağlam siper birer isabet azaltır. */
+/** Patlamanın isabet sayısı (0..3). size: dron bombası 1.3, top mermisi 2. Yatmak ve arada sağlam siper birer isabet azaltır. */
 export function blastHits(distance, size, { prone = false, shielded = false } = {}) {
   const d = distance / size, hits = d < 1.15 ? 3 : d < 2 ? 2 : d < 3 ? 1 : 0;
   return Math.max(0, hits - (prone && d > 0.6 ? 1 : 0) - (shielded && d > 0.6 ? 1 : 0));
@@ -129,7 +131,7 @@ export function createDirector(script = SCRIPT) {
       time += dt;
       if (now.index !== index) {
         index = now.index; stay = 0; ranging = 0; nextRange = 0;
-        if (!seen.has(index)) { seen.add(index); queue.push(...(script[index] ?? [])); }
+        if (!seen.has(index)) { seen.add(index); for (const e of script[index] ?? []) queue.push({ ...e, from: index }); }
       }
       quiet = now.busy ? 0 : quiet + dt;
       if (time > OPENING) stay += dt * (now.fighting ? 0.6 : 1);
@@ -140,9 +142,10 @@ export function createDirector(script = SCRIPT) {
         return { type: 'shell', at: [-8, -4, 0][ranging - 1], ranging };
       }
       if (now.busy || !queue.length) { wait = 0; return null; }
-      const next = queue[0];
-      wait += dt;
-      if (wait < next.delay || (quiet < QUIET && !next.chained)) return null;
+      // Durmadan koşan, arkada bıraktığı olayları sıkışık bulur
+      const next = queue[0], hurry = 1 + queue.filter((e) => e.from < index).length;
+      wait += dt * hurry;
+      if (wait < next.delay || (quiet < QUIET / hurry && !next.chained)) return null;
       wait = 0;
       return queue.shift();
     },

@@ -267,11 +267,18 @@ export function createRender(canvas) {
     lit.uLightColor.value[i].copy(slot.light.color).multiplyScalar(intensity);
   }
 
+  /** Uzak patlama: ufku aydınlatır. */
+  function horizon(atX, power) {
+    nextBlast = 3 + Math.random() * 9;
+    blast = power;
+    // Patlama z=-130'da; şeritteki x'in arkasında görünsün diye kameradan uzatılır
+    skyUniforms.uBlast.value.set(x + (atX - x) * (camera.position.z + 130) / camera.position.z, 5, 22, 0);
+  }
   function flare(atX) { flareX = atX; flareAge = 0; }
   function shake(amount) { trauma = Math.min(1, trauma + amount); }
   function setHurt(k) { finalPass.uniforms.uHurt.value = k; }
   function setFade(k) { finalPass.uniforms.uFade.value = k; }
 
   resize();
-  return { renderer, scene, camera, update, render, resize, toPlane, flash, flare, shake, setHurt, setFade };
+  return { renderer, scene, camera, update, render, resize, toPlane, flash, flare, horizon, shake, setHurt, setFade };
 }

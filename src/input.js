@@ -87,5 +87,4 @@ export function bindInput(element, gestures, onGesture) {
     onGesture('key');
   });
   addEventListener('blur', () => gestures.reset());
-  return now;
 }

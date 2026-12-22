@@ -244,7 +244,7 @@ const POSES = {
   crawl: { hx: -0.45, hy: 0.15, pp: 1.50, sp: 1.32, nk: 0.85, hd: 0.45, yaw: 0, hz: 0, fLx: -1.22, fLp: 2.7, fRx: -1.24, fRp: 2.8, sz: 0.07, bx: 0.3, by: -0.1, ga: 0.04, gr: 1.35, aw: 0, lw: 1, cw: 1 },
 };
 const KEYS = Object.keys(POSES.aim);
-const SPEED = { crouch: 8.5, aim: 7.5, run: 6.5, prone: 5.5, crawl: 6 }; // yay açısal hızı: ağır gövde
+const SPEED = { crouch: 8.5, aim: 10, run: 6.5, prone: 5.5, crawl: 6 }; // yay açısal hızı: ağır gövde
 
 // ---- Parçacıklar ----
 const N = { waist: 0, hipL: 1, hipR: 2, shL: 3, shR: 4, head: 5, elL: 6, elR: 7, haL: 8, haR: 9, knL: 10, knR: 11, anL: 12, anR: 13, toL: 14, toR: 15, cAL: 16, cAR: 17, cLL: 18, cLR: 19, butt: 20, muz: 21, magp: 22 };
