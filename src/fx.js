@@ -4,10 +4,10 @@ import * as THREE from 'three';
 // yalnızca alev, kıvılcım ve iz mermisi kendi ışığını verir (toplamalı).
 
 const GRAVITY = 9.8;
-const CAP = { puffs: 320, glows: 160, bits: 420, drops: 260, casings: 70, decals: 140 };
+const CAP = { puffs: 440, glows: 260, bits: 420, drops: 260, casings: 70, decals: 140 };
 const WIND = 0.35; // dumanın sürüklenme hızı (m/sn, +x)
 const DEBRIS_LIFE = 14; // yerde kalan kırıntının ömrü (sn)
-const TRACER_SPEED = 260;
+const TRACER_SPEED = 260, ROCKET_SPEED = 65;
 const BLOOD = [0.062, 0.0032, 0.0022];
 
 // Malzeme renkleri: kırıntı ve toz (doğrusal)
@@ -16,9 +16,11 @@ const COLORS = {
   sandbag: { bit: [0.165, 0.13, 0.082], dust: [0.15, 0.125, 0.085] },
   concrete: { bit: [0.2, 0.195, 0.18], dust: [0.16, 0.157, 0.148] },
   mud: { bit: [0.062, 0.047, 0.033], dust: [0.075, 0.06, 0.045] },
+  log: { bit: [0.25, 0.175, 0.1], dust: [0.12, 0.1, 0.075] },
   metal: { bit: [0.1, 0.1, 0.1], dust: [0.1, 0.1, 0.1] },
   flesh: { bit: [0.075, 0.008, 0.006], dust: [0.075, 0.01, 0.008] },
 };
+COLORS.trunk = COLORS.log;
 
 const NOISE = /* glsl */`
 float fxHash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -84,6 +86,7 @@ function puffMaterial() {
       vec2 qp = mat2(cr, sr, -sr, cr) * (position.xy * aShape.xy);
       vec3 transformed = aPos.xyz + camR * qp.x + camU * qp.y;
       vQ = position.xy * 2.; vCol = aColor; vMisc = vec3(aPos.w, aShape.w, transformed.y - aDir.w);
+      vCol.a *= smoothstep(.7, 2.6, distance(cameraPosition, aPos.xyz)); // kameraya giren duman ekranı kapatmasın
       vRot = vec2(cr, sr);
     `).replace('void main() {', 'varying vec2 vRot;\nvoid main() {');
     s.fragmentShader = `varying vec2 vQ, vRot; varying vec4 vCol; varying vec3 vMisc;\n${NOISE}\n${s.fragmentShader}`
@@ -101,7 +104,7 @@ function puffMaterial() {
   return m;
 }
 
-// type 0: çizgi (kıvılcım/iz), 1: namlu alevi, 2: ateş topu
+// type 0: çizgi (kıvılcım/iz), 1: namlu alevi, 2: ateş topu, 3: yanan yerin alev dili. aDir.w 1: namlu
 function glowMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -110,8 +113,14 @@ function glowMaterial() {
         vec3 dir = normalize(aDir.xyz), toCam = normalize(cameraPosition - aPos.xyz);
         vec3 side = normalize(cross(toCam, dir) + vec3(0., 1e-4, 0.));
         if (aShape.w > 1.5) { dir = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); side = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); }
-        vec3 p = aPos.xyz + dir * position.x * aShape.x + side * position.y * aShape.y;
-        vQ = position.xy * 2.; vCol = aColor; vMisc = vec3(aPos.w, aShape.w, aShape.z);
+        float dist = length(cameraPosition - aPos.xyz), gain = 1.;
+        vec2 size = aShape.xy;
+        if (aShape.w < .5) size = max(size, vec2(dist * .004, dist * .0016)); // uzak iz mermisi pikselin altına inmesin
+        // Namlu alevi: kameraya yakınken küçülür ve kısılır; namlu ucuna tam arkadan bakınca yassı alev kaybolur
+        if (aDir.w > .5) { float k = smoothstep(.8, 6., dist); size *= mix(.38, 1.25, k); gain = mix(.4, 1., k); }
+        if (abs(aShape.w - 1.) < .5) gain *= smoothstep(.12, .5, length(cross(toCam, dir)));
+        vec3 p = aPos.xyz + dir * position.x * size.x + side * position.y * size.y;
+        vQ = position.xy * 2.; vCol = aColor; vCol.a *= gain; vMisc = vec3(aPos.w, aShape.w, aShape.z);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
       }`,
     fragmentShader: /* glsl */`varying vec2 vQ; varying vec4 vCol; varying vec3 vMisc; ${NOISE}
@@ -124,6 +133,11 @@ function glowMaterial() {
           float w = .10 + .62 * sqrt(x) * (1. - x * .72);
           a = smoothstep(1., .1, abs(vQ.y) / w + (n - .38) * 1.7) * smoothstep(1., .35, x + (n - .5) * .7) * smoothstep(0., .04, x);
           c = mix(c, vec3(1., .82, .55) * dot(c, vec3(.5)), smoothstep(.45, .95, a) * (1. - x));
+        } else if (vMisc.y > 2.5) { // alev dili: aşağıda dolgun, yukarıda yırtılan
+          float y = vQ.y * .5 + .5, n = fxFbm(vec2(vQ.x * 1.6 + vMisc.x * 40., y * 2.2 - vMisc.z * 2.6));
+          a = smoothstep(.75, .1, abs(vQ.x + (n - .5) * .8 * y) * (1. + y * .9 + 1.6 * smoothstep(.35, 0., y)) + (n - .42) * 1.1 * (.4 + y)) * smoothstep(1., .45, y) * smoothstep(.02, .3, y);
+          a *= smoothstep(0., .15, vMisc.z) * smoothstep(1., .5, vMisc.z);
+          c *= mix(vec3(.8, .17, .03), vec3(1.2, .72, .3), smoothstep(.35, .95, a));
         } else { // ateş topu: soğudukça kararan köpük
           float r = length(vQ), n = fxFbm(vQ * 2.1 + vMisc.x * 50.);
           float heat = smoothstep(1.05, .0, r + (n - .45) * 1.5) - vMisc.z * .75;
@@ -142,11 +156,11 @@ function decalMaterial() {
   const m = new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
   m.onBeforeCompile = (s) => {
     s.vertexShader = `${QUAD_ATTRS}\n${s.vertexShader}`
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(-aDir.x, 1., 0.));')
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(vec3(-aDir.x, 1., -aDir.z));')
       .replace('#include <begin_vertex>', /* glsl */`
         float cr = cos(aShape.z), sr = sin(aShape.z);
         vec2 qp = mat2(cr, sr, -sr, cr) * (position.xy * aShape.xy);
-        vec3 transformed = aPos.xyz + vec3(qp.x, qp.x * aDir.x, -qp.y);
+        vec3 transformed = aPos.xyz + vec3(qp.x, qp.x * aDir.x - qp.y * aDir.z, -qp.y);
         vQ = position.xy * 2.; vCol = aColor; vMisc = vec3(aPos.w, aShape.w, aDir.y);`);
     s.fragmentShader = `varying vec2 vQ; varying vec4 vCol; varying vec3 vMisc; float fxRough = 1.;\n${NOISE}\n${s.fragmentShader}`
       .replace('#include <color_fragment>', /* glsl */`
@@ -205,22 +219,22 @@ export function createFx(scene, { groundY }) {
 
   const vec = () => new THREE.Vector3(), rgb = () => [0, 0, 0];
   const puffs = ring(CAP.puffs, () => ({ p: vec(), v: vec(), c: rgb(), s0: 0, s1: 0, life: 1, a: 1, rot: 0, spin: 0, drag: 1, rise: 0, fall: 0, seed: 0, floor: 0, stretch: 1 }));
-  const glows = ring(CAP.glows, () => ({ p: vec(), v: vec(), d: vec(), c: rgb(), w: 0, h: 0, type: 0, life: 1, gain: 1, g: 0, seed: 0 }));
+  const glows = ring(CAP.glows, () => ({ p: vec(), v: vec(), d: vec(), c: rgb(), w: 0, h: 0, type: 0, life: 1, gain: 1, g: 0, near: 0, seed: 0 }));
   const body = () => ({ p: vec(), v: vec(), r: vec(), w: vec(), s: vec(), c: rgb(), life: 1, still: false });
   const bits = ring(CAP.bits, body), casings = ring(CAP.casings, body), drops = ring(CAP.drops, body);
-  const decals = ring(CAP.decals, () => ({ p: vec(), w: 0, h: 0, rot: 0, type: 0, c: rgb(), a: 1, slope: 0, seed: 0 }));
+  const decals = ring(CAP.decals, () => ({ p: vec(), w: 0, h: 0, rot: 0, type: 0, c: rgb(), a: 1, slopeX: 0, slopeZ: 0, seed: 0 }));
   let decalsDirty = true;
 
   function puff(p, c, s0, s1, life, a) {
     const o = puffs.take();
     o.p.copy(p); o.v.set(0, 0, 0); o.c[0] = c[0]; o.c[1] = c[1]; o.c[2] = c[2];
     o.s0 = s0; o.s1 = s1; o.life = life; o.a = a; o.rot = Math.random() * 6.28; o.spin = spread(0.4);
-    o.drag = 2.5; o.rise = 0; o.fall = 0; o.stretch = 1; o.seed = Math.random(); o.floor = groundY(p.x);
+    o.drag = 2.5; o.rise = 0; o.fall = 0; o.stretch = 1; o.seed = Math.random(); o.floor = groundY(p.x, p.z);
     return o;
   }
   function glow(p, d, type, w, h, life, r, g, b, gain) {
     const o = glows.take();
-    o.p.copy(p); o.d.copy(d); o.v.set(0, 0, 0); o.type = type; o.w = w; o.h = h; o.life = life; o.gain = gain; o.g = 0; o.seed = Math.random();
+    o.p.copy(p); o.d.copy(d); o.v.set(0, 0, 0); o.type = type; o.w = w; o.h = h; o.life = life; o.gain = gain; o.g = 0; o.near = 0; o.seed = Math.random();
     o.c[0] = r; o.c[1] = g; o.c[2] = b;
     return o;
   }
@@ -234,7 +248,7 @@ export function createFx(scene, { groundY }) {
     const o = bits.take(), c = COLORS[material].bit, tone = rand(0.6, 1.2);
     o.p.copy(p); o.still = false; o.life = rand(0.6, 1) * DEBRIS_LIFE;
     o.c[0] = c[0] * tone; o.c[1] = c[1] * tone; o.c[2] = c[2] * tone;
-    if (material === 'wood') o.s.set(size * rand(1.8, 6), size * rand(0.2, 0.45), size * rand(0.25, 0.6));
+    if (material === 'wood' || material === 'log' || material === 'trunk') o.s.set(size * rand(1.8, 6), size * rand(0.2, 0.45), size * rand(0.25, 0.6));
     else o.s.set(size * rand(0.6, 1.3), size * rand(0.5, 1), size * rand(0.6, 1.2));
     o.r.set(rand(0, 6), rand(0, 6), rand(0, 6)); o.w.set(spread(14), spread(14), spread(14));
     return o;
@@ -246,9 +260,9 @@ export function createFx(scene, { groundY }) {
     return o;
   }
   function decal(x, z, type, w, h, c, a) {
-    const o = decals.take(), y = groundY(x);
+    const o = decals.take(), y = groundY(x, z);
     o.p.set(x, y + 0.012, z); o.type = type; o.w = w; o.h = h; o.a = a; o.rot = rand(0, 6.28); o.seed = Math.random();
-    o.slope = (groundY(x + 0.1) - groundY(x - 0.1)) / 0.2;
+    o.slopeX = (groundY(x + 0.1, z) - groundY(x - 0.1, z)) / 0.2; o.slopeZ = (groundY(x, z + 0.1) - groundY(x, z - 0.1)) / 0.2;
     o.c[0] = c[0]; o.c[1] = c[1]; o.c[2] = c[2];
     decalsDirty = true;
     return o;
@@ -266,9 +280,9 @@ export function createFx(scene, { groundY }) {
   }
 
   function muzzle(pos, dir) {
-    glow(pos, dir, 1, rand(0.42, 0.62), rand(0.2, 0.3), 0.05, 1, 0.55, 0.2, 5);
-    glow(pos, dir, 1, rand(0.2, 0.3), rand(0.26, 0.38), 0.04, 1, 0.68, 0.36, 5);
-    glow(pos, dir, 2, 0.24, 0.24, 0.045, 1, 0.8, 0.5, 2);
+    glow(pos, dir, 1, rand(0.42, 0.62), rand(0.2, 0.3), 0.05, 1, 0.55, 0.2, 5).near = 1;
+    glow(pos, dir, 1, rand(0.2, 0.3), rand(0.26, 0.38), 0.04, 1, 0.68, 0.36, 5).near = 1;
+    glow(pos, dir, 2, 0.34, 0.34, 0.05, 1, 0.72, 0.4, 2.6).near = 1;
     for (let i = 0; i < 3; i++) spark(pos, dir.x + spread(0.25), dir.y + spread(0.25), dir.z + spread(0.25), rand(3, 9)).life *= 0.35;
     for (let i = 0; i < 3; i++) {
       const o = puff(pos, [0.2, 0.2, 0.2], 0.08, rand(0.4, 0.75), rand(0.7, 1.5), 0.2);
@@ -289,7 +303,7 @@ export function createFx(scene, { groundY }) {
     const len = _v.length();
     if (len < 0.5) return;
     _v.divideScalar(len);
-    const tail = Math.min(3.2, len * 0.5);
+    const tail = Math.min(4, len * 0.5);
     const o = glow(from, _v, 0, tail, 0.028, (len - tail) / TRACER_SPEED + 0.012, 1, 0.6, 0.3, 2.6);
     o.p.addScaledVector(_v, tail / 2); // kare ortalıdır; başı `to`yu aşmaz
     o.v.copy(_v).multiplyScalar((len - tail) / o.life);
@@ -299,18 +313,18 @@ export function createFx(scene, { groundY }) {
     if (material === 'flesh') { blood(pos, dir, 0.4); return; }
     const dust = COLORS[material].dust, up = material === 'mud' ? 1 : 0.35;
     const back = material === 'mud' ? 0.25 : 1; // kırıntı merminin geldiği yana saçılır
-    const n = { wood: 7, sandbag: 9, concrete: 8, mud: 10, metal: 0 }[material];
+    const n = { wood: 7, log: 7, trunk: 7, sandbag: 9, concrete: 8, mud: 10, metal: 0 }[material];
     for (let i = 0; i < n; i++) {
-      const o = bit(pos, material, { wood: 0.022, sandbag: 0.012, concrete: 0.022, mud: 0.03 }[material] * rand(0.5, 1.4));
-      o.v.set(-dir.x * back * rand(0.5, 3.6) + spread(0.7), rand(0.2, 2.4) * (0.6 + up), spread(1.1));
+      const o = bit(pos, material, { wood: 0.022, log: 0.024, trunk: 0.024, sandbag: 0.012, concrete: 0.022, mud: 0.03 }[material] * rand(0.5, 1.4));
+      o.v.set(-dir.x * back * rand(0.5, 3.6) + spread(0.9), rand(0.2, 2.4) * (0.6 + up), -dir.z * back * rand(0.5, 3.6) + spread(0.9));
     }
-    const thick = { wood: 0.22, sandbag: 0.4, concrete: 0.46, mud: 0.4, metal: 0.1 }[material];
+    const thick = { wood: 0.22, log: 0.24, trunk: 0.24, sandbag: 0.4, concrete: 0.46, mud: 0.4, metal: 0.1 }[material];
     for (let i = 0; i < 4; i++) {
       const o = puff(pos, dust, 0.07, rand(0.35, 0.7), rand(0.5, 1.4), thick);
-      o.v.set(-dir.x * back * rand(0.4, 2.6), rand(0.2, 1.4) * (0.5 + up * 1.3), spread(0.5)); o.drag = 4; o.fall = material === 'sandbag' || material === 'mud' ? 0.5 : 0;
+      o.v.set(-dir.x * back * rand(0.4, 2.6), rand(0.2, 1.4) * (0.5 + up * 1.3), -dir.z * back * rand(0.4, 2.6) + spread(0.5)); o.drag = 4; o.fall = material === 'sandbag' || material === 'mud' ? 0.5 : 0;
     }
     const sparks = material === 'metal' ? 9 : material === 'concrete' && Math.random() < 0.5 ? 3 : 0;
-    for (let i = 0; i < sparks; i++) spark(pos, -dir.x + spread(0.9), rand(-0.3, 1), spread(0.8), rand(3, 9));
+    for (let i = 0; i < sparks; i++) spark(pos, -dir.x + spread(0.9), rand(-0.3, 1), -dir.z + spread(0.8), rand(3, 9));
   }
 
   function chunk(pos, material, count) {
@@ -318,13 +332,13 @@ export function createFx(scene, { groundY }) {
     const leak = material === 'sandbag' && count === 1; // delikten akan ince kum
     for (let i = 0; i < n; i++) {
       _p.set(pos.x + spread(leak ? 0.012 : 0.12), pos.y + spread(leak ? 0.02 : 0.1), pos.z + spread(leak ? 0.01 : 0.14));
-      const o = bit(_p, material, { wood: 0.034, sandbag: 0.014, concrete: 0.045, mud: 0.045, metal: 0.02, flesh: 0.04 }[material] * rand(0.4, 1.3));
+      const o = bit(_p, material, { wood: 0.034, log: 0.036, trunk: 0.036, sandbag: 0.014, concrete: 0.045, mud: 0.045, metal: 0.02, flesh: 0.04 }[material] * rand(0.4, 1.3));
       if (leak) { o.v.set(spread(0.12), rand(-0.6, 0), rand(0.15, 0.35)); o.life *= 0.4; }
       else o.v.set(spread(1.9), rand(0.2, 2.6), spread(1.4));
     }
     if (count > 1) {
       _p.copy(pos);
-      const o = puff(_p, COLORS[material].dust, 0.18, rand(0.6, 1) + Math.min(1, count * 0.03), rand(0.9, 2), material === 'wood' ? 0.2 : 0.42);
+      const o = puff(_p, COLORS[material].dust, 0.18, rand(0.6, 1) + Math.min(1, count * 0.03), rand(0.9, 2), material === 'sandbag' || material === 'concrete' ? 0.42 : 0.2);
       o.v.set(spread(0.4), rand(-0.2, 0.4), spread(0.3)); o.fall = 0.25;
     } else if (leak && Math.random() < 0.3) {
       const o = puff(pos, COLORS.sandbag.dust, 0.04, 0.2, 0.7, 0.22);
@@ -357,7 +371,7 @@ export function createFx(scene, { groundY }) {
   }
 
   function explosion(pos, size) {
-    const y = groundY(pos.x), ground = pos.y - y < size * 0.8, dirt = COLORS.mud.dust;
+    const y = groundY(pos.x, pos.z), ground = pos.y - y < size * 0.8, dirt = COLORS.mud.dust;
     for (let i = 0; i < 7; i++) {
       _p.set(pos.x + spread(0.45) * size, pos.y + rand(0.45, 1.05) * size, pos.z + rand(0.1, 0.5) * size);
       const o = glow(_p, RIGHT, 2, size * rand(0.9, 1.9), 0, rand(0.12, 0.34), 1, 0.62, 0.32, 1.7);
@@ -368,28 +382,85 @@ export function createFx(scene, { groundY }) {
       // Yukarı fışkıran toprak: ince uzun sütunlar + topaklar
       for (let i = 0; i < 22; i++) {
         const lean = spread(1), k = 1 - Math.abs(lean);
-        _p.set(pos.x + lean * 0.35 * size, y + 0.1, pos.z + spread(0.3) * size);
+        const deep = spread(0.8);
+        _p.set(pos.x + lean * 0.35 * size, y + 0.1, pos.z + deep * 0.35 * size);
         const o = puff(_p, dirt, 0.3 * size, rand(0.7, 1.4) * size, rand(0.9, 1.9), 0.95);
-        o.v.set(lean * 4.5, rand(3, 6) + k * rand(2, 8), spread(1)).multiplyScalar(Math.sqrt(size));
+        o.v.set(lean * 4.5, rand(3, 6) + k * rand(2, 8), deep * 3.5).multiplyScalar(Math.sqrt(size));
         o.drag = 1.5; o.fall = 8; o.stretch = rand(1.8, 3.2); o.rot = Math.atan2(o.v.y, o.v.x) - Math.PI / 2; o.spin = 0;
       }
       for (let i = 0; i < 80; i++) {
         const lean = spread(1);
         _p.set(pos.x + lean * 0.4 * size, y + 0.08, pos.z + spread(0.4) * size);
         const o = bit(_p, 'mud', (0.015 + 0.08 * Math.random() ** 2.5) * (0.6 + 0.4 * size));
-        o.v.set(lean * 5, rand(2, 11) * (1.15 - Math.abs(lean) * 0.6), spread(2.6)).multiplyScalar(Math.sqrt(size));
+        o.v.set(lean * 5, rand(2, 11) * (1.15 - Math.abs(lean) * 0.6), spread(4.5)).multiplyScalar(Math.sqrt(size));
       }
       for (let i = 0; i < 8; i++) { // yere yayılan toz halkası
         _p.set(pos.x, y + 0.2, pos.z);
         const o = puff(_p, dirt, 0.5 * size, rand(1.4, 2.2) * size, rand(1.6, 3), 0.5);
-        o.v.set((i % 2 ? 1 : -1) * rand(2, 7) * size, rand(0, 0.5), spread(1)); o.drag = 2.6;
+        { const a = (i / 8) * 6.28 + spread(0.4), v = rand(2, 6) * size; o.v.set(Math.cos(a) * v, rand(0, 0.5), Math.sin(a) * v); } o.drag = 2.6;
       }
-      decal(pos.x, pos.z, 1, size * 2.8, size * 1.9, [0.028, 0.021, 0.016], 0.94);
+      decal(pos.x, pos.z, 1, size * 2.8, size * 2.5, [0.028, 0.021, 0.016], 0.94);
     }
     for (let i = 0; i < 12; i++) {
       _p.set(pos.x + spread(0.5) * size, pos.y + rand(0.2, 1) * size, pos.z + spread(0.4) * size);
       const o = puff(_p, [0.062, 0.058, 0.053], 0.6 * size, rand(1.6, 2.9) * size, rand(5, 11), 0.75);
       o.v.set(spread(1.3), rand(0.3, 3) * Math.sqrt(size), spread(0.6)); o.drag = 1.5; o.rise = rand(0.08, 0.3);
+    }
+  }
+
+  const fires = ring(10, () => ({ p: vec(), size: 1, left: 0, flame: 0, soot: 0 }));
+  /** Yanan yer: alev, kor ve kara duman. Işığı oyun verir. */
+  function burn(pos, size, duration) {
+    const o = fires.take();
+    o.p.copy(pos); o.size = size; o.left = duration; o.flame = o.soot = 0;
+  }
+  function stepFires(dt) {
+    for (const o of fires.items) {
+      if (!o.on) continue;
+      if ((o.left -= dt) <= 0) { o.on = false; continue; }
+      const s = o.size * Math.min(1, 0.35 + o.left * 0.25); // sönerken küçülür
+      for (o.flame -= dt; o.flame < 0; o.flame += 0.07) {
+        const h = s * rand(0.7, 1.5), f = glow(_p.set(o.p.x + spread(0.38) * s, o.p.y + h * 0.42, o.p.z + spread(0.25) * s), RIGHT, 3, h * 0.62, h, rand(0.4, 0.75), 1, 0.62, 0.32, 1.15);
+        f.v.set(WIND * 0.6, 0.5 * s, 0);
+        if (Math.random() < 0.18) { spark(_p, spread(0.5), 1, spread(0.5), rand(1, 3)).g = 1.5; }
+      }
+      for (o.soot -= dt; o.soot < 0; o.soot += 0.32) {
+        const q = puff(_p.set(o.p.x + spread(0.2) * s, o.p.y + s * 1.1, o.p.z + spread(0.2) * s), [0.022, 0.021, 0.02], s * 0.5, s * rand(1.8, 3), rand(3.5, 6), 0.55);
+        q.v.set(spread(0.2), rand(0.9, 1.5), spread(0.2)); q.drag = 0.5; q.rise = 0.7;
+      }
+    }
+  }
+
+  const rockets = ring(4, () => ({ p: vec(), v: vec(), left: 0, trail: 0 }));
+  /** Roket gövdesi ışığı ve duman izi; varış süresini (sn) döndürür, patlamayı oyun yapar. */
+  function rocket(from, to) {
+    const o = rockets.take();
+    o.v.subVectors(to, from);
+    const time = o.v.length() / ROCKET_SPEED;
+    o.p.copy(from); o.v.normalize(); o.left = time; o.trail = 0;
+    glow(from, o.v, 2, 0.6, 0.6, 0.09, 1, 0.7, 0.4, 2).near = 1;
+    for (let i = 0; i < 6; i++) { // geri tepme dumanı
+      const q = puff(from, [0.17, 0.165, 0.155], 0.2, rand(0.8, 1.5), rand(1, 2.2), 0.4);
+      q.v.copy(o.v).multiplyScalar(-rand(1, 6)); q.v.x += spread(1.5); q.drag = 4; q.rise = 0.2;
+    }
+    o.v.multiplyScalar(ROCKET_SPEED);
+    return time;
+  }
+  function stepRockets(dt) {
+    for (const o of rockets.items) {
+      if (!o.on) continue;
+      const step = Math.min(dt, o.left);
+      for (let d = o.trail; d < step; d += 0.011) { // ~0.7 m'de bir duman
+        const q = puff(_p.copy(o.p).addScaledVector(o.v, d), [0.15, 0.147, 0.14], 0.14, rand(0.5, 0.95), rand(1.2, 2.6), 0.42);
+        q.v.set(spread(0.3), spread(0.3), spread(0.3)); q.rise = 0.12;
+        o.trail = d + 0.011;
+      }
+      o.trail = Math.max(0, o.trail - step);
+      o.p.addScaledVector(o.v, step);
+      if ((o.left -= dt) <= 0) { o.on = false; continue; }
+      _v.copy(o.v).normalize();
+      glow(o.p, _v, 2, 0.34, 0.34, 0.03, 1, 0.66, 0.34, 3);
+      glow(o.p, _v, 0, 1.1, 0.09, 0.03, 1, 0.6, 0.28, 3);
     }
   }
 
@@ -403,7 +474,7 @@ export function createFx(scene, { groundY }) {
         o.v.y -= GRAVITY * dt;
         o.p.addScaledVector(o.v, dt);
         o.r.addScaledVector(o.w, dt);
-        const y = groundY(o.p.x) + Math.min(o.s.y, o.s.z) * 0.4;
+        const y = groundY(o.p.x, o.p.z) + Math.min(o.s.y, o.s.z) * 0.4;
         if (o.p.y < y && o.v.y < 0) { o.p.y = y; if (onLand(o)) { o.on = false; continue; } }
       }
       const fade = Math.min(1, (o.life - o.age) * 1.2); // sönmeden önce çamura gömülür gibi küçülür
@@ -433,6 +504,8 @@ export function createFx(scene, { groundY }) {
   }
 
   function update(dt) {
+    stepFires(dt);
+    stepRockets(dt);
     stepBodies(bits, bitMesh, dt, landSolid);
     stepBodies(casings, caseMesh, dt, landSolid);
     stepBodies(drops, dropMesh, dt, landDrop);
@@ -464,7 +537,7 @@ export function createFx(scene, { groundY }) {
       else if (o.type === 2) { const g = 0.6 + 0.6 * Math.sqrt(t); w *= g; h *= g; }
       const f = o.type === 1 ? w * 0.5 : 0; // alev namludan başlar
       const a = o.gain * (o.type === 0 && !o.g ? 1 : 1 - t * t);
-      glowQ.push(o.p.x + o.d.x * f, o.p.y + o.d.y * f, o.p.z + o.d.z * f, o.seed, w, h, t, o.type, o.c[0], o.c[1], o.c[2], a, o.d.x, o.d.y, o.d.z, 0);
+      glowQ.push(o.p.x + o.d.x * f, o.p.y + o.d.y * f, o.p.z + o.d.z * f, o.seed, w, h, t, o.type, o.c[0], o.c[1], o.c[2], a, o.d.x, o.d.y, o.d.z, o.near);
       o.age += dt;
       o.p.addScaledVector(o.v, dt);
     }
@@ -473,15 +546,15 @@ export function createFx(scene, { groundY }) {
     if (!decalsDirty) return;
     decalsDirty = false;
     decalQ.begin();
-    for (const o of decals.items) if (o.on) decalQ.push(o.p.x, o.p.y, o.p.z, o.seed, o.w, o.h, o.rot, o.type, o.c[0], o.c[1], o.c[2], o.a, o.slope, 0, 0, 0);
+    for (const o of decals.items) if (o.on) decalQ.push(o.p.x, o.p.y, o.p.z, o.seed, o.w, o.h, o.rot, o.type, o.c[0], o.c[1], o.c[2], o.a, o.slopeX, 0, o.slopeZ, 0);
     decalQ.end();
   }
 
   function clear() {
-    for (const pool of [puffs, glows, bits, casings, drops, decals]) pool.clear();
+    for (const pool of [puffs, glows, bits, casings, drops, decals, fires, rockets]) pool.clear();
     decalsDirty = true;
     update(0);
   }
 
-  return { muzzle, casing, tracer, impact, chunk, blood, drip, explosion, smoke, update, clear };
+  return { muzzle, casing, tracer, impact, chunk, blood, drip, explosion, smoke, burn, rocket, update, clear };
 }

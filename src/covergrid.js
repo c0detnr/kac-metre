@@ -1,28 +1,40 @@
 // Eriyen siperin hücre mantığı. THREE'siz ve saf; çizimi covers.js yapar.
-// Yatay mermi bir satırı tamamen oyduğunda üst kısım zeminden kopar. Üstün hemen
-// çökmemesini taşıyıcı sağlar (tahtada dikme, betonda demir): `bridge` hücrelik düşey boşluğa kadar taşır.
+// Siper x-y düzleminde duran, z'de üç katmanlı levhadır; mermi 3B gelir ve bir satırı boydan boya
+// yok edebilir. Üstün hemen çökmemesini taşıyıcı sağlar (dikme, demir): `bridge` hücrelik düşey boşluğa kadar taşır.
 
 export const CELL = 0.12;
+export const COARSE_CELL = 0.24; // uzak düşman siperi, tek katman
 export const LAYERS = 3;
 
-// Denge. 1.2 x 1.1 m siper, radius 0.1 / power 1 mermi: tahta ~12, torba ~30, beton ~60 isabet.
+// Denge. 1.8 x 1.2 m siper, yüzeye rastgele dağılan radius 0.1 / power 1 mermiyle %40 bütünlüğe iniş:
+// tahta ~25, torba ~55, beton ~90 isabet. Vurulan hücre tek mermide delinir (force >= 1.3); dayanımı komşulara yayılma belirler.
 export const MATERIALS = {
-  // force: power 1'in tam isabette götürdüğü can (hücre canı ~1) · spreadX/Y: mermi yarıçapına eklenen dağılma
-  // bridge: taşınabilen düşey boşluk · slump: true ise desteksiz hücre silinmez, aşağı çöker
-  wood: { force: 1.25, spreadX: 0.2, spreadY: 0.05, bridge: 2, slump: false },
-  sandbag: { force: 0.67, spreadX: 0.06, spreadY: 0.06, bridge: 0, slump: true },
-  concrete: { force: 0.33, spreadX: 0.05, spreadY: 0.05, bridge: 3, slump: false },
+  // force: power 1'in tam isabette götürdüğü can (hücre canı 0.7-1.3) · spreadX/Y: mermi yarıçapına eklenen pay
+  // bleed: komşu hücreye geçen hasar payı (güçle artar, patlamada fark kalmaz)
+  // bridge: taşınabilen düşey boşluk · slump: true ise desteksiz hücre silinmez, aşağı çöker · layer: z katman kalınlığı (m)
+  wood: { force: 1.35, bleed: 1, spreadX: 0.08, spreadY: -0.02, bridge: 2, slump: false, layer: 0.06 },
+  sandbag: { force: 1.3, bleed: 0.4, spreadX: 0, spreadY: 0, bridge: 0, slump: true, layer: 0.1 },
+  concrete: { force: 1.3, bleed: 0.12, spreadX: 0, spreadY: 0, bridge: 3, slump: false, layer: 0.08 },
+  log: { force: 1.3, bleed: 0.6, spreadX: 0.03, spreadY: -0.03, bridge: 2, slump: false, layer: 0.08 },
+  metal: { force: 1.3, bleed: 0.25, spreadX: 0, spreadY: 0, bridge: 3, slump: false, layer: 0.012 },
 };
+// Ağaç gövdesi: aynı yükseklikte ~12 isabette kırılır.
+export const TRUNK = { force: 0.09, spread: 0.12, breakAt: 0.3, segment: 0.12 };
 // Boşluğa komşu hücre bu kadar daha kolay kopar (kenardan ufalanma).
 const EDGE_WEAKNESS = 0.25;
 
 export class CoverGrid {
-  constructor({ x, y, w, h, material, random = Math.random }) {
+  constructor({ x, y, z = 0, w, h, material, coarse = false, random = Math.random }) {
     this.def = MATERIALS[material];
     if (!this.def) throw new Error(`Bilinmeyen siper malzemesi: ${material}`);
-    this.nx = Math.max(1, Math.round(w / CELL));
-    this.ny = Math.max(1, Math.round(h / CELL));
-    this.nz = LAYERS;
+    const cell = coarse ? COARSE_CELL : CELL;
+    this.nx = Math.max(1, Math.round(w / cell));
+    this.ny = Math.max(1, Math.round(h / cell));
+    this.nz = coarse ? 1 : LAYERS;
+    this.depth = this.def.layer * LAYERS;
+    this.cd = this.depth / this.nz;
+    this.z0 = z - this.depth / 2;
+    this.force = this.def.force * (coarse ? 0.4 : 1); // hücre 4 kat büyük: siper aynı sürede erisin
     this.cw = w / this.nx;
     this.ch = h / this.ny;
     this.x0 = x - w / 2;
@@ -52,45 +64,39 @@ export class CoverGrid {
   }
   integrity() { return this.count / this.total; }
 
-  blocks(y) {
-    const iy = Math.floor((y - this.y0) / this.ch);
-    if (iy < 0 || iy >= this.ny) return false;
-    for (let ix = 0; ix < this.nx; ix++) if (this.cols[iy * this.nx + ix]) return true;
-    return false;
-  }
-
-  /** İlk dolu hücreye giriş oranı (0..1), yoksa -1. */
-  raycast(ax, ay, bx, by) {
-    // Hücre birimine geç: ızgara [0,nx) x [0,ny)
-    const px = (ax - this.x0) / this.cw, py = (ay - this.y0) / this.ch;
-    const dx = (bx - ax) / this.cw, dy = (by - ay) / this.ch;
+  /** İlk dolu hücreye giriş oranı (0..1), yoksa -1. from/to: {x, y, z}. Eğik ışın katman katman izlenir. */
+  raycast(from, to) {
+    // Hücre birimine geç: ızgara [0,nx) x [0,ny) x [0,nz)
+    P[0] = (from.x - this.x0) / this.cw; D[0] = (to.x - from.x) / this.cw; N[0] = this.nx;
+    P[1] = (from.y - this.y0) / this.ch; D[1] = (to.y - from.y) / this.ch; N[1] = this.ny;
+    P[2] = (from.z - this.z0) / this.cd; D[2] = (to.z - from.z) / this.cd; N[2] = this.nz;
     let t0 = 0, t1 = 1, axis = -1;
-    if (dx === 0) { if (px < 0 || px >= this.nx) return -1; } else {
-      const a = (dx > 0 ? -px : this.nx - px) / dx, b = (dx > 0 ? this.nx - px : -px) / dx;
-      if (a > t0) { t0 = a; axis = 0; }
+    for (let k = 0; k < 3; k++) {
+      if (D[k] === 0) { if (P[k] < 0 || P[k] >= N[k]) return -1; continue; }
+      const a = (D[k] > 0 ? -P[k] : N[k] - P[k]) / D[k], b = (D[k] > 0 ? N[k] - P[k] : -P[k]) / D[k];
+      if (a > t0) { t0 = a; axis = k; }
       if (b < t1) t1 = b;
     }
-    if (dy === 0) { if (py < 0 || py >= this.ny) return -1; } else {
-      const a = (dy > 0 ? -py : this.ny - py) / dy, b = (dy > 0 ? this.ny - py : -py) / dy;
-      if (a > t0) { t0 = a; axis = 1; }
-      if (b < t1) t1 = b;
+    if (t0 > t1 || (t0 === t1 && axis >= 0)) return -1;
+    for (let k = 0; k < 3; k++) {
+      const p = P[k] + D[k] * t0;
+      // Giriş ekseni yuvarlamadan etkilenmesin; tam çizgi üstünde eksi yönde giden ışın alttaki hücrededir.
+      const i = k === axis ? (D[k] > 0 ? 0 : N[k] - 1) : D[k] < 0 ? Math.ceil(p) - 1 : Math.floor(p);
+      I[k] = Math.min(N[k] - 1, Math.max(0, i));
     }
-    if (t0 >= t1 && !(dx === 0 && dy === 0)) return -1;
-
-    // Tam çizgi üstünde: eksi yönde giden ışın alttaki/soldaki hücrededir. Giriş ekseni yuvarlamadan etkilenmesin.
-    let ix = axis === 0 ? (dx > 0 ? 0 : this.nx - 1) : cellAt(px + dx * t0, dx, this.nx);
-    let iy = axis === 1 ? (dy > 0 ? 0 : this.ny - 1) : cellAt(py + dy * t0, dy, this.ny);
-    const sx = Math.sign(dx), sy = Math.sign(dy);
-    let t = t0;
-    while (ix >= 0 && iy >= 0 && ix < this.nx && iy < this.ny) {
-      if (this.cols[iy * this.nx + ix]) return t;
-      const tx = sx ? (ix + (sx > 0 ? 1 : 0) - px) / dx : Infinity;
-      const ty = sy ? (iy + (sy > 0 ? 1 : 0) - py) / dy : Infinity;
-      t = Math.min(tx, ty);
-      if (t > 1 || t === Infinity) return -1;
-      if (tx <= ty) ix += sx; else iy += sy;
+    for (let t = t0; ;) {
+      if (this.hp[this.index(I[0], I[1], I[2])] > 0) return t;
+      let next = Infinity, step = 0;
+      for (let k = 0; k < 3; k++) {
+        if (D[k] === 0) continue;
+        const u = (I[k] + (D[k] > 0 ? 1 : 0) - P[k]) / D[k];
+        if (u < next) { next = u; step = k; }
+      }
+      if (next > 1) return -1;
+      t = next;
+      I[step] += Math.sign(D[step]);
+      if (I[step] < 0 || I[step] >= N[step]) return -1;
     }
-    return -1;
   }
 
   /** Hasar verir; `removed` ve `fallen` listelerini doldurur, değişen hücre olduysa true döner. */
@@ -111,7 +117,7 @@ export class CoverGrid {
       if (fall <= 0) continue;
       const open = ix === 0 || ix === nx - 1 || iy === ny - 1
         || !this.cols[iy * nx + ix - 1] || !this.cols[iy * nx + ix + 1] || !this.cols[(iy + 1) * nx + ix];
-      const amount = power * def.force * fall * (open ? 1 + EDGE_WEAKNESS : 1);
+      const amount = power * this.force * fall * (open ? 1 + EDGE_WEAKNESS : 1) * (ex || ey ? Math.min(1, def.bleed * Math.max(1, power)) : 1);
       for (let iz = 0; iz < nz; iz++) {
         const i = this.index(ix, iy, iz);
         if (this.hp[i] <= 0) continue;
@@ -171,7 +177,64 @@ export class CoverGrid {
   }
 }
 
-function cellAt(p, d, n) {
-  const i = d < 0 ? Math.ceil(p) - 1 : Math.floor(p);
-  return Math.min(n - 1, Math.max(0, i));
+/** Ayakta ağaç gövdesi. Kalınlık yükseklik dilimi başına tutulur; en zayıf dilim kırılınca üstü devrilir. */
+export class TrunkGrid {
+  constructor({ x, y, z = 0, w, h }) {
+    Object.assign(this, { x, y, z, w, h, r: w / 2 });
+    this.n = Math.max(4, Math.round(h / TRUNK.segment));
+    this.hp = new Float32Array(this.n).fill(1);
+    this.standing = h; // kırılınca kütüğün boyu
+    this.broken = -1; // kırılan dilim
+  }
+
+  /** Yükseklikteki (yerel) yarıçap: yukarı doğru doğal incelme x hasar. */
+  radius(ly) {
+    const f = Math.min(this.n - 1, Math.max(0, (ly / this.h) * this.n - 0.5)), i = Math.floor(f), j = Math.min(this.n - 1, i + 1);
+    return this.r * (1 - 0.45 * (ly / this.h)) * (0.22 + 0.78 * (this.hp[i] + (this.hp[j] - this.hp[i]) * (f - i)));
+  }
+
+  integrity() {
+    let low = Math.min(1, this.standing / 1.2);
+    for (let i = 0; i < this.n && i * (this.h / this.n) < Math.min(1.2, this.standing); i++) low = Math.min(low, this.hp[i]);
+    return low;
+  }
+
+  raycast(from, to) {
+    const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z, ox = from.x - this.x, oz = from.z - this.z;
+    const a = dx * dx + dz * dz, b = ox * dx + oz * dz, c = ox * ox + oz * oz;
+    if (a === 0) return -1; // tam dikey ışın gövdeyi yandan kesmez
+    const near = -b / a, miss = c - (b * b) / a; // eksene en yakın an ve uzaklığın karesi
+    if (miss > this.r * this.r) return -1;
+    // Yarıçap yüksekliğe bağlı: giriş noktasını iki adımda yaklaştır.
+    let t = near;
+    for (let k = 0; k < 3; k++) {
+      const ly = from.y + dy * t - this.y;
+      if (ly < 0 || ly >= this.standing) return -1;
+      const r = this.radius(ly);
+      if (miss > r * r) return -1;
+      t = near - Math.sqrt((r * r - miss) / a);
+    }
+    if (t < 0) return c < this.r * this.r && near > 0 ? 0 : -1;
+    return t <= 1 ? t : -1;
+  }
+
+  /** Kırıldığı çağrıda `broken` dolar; dokunduysa true. */
+  damage(x, y, radius, power) {
+    const reach = radius + TRUNK.spread, ex = Math.max(0, Math.abs(x - this.x) - this.r) / reach, seg = this.h / this.n;
+    let touched = false;
+    for (let i = 0; i < this.n && i * seg < this.standing; i++) {
+      const ey = Math.max(i * seg - (y - this.y), 0, y - this.y - (i + 1) * seg) / reach, fall = 1 - ex * ex - ey * ey;
+      if (fall <= 0) continue;
+      touched = true;
+      this.hp[i] = Math.max(0, this.hp[i] - power * TRUNK.force * fall);
+    }
+    if (touched && this.broken < 0) {
+      let low = 0;
+      for (let i = 1; i < this.n; i++) if (this.hp[i] < this.hp[low]) low = i;
+      if (this.hp[low] < TRUNK.breakAt) { this.broken = low; this.standing = (low + 0.5) * seg; }
+    }
+    return touched;
+  }
 }
+
+const P = [0, 0, 0], D = [0, 0, 0], N = [0, 0, 0], I = [0, 0, 0];

@@ -68,11 +68,11 @@ Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 - `material: null` (krater) yerinde `h` çukur dibinden ölçülür. `groundY(x, z)` 74 krateri gezer; asker başına karede birkaç çağrıyı geçme.
 
 ## Birleştirme notları: covers ve fx
-- Tahtada 2, betonda 3 hücrelik boşluğu dikme/demir taşır; daha geniş boşlukta üst kısım düşer. Torbada desteksiz hücre silinmez, aşağı çöker: siper alçalır, arkasındaki üstten açıkta kalır.
-- `onChunk`, torba isabetinden sonra ~2.6 sn boyunca akan kum için `count=1` ile de çağrılır; ses için `count > 1` süz. `pos` ortak vektördür, saklayacaksan kopyala.
-- İşe yaramaz hâle gelme (%40 bütünlük, 1.2 × 1.1 m): tahta ~12, torba ~30, beton ~60 isabet. Genişlikle artar.
-- Kan ve krater izleri `groundY(x)`'e oturur; z≠0'da kayabilir. Parçacıklar siperlere çarpmaz.
-- 8 siper + yoğun ateş, gölge dâhil 21 draw call, ~118 bin üçgen (ortamla birlikte bütçeyi aşabilir, birleşince ölç).
+- `damage` patlamada gerçek z ister. `onChunk` akan kum için `count=1` ile de gelir; ses için `count > 1` süz, `pos`'u saklayacaksan kopyala.
+- `onTopple` gövde yere değince çağrılır; gövde son merminin gidiş yönüne devrilir. Devrilen gövde siper olmaz.
+- %40 bütünlüğe iniş (1.8 × 1.2 m): tahta 24, torba 57, beton 89, kütük 47, sac 77 isabet; ağaç aynı yükseklikte ~14.
+- `rocket()` varış süresini (sn) döndürür; patlamayı ve `burn` ışığını oyun yapar.
+- Her siper ayrı draw call: uzak ve kadraj dışı siperi `mesh.visible` ile gizle.
 
 ## Birleştirme notları: soldier
 - `aimAt` gövdeyi yalnızca `aim`, `crouchAim`, `blind`, `prone` durumlarında döndürür; `crouch`, `run`, `crawl` için `setFacing` gerekir (varsayılan: oyuncu -z'ye, düşman +z'ye).

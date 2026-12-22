@@ -15,8 +15,8 @@ import * as THREE from 'three';
 import { createCovers } from '../src/covers.js';
 import { createFx } from '../src/fx.js';
 
-// ?n=8 siper sayısı, ?fire=1 yoğun ateşle açılır
-const query = new URLSearchParams(location.search), N = Number(query.get('n') ?? 3);
+// ?fire=1 karşıdan yoğun ateşle açılır, ?time=night geceyi gösterir
+const query = new URLSearchParams(location.search), NIGHT = query.get('time') === 'night';
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -25,84 +25,99 @@ document.body.append(renderer.domElement);
 renderer.info.autoReset = false;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x232c2f);
-scene.fog = new THREE.FogExp2(0x232c2f, 0.035);
-const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-const span = (N - 1) * 2.4;
-scene.add(new THREE.HemisphereLight(0x8fa3ad, 0x2a241c, 1.5));
-const moon = new THREE.DirectionalLight(0xa9c0d6, 3.2);
-moon.position.set(-5, 8, -3); moon.castShadow = true;
+const SKY = new THREE.Color(NIGHT ? 0x2a3438 : 0x7d8a8c);
+scene.background = SKY;
+scene.fog = new THREE.FogExp2(SKY, 0.022);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
+scene.add(new THREE.HemisphereLight(0xa9bac2, 0x3a3226, NIGHT ? 0.9 : 2.2));
+const moon = new THREE.DirectionalLight(0xc4d2dc, 2.6);
+moon.position.set(-6, 9, -7); moon.castShadow = true;
 moon.shadow.mapSize.set(1024, 1024); moon.shadow.normalBias = 0.02; moon.shadow.bias = -0.001;
-Object.assign(moon.shadow.camera, { left: -span / 2 - 3, right: span / 2 + 3, top: 5, bottom: -4, far: 25 });
-const fill = new THREE.DirectionalLight(0xc8b49a, 0.55);
-fill.position.set(4, 3, 8);
+Object.assign(moon.shadow.camera, { left: -11, right: 11, top: 9, bottom: -6, far: 35 });
 const lamps = Array.from({ length: 3 }, () => { const l = new THREE.PointLight(0xff9a50, 0, 14, 1.6); l.userData = { peak: 0, life: 1, age: 1 }; scene.add(l); return l; });
-scene.add(moon, fill);
+scene.add(moon);
 let lamp = 0;
 function flash(pos, intensity, life) { const l = lamps[lamp++ % lamps.length]; l.position.copy(pos); l.position.z += 0.5; l.userData = { peak: intensity, life, age: 0 }; }
 
-const groundY = (x) => 0.05 * Math.sin(x * 0.7);
-const geo = new THREE.PlaneGeometry(60, 24, 300, 24).rotateX(-Math.PI / 2), gp = geo.attributes.position;
-for (let i = 0; i < gp.count; i++) gp.setY(i, groundY(gp.getX(i)));
+const groundY = (x, z = 0) => 0.05 * Math.sin(x * 0.7) + 0.12 * Math.sin(z * 0.35);
+const geo = new THREE.PlaneGeometry(90, 90, 180, 180).rotateX(-Math.PI / 2).translate(0, 0, -25), gp = geo.attributes.position;
+for (let i = 0; i < gp.count; i++) gp.setY(i, groundY(gp.getX(i), gp.getZ(i)));
 geo.computeVertexNormals();
 const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x3a3128, roughness: 0.85 }));
 ground.receiveShadow = true;
 scene.add(ground);
 
 const fx = createFx(scene, { groundY });
-const covers = createCovers(scene, { onChunk: fx.chunk });
-const MATS = ['wood', 'sandbag', 'concrete'], NAMES = { wood: 'tahta', sandbag: 'kum torbası', concrete: 'beton' };
-const hits = new Map();
+const log = { topple: null };
+const covers = createCovers(scene, { onChunk: fx.chunk, onTopple: (c, x, z, dx, dz, length) => { log.topple = { x, z, dx, dz, length }; } });
+const MATS = ['wood', 'sandbag', 'concrete', 'log', 'metal', 'trunk'], NAMES = ['tahta', 'kum torbası', 'beton', 'kütük', 'sac', 'ağaç'], GAP = 2.7;
+const slotX = (i) => (i - 2.5) * GAP;
+let hits = 0;
 function reset() {
-  covers.clear(); fx.clear(); hits.clear();
-  for (let i = 0; i < N; i++) { const x = i * 2.4 - span / 2; hits.set(covers.add({ x, y: groundY(x) - 0.03, w: 1.2, h: 1.1, material: MATS[i % 3] }), 0); }
+  covers.clear(); fx.clear(); hits = 0; log.topple = null;
+  const put = (x, z, w, h, material, coarse) => covers.add({ x, y: groundY(x, z) - 0.03, z, w, h, material, coarse });
+  MATS.forEach((m, i) => put(slotX(i), -0.9, m === 'trunk' ? 0.5 : 1.8, m === 'trunk' ? 6 : 1.2, m, false));
+  MATS.forEach((m, i) => { for (const z of [-14, -24]) put(slotX((i + 2) % 6) * 1.6 + (z + 14) * 0.2, z, m === 'trunk' ? 0.5 : 1.8, m === 'trunk' ? 7 : 1.1, m, true); });
 }
 reset();
 
-const from = new THREE.Vector3(), to = new THREE.Vector3(), dir = new THREE.Vector3(), eject = new THREE.Vector3(-0.3, 1, 0.5);
-/** (x,y) noktasından geçen mermi; side 1 ise soldan gelir. */
-function shoot(x, y, side = 1) {
-  from.set(x - 1.15 * side, y + 0.02, 0); to.set(x + 1.2 * side, y - 0.02, 0);
-  dir.subVectors(to, from).normalize();
-  const hit = covers.raycast(from, to), end = hit ? hit.point : to;
-  fx.muzzle(from, dir); fx.casing(from, eject); fx.tracer(from, end); flash(from, 9, 0.06);
+const from = new THREE.Vector3(), to = new THREE.Vector3(), dir = new THREE.Vector3(), eject = new THREE.Vector3(0.8, 0.8, 0.3);
+function fire(a, b) {
+  dir.subVectors(b, a).normalize();
+  const hit = covers.raycast(a, b), end = hit ? hit.point : b;
+  fx.muzzle(a, dir); fx.tracer(a, end); flash(a, 14, 0.06);
   if (!hit) return null;
-  hits.set(hit.cover, hits.get(hit.cover) + 1);
+  hits++;
   fx.impact(hit.point, dir, hit.cover.material);
   covers.damage(hit.point, 0.1, 1);
   return hit;
 }
-function explode(x, size = 1) { const p = new THREE.Vector3(x, groundY(x) + 0.15, 0); fx.explosion(p, size); flash(p.clone().setY(1), 160, 0.45); covers.damage(p, 1.4 * size, 6); }
-function bleed(x) { fx.blood(new THREE.Vector3(x, 1.25, 0), new THREE.Vector3(1, 0, 0), 1); drip.x = x; drip.left = 24; }
+/** Karşıdan (x, y, -0.9) noktasına gelen mermi; delikten geçerse arkaya çıkar. */
+function incoming(x, y) { from.set(x + (Math.random() - 0.5) * 8, 1.4, -22); to.set(x, y, -0.9).lerp(from, -0.12); return fire(from, to); }
+function explode(x, size = 1, z = -0.9) { const p = new THREE.Vector3(x, groundY(x, z) + 0.15, z); fx.explosion(p, size); flash(p.clone().setY(1), 200, 0.45); covers.damage(p, 1.4 * size, 6); }
+function bleed(x) { fx.blood(new THREE.Vector3(x, 1.25, 0), new THREE.Vector3(0, 0, 1), 1); drip.x = x; drip.left = 24; }
 const drip = { x: 0, left: 0, timer: 0 }, dripPos = new THREE.Vector3();
+const view = { slot: 1, aim: false, wide: false };
 
-const mouse = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-function aim(e) { ray.setFromCamera(ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera); ray.ray.intersectPlane(plane, mouse); }
-addEventListener('pointermove', aim);
-addEventListener('pointerdown', (e) => { aim(e); shoot(mouse.x, mouse.y, e.shiftKey ? -1 : 1); });
+// Tıkla: omuzdan ateş · Shift+tıkla: karşıdan o noktaya ateş
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), slab = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0.9), at = new THREE.Vector3();
+addEventListener('pointerdown', (e) => {
+  ray.setFromCamera(ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+  if (e.shiftKey) { if (ray.ray.intersectPlane(slab, at)) incoming(at.x, at.y); return; }
+  from.set(slotX(view.slot) + 0.25, 1.5, -0.35); to.copy(ray.ray.origin).addScaledVector(ray.ray.direction, 60);
+  fire(from, to); fx.casing(from, eject);
+});
 let heavy = query.has('fire');
+addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('keydown', (e) => {
-  if (e.code === 'KeyE') explode(mouse.x);
-  if (e.code === 'KeyK') bleed(mouse.x);
-  if (e.code === 'KeyD') fx.smoke(mouse, 1);
+  const x = slotX(view.slot);
+  if (/^Digit[1-6]$/.test(e.code)) view.slot = Number(e.code[5]) - 1;
+  if (e.code === 'Space') view.aim = !view.aim;
+  if (e.code === 'KeyG') view.wide = !view.wide;
+  if (e.code === 'KeyE') explode(x);
+  if (e.code === 'KeyK') bleed(x);
+  if (e.code === 'KeyB') fx.burn(new THREE.Vector3(x + 1.4, groundY(x + 1.4, -3), -3), 1, 12);
+  if (e.code === 'KeyT') { const a = new THREE.Vector3(x + 0.3, 1.5, -0.4), b = new THREE.Vector3(x, 0.6, -14); setTimeout(() => explode(x, 1, -14), fx.rocket(a, b) * 1000); }
   if (e.code === 'KeyF') heavy = !heavy;
   if (e.code === 'KeyR') reset();
+  look();
 });
-function resize() {
-  renderer.setSize(innerWidth, innerHeight);
+function look() {
+  const x = slotX(view.slot);
+  camera.fov = view.wide ? 60 : view.aim ? 40 : 50;
+  if (view.wide) { camera.position.set(0, 3, 8.5); camera.lookAt(0, 0.9, -3); }
+  else if (view.aim) { camera.position.set(x + 0.55, 1.7, 1.6); camera.lookAt(x + 0.3, 1.3, -12); }
+  else { camera.position.set(x, 2, 4); camera.lookAt(x, 1.05, -5); }
   camera.aspect = innerWidth / innerHeight;
-  const width = span + 2.3;
-  camera.position.set(0, 1.5 + span * 0.05, Math.max(2.9 / 0.573, width / camera.aspect / 0.573));
-  camera.lookAt(0, 0.75, 0);
   camera.updateProjectionMatrix();
 }
+function resize() { renderer.setSize(innerWidth, innerHeight); look(); }
 addEventListener('resize', resize); resize();
 
 const info = document.querySelector('#info'), stats = { cpu: 0, frame: 0, calls: 0, tris: 0, samples: [], cpuSamples: [] };
 let last = performance.now(), tick = 0, heavyTimer = 0, paused = false;
 function step(dt) {
-  if (heavy) for (heavyTimer += dt; heavyTimer > 0.1; heavyTimer -= 0.1) // siper başına saniyede 10 mermi
-    for (const c of covers.list) shoot(c.x, c.y + Math.random() * c.h, Math.random() < 0.7 ? 1 : -1);
+  if (heavy) for (heavyTimer += dt; heavyTimer > 0.03; heavyTimer -= 0.03) incoming((Math.random() - 0.5) * 6.2 * GAP, 0.05 + Math.random() * 1.3); // ~33 mermi/sn
   if (drip.left && (drip.timer -= dt) < 0) { drip.timer = 0.12; drip.left--; fx.drip(dripPos.set(drip.x + 0.05, 1.1, 0)); }
   for (const l of lamps) { l.userData.age += dt; l.intensity = l.userData.peak * Math.max(0, 1 - l.userData.age / l.userData.life) ** 2; }
   covers.update(dt); fx.update(dt);
@@ -118,11 +133,11 @@ function frame(now) {
   if (stats.samples.length > 600) { stats.samples.shift(); stats.cpuSamples.shift(); }
   stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
   if (tick++ % 15) return;
-  info.textContent = `Tıkla: ateş (Shift: sağdan) · E patlama · K kan · D duman · F yoğun ateş · R sıfırla\n${stats.calls} çizim · ${stats.tris} üçgen · ${cpu.toFixed(1)} ms\n`
-    + (N > 3 ? '' : covers.list.map((c) => `${NAMES[c.material]}: %${Math.round(covers.integrity(c) * 100)}, ${hits.get(c)} isabet`).join('\n'));
+  info.textContent = `Tıkla: ateş · Shift+tıkla: karşıdan · 1-6 siper · Boşluk nişan · G genel · E patlama · K kan · B yangın · T roket · F yoğun ateş · R sıfırla\n${stats.calls} çizim · ${stats.tris} üçgen · ${cpu.toFixed(1)} ms\n`
+    + covers.list.slice(0, 6).map((c, i) => `${NAMES[i]} %${Math.round(covers.integrity(c) * 100)}`).join(' · ');
 }
 renderer.setAnimationLoop(frame);
 // Otomatik deneme için: pause ile dondurulup step ile ilerletilir.
-window.__dev = { THREE, covers, fx, scene, renderer, camera, stats, shoot, explode, bleed, reset, step, pause: (v) => { paused = v; }, heavy: (v) => { heavy = v; } };
+window.__dev = { THREE, covers, fx, scene, renderer, camera, stats, view, look, log, slotX, fire, incoming, explode, bleed, reset, step, pause: (v) => { paused = v; }, heavy: (v) => { heavy = v; } };
 </script>
 </html>
