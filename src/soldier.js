@@ -1,12 +1,12 @@
 // Asker: tek SkinnedMesh (gövde + tüfek), kodla poz, iki kemikli IK, parçacık tabanlı çöküş.
 // Tüm hesap "yerel" uzayda: asker +x'e bakar, sağı +z, ayak noktası orijin. Dünya yönünü mesh.rotation.y verir.
 import * as THREE from 'three';
-import { Mesher, RIFLES, buildRifle, buildSight, buildOptic, noise } from './rifle.js';
+import { Mesher, RIFLES, buildRifle, buildSight, buildOptic, buildDrone, noise } from './rifle.js';
 
 // ---- Kemikler (düz hiyerarşi; hepsi mesh'in çocuğu) ----
 const BONES = ['pelvis', 'chest', 'neck', 'head',
   'upArmL', 'cutArmL', 'foreL', 'handL', 'upArmR', 'cutArmR', 'foreR', 'handR',
-  'thighL', 'cutLegL', 'shankL', 'footL', 'thighR', 'cutLegR', 'shankR', 'footR', 'gun', 'mag', 'oldMag', 'nade', 'bolt', 'back', 'optic', 'backOptic'];
+  'thighL', 'cutLegL', 'shankL', 'footL', 'thighR', 'cutLegR', 'shankR', 'footR', 'gun', 'mag', 'oldMag', 'nade', 'bolt', 'back', 'optic', 'backOptic', 'goggles', 'radio', 'drone'];
 const B = Object.fromEntries(BONES.map((n, i) => [n, i]));
 const ARM = [B.upArmL, B.upArmR], LEG = [B.thighL, B.thighR];
 const LIMBS = ['armL', 'armR', 'legL', 'legR'];
@@ -238,6 +238,26 @@ function getBody(side) {
   }
   m.loft({ bone: B.nade, color: '#2f3328', rough: 0.6, n: 8, rings: [[-0.035, 0, 0, 0.015, 0.015], [-0.02, 0, 0, 0.028, 0.028], [0.015, 0, 0, 0.028, 0.028], [0.03, 0, 0, 0.012, 0.012], [0.05, 0, 0, 0.010, 0.010]] });
   parts.body = m.idx.slice();
+  if (hero) { // FPV takımı: çantada asılı dronlar; elde/yerde dron, gözlük ve kumanda
+    for (const [i, [y, z]] of [[1.345, 0.13], [1.12, -0.135]].entries()) part('pack' + i, () => {
+      buildDrone(m, B.chest, new THREE.Matrix4().set(0, -1, 0, -0.385, 1, 0, 0, y, 0, 0, 1, z, 0, 0, 0, 1));
+      m.box(-0.455, y, z, 0.002, 0.075, 0.009, { ...chest, color: c.gear });
+    });
+    part('fpv', () => {
+      buildDrone(m, B.drone);
+      const G = { bone: B.goggles, color: '#1b1d1e', rough: 0.55 };
+      m.loft({ ...G, axis: 'x', n: 14, sq: 3.6, rings: [[-0.035, 0, 0, 0.040, 0.074], [0.0, 0, 0, 0.046, 0.086], [0.045, 0.002, 0, 0.046, 0.086], [0.058, 0.002, 0, 0.036, 0.076]] });
+      m.box(0.059, 0.004, 0, 0.003, 0.022, 0.055, { ...G, color: '#0c0d0e', rough: 0.2 });
+      for (const z of [-0.06, 0.06]) m.loft({ ...G, n: 6, rings: [[0.04, 0.02, z, 0.004, 0.004], [0.085, 0.015, z, 0.004, 0.004], [0.086, 0.015, z, 0.010, 0.010], [0.104, 0.014, z, 0.010, 0.010]] }); // antenler
+      // Lastik miğferin dışından dolanır: arkadan gözlüğün takılı olduğu görülür
+      m.loft({ ...G, color: '#5d5a4c', rough: 0.95, n: 18, capA: false, capB: false, rings: [[0.028, -0.108, 0, 0.134, 0.113], [0.028, -0.108, 0, 0.142, 0.121], [0.060, -0.108, 0, 0.140, 0.119], [0.060, -0.108, 0, 0.132, 0.111]], warp: (p) => { p.y -= (p.x + 0.108) * 0.3; } });
+      const K = { bone: B.radio, color: '#23262a', rough: 0.6 };
+      m.loft({ ...K, n: 14, sq: 3.4, rings: [[-0.018, 0, 0, 0.045, 0.080], [-0.010, 0, 0, 0.058, 0.094], [0.012, 0, 0, 0.056, 0.092], [0.018, 0, 0, 0.048, 0.084]] });
+      m.box(-0.024, 0.019, 0, 0.018, 0.002, 0.035, { ...K, color: '#0d1112', rough: 0.2 });
+      for (const z of [-0.05, 0.05]) m.loft({ ...K, color: '#8a8d8c', rough: 0.35, n: 6, rings: [[0.016, 0.012, z, 0.004, 0.004], [0.036, 0.012, z, 0.004, 0.004], [0.037, 0.012, z, 0.008, 0.008], [0.042, 0.012, z, 0.008, 0.008]] });
+      m.box(0.085, 0.012, 0, 0.035, 0.004, 0.018, K); // yassı anten
+    });
+  }
   part('cut', () => { for (const a of cuts) buildGore(...a); }); // yalnızca uzvu kopmuş askerde çizilir
   if (side === 'ally') {
     // Tohuma göre baş: örtülü miğfer, bere ya da yün başlık + kulaklık. Hepsinde açık kol bandı ve kalın atkı
@@ -343,9 +363,10 @@ const LINKS = [];
 // ---- Geçiciler ----
 const V = () => new THREE.Vector3();
 const _a = V(), _b = V(), _d = V(), _e = V(), _x = V(), _y = V(), _z = V(), _t = V(), _hit = V(), _bp = V(), _bd = V();
-const H = V(), W = V(), NK = V(), cR = V(), cF = V(), cU = V(), pR = V(), pU = V(), pF = V(), wristT = V(), handDir = V(), gunP = V();
+const H = V(), W = V(), NK = V(), cR = V(), cF = V(), cU = V(), pR = V(), pU = V(), pF = V(), wristT = V(), handDir = V(), _k = V(), _kd = V();
 const HT = [V(), V()], HD = [V(), V()];
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _eu = new THREE.Euler();
+const LOW = new Set(['crouch', 'crouchAim', 'blind']); // bu durumlarda dron hareketi sürer
 const FACES = new Set(['aim', 'crouchAim', 'blind', 'prone']); // aimAt gövdeyi de döndürür
 const Zp = new THREE.Vector3(0, 0, 1), Xp = new THREE.Vector3(1, 0, 0), ONE = new THREE.Vector3(1, 1, 1), IDQ = new THREE.Quaternion();
 const { clamp, lerp } = THREE.MathUtils;
@@ -387,6 +408,7 @@ function capsule(o, d, A, C, r) {
 /** groundY(x, z) isteğe bağlı: verilirse ayaklar, ceset ve kopan parçalar eğime oturur. */
 export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}) {
   let weapon = side === 'enemy' ? 'ak' : 'm416', R = RIFLES[weapon], back = null, backSpent = false, optic = null, backOptic = null;
+  let drones = 0, taken = false, flown = false, kitOn = false; // taken: çantadan çıktı · flown: havada
   let rs = (seed * 9301 + 49297) >>> 0;
   const rnd = () => ((rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0) / 4294967296);
   rnd(); rnd();
@@ -399,6 +421,9 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     const names = ['body', ...style, 'hand-' + weapon, ...sight('hand', weapon, optic)];
     if (back) names.push('back-' + back, ...sight('back', back, backOptic));
     if (back === 'launcher' && !backSpent) names.push('rocket');
+    if (drones && !taken) names.push('pack0'); // sağ üstteki alınır, sol alttaki kalır
+    if (drones > 1) names.push('pack1');
+    if (kitOn) names.push('fpv');
     if (severed.size) names.push('cut');
     mesh.geometry = getGeometry(side, names);
   };
@@ -410,11 +435,12 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
   mesh.bind(skeleton, new THREE.Matrix4());
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 2.6);
   group.add(mesh);
-  bones[B.oldMag].scale.setScalar(1e-4); bones[B.nade].scale.setScalar(1e-4);
+  for (const n of ['oldMag', 'nade', 'goggles', 'radio', 'drone']) bones[B[n]].scale.setScalar(1e-4);
 
   const P = Array.from({ length: NP }, V), Vel = Array.from({ length: NP }, V), Old = Array.from({ length: NP }, V);
   const free = new Uint8Array(NP);
   const cur = { ...POSES.crouch }, vel = Object.fromEntries(KEYS.map((k) => [k, 0]));
+  const gunP = V(); // modül düzeyinde olmaz: muzzle() başka askerin silahını döndürür
   const last = V(), aimPoint = V(), refs = { armL: V(), armR: V(), legL: V(), legR: V() };
   const rel = { head: new THREE.Quaternion(), 0: new THREE.Quaternion(), 1: new THREE.Quaternion() };
   const headQ = new THREE.Quaternion(), gunQ = new THREE.Quaternion(), handQ = [new THREE.Quaternion(), new THREE.Quaternion()];
@@ -424,6 +450,8 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
   let head = side === 'enemy' ? -Math.PI / 2 : Math.PI / 2, headV = 0, face = head, cs = Math.cos(head), sn = Math.sin(head), lastC = cs, lastS = sn;
   let heldAside = 0, carry = 0, backOff = 0;
   const hold = [0, 0], holdAt = [V(), V()]; // el bir tutamaktan ötekine sıçramasın
+  // FPV: kw takımın ağırlığı, du çıkarma ve dl gözlük+kumanda bölümünün ilerleyişi (0..1)
+  let pilot = false, kw = 0, du = 0, dl = 0, gog = 0, park = 0, bend = 0, fallV = 0;
   let act = null, au = 0, actDur = 1, actW = 0, flX = 0, flXV = 0, flZ = 0, flZV = 0;
   let first = true, hasAim = false, gunHeld = true, gunFree = false, asleep = false, still = 0, deadFor = 0;
   let time = rnd() * 50, phase = rnd(), speed = 0, side_ = 0, dirX = 1, dirZ = 0, breath = rnd() * 6, tired = 0.15, aim = 0, aimV = 0;
@@ -455,7 +483,8 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
   }
 
   function pose(dt) {
-    const st = POSES[self.state], w0 = SPEED[self.state];
+    stepKit(dt);
+    const st = POSES[busy() ? 'crouch' : self.state], w0 = SPEED[self.state], pw = kw * smooth(0.6, 0.95, dl);
     for (const k of KEYS) {
       let goal = st[k];
       if (k === 'sp') goal += lean;
@@ -498,11 +527,11 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     actW += ((act ? 1 : 0) - actW) * (1 - Math.exp(-10 * dt));
 
     // Omurga
-    const pp = cur.pp + go * 0.05 - slope + crawlA * 0.03 * sway, sp = cur.sp - ang * 0.35 + 0.014 * br * brA + run * 0.05 * bob - kickX * 1.1 - slope - flX * 0.5 + (act === 'tq' ? 0.16 : 0) * actW;
+    const pp = cur.pp + go * 0.05 - slope + crawlA * 0.03 * sway, sp = cur.sp - ang * 0.35 + 0.014 * br * brA + run * 0.05 * bob - kickX * 1.1 - slope - flX * 0.5 + (act === 'tq' ? 0.16 : 0) * actW + bend * 0.45;
     const yaw = cur.yaw + run * 0.16 * sway + crawlA * 0.24 * sway, pyaw = cur.yaw * 0.5 - run * 0.10 * sway - crawlA * 0.16 * sway;
     H.set(cur.hx - kickX * 0.3 - flX * 0.08, cur.hy + gnd(cur.hx) + go * (0.012 + 0.026 * run) * bob + crawlA * 0.015 * bob, ZB + go * 0.018 * sway);
     W.set(H.x + 0.15 * Math.sin(pp), H.y + 0.15 * Math.cos(pp), H.z);
-    NK.set(W.x + 0.38 * Math.sin(sp), W.y + 0.38 * Math.cos(sp) + 0.004 * br * brA, W.z + go * 0.012 * sway + flZ * 0.3);
+    NK.set(W.x + 0.38 * Math.sin(sp), W.y + 0.38 * Math.cos(sp) + 0.004 * br * brA, W.z + go * 0.012 * sway + flZ * 0.3 + bend * 0.10);
     P[N.waist].copy(W);
     // Yatarken dönüş gövde ekseni etrafında: sağ vektör dikeyde açılır
     const side3 = (y, tilt, out) => out.set(-Math.sin(y) * Math.cos(tilt), Math.sin(y) * Math.sin(tilt), Math.cos(y));
@@ -514,8 +543,9 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     P[N.shL].y += 0.007 * br * brA; P[N.shR].y += 0.007 * br * brA;
     const nk = cur.nk - ang * 0.4 - slope * 0.5 + kickA * 0.4;
     if (!free[N.head]) P[N.head].set(NK.x + 0.19 * Math.sin(nk), NK.y + 0.19 * Math.cos(nk), NK.z + cur.hz);
-    const hd = cur.hd - ang * 0.85 + run * 0.03 * bob + 0.01 * br * brA + rlW * 0.22 + (act === 'tq' ? 0.7 : 0) * actW + Math.abs(flX) * 0.8;
-    headQ.setFromEuler(_eu.set(cur.hz * 2.6, -0.25 * yaw * (1 - cur.aw), -hd, 'ZYX'));
+    const hd = cur.hd - ang * 0.85 + run * 0.03 * bob + 0.01 * br * brA + rlW * 0.22 + (act === 'tq' ? 0.7 : 0) * actW + Math.abs(flX) * 0.8
+      + pw * (0.10 + 0.045 * Math.sin(time * 1.3) + 0.02 * Math.sin(time * 3.7)); // uçururken baş görüntüyle oynar
+    headQ.setFromEuler(_eu.set(cur.hz * 2.6 + pw * 0.05 * Math.sin(time * 1.1 + 1), -0.25 * yaw * (1 - cur.aw) - bend * 0.55 + pw * (0.09 * Math.sin(time * 0.83) + 0.03 * Math.sin(time * 2.9)), -hd, 'ZYX'));
 
     // Silah
     if (gunHeld) {
@@ -531,6 +561,13 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
         _q.setFromEuler(_eu.set(0.5, 0.35, -0.85, 'ZYX')); gunQ.slerp(_q, heldAside);
         _a.copy(P[N.shR]).addScaledVector(cF, 0.13).addScaledVector(cU, -0.10); _a.z -= 0.12;
         gunP.lerp(_a, heldAside);
+      }
+      if (park > 0.002) { // silah bacağa dayalı: dipçik yerde, namlu yukarı. RPG uzun, yere yatar
+        const flat = weapon === 'launcher';
+        _x.set(flat ? 1 : -0.16, flat ? 0.02 : 1, flat ? 0.1 : -0.10).normalize(); _z.set(0, flat ? 0.5 : 0, 1); _z.addScaledVector(_x, -_z.dot(_x)).normalize(); _y.crossVectors(_z, _x);
+        _q.setFromRotationMatrix(_m.makeBasis(_x, _y, _z));
+        _a.set(P[N.hipR].x + 0.16, 0, P[N.hipR].z + 0.17); _a.y = gnd(_a.x, _a.z) + (flat ? 0.10 : 0.012);
+        gunQ.slerp(_q, park); gunP.lerp(_a, park);
       }
       carry = act === 'swap' ? (au < 0.5 ? smooth(0, 0.48, au) : 1 - smooth(0.52, 1, au)) : carry * Math.exp(-10 * dt);
       if (carry > 0.002) { // sağ yandan dolanıp sırta
@@ -553,6 +590,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
         if (act === 'tq') tourniquetHand(s, wristT);
         if (act === 'nade' && s === 1) nadeHand(wristT);
         if (act === 'bolt' && s === 1) boltHand(wristT);
+        if (kw > 0.002) droneHand(s, wristT);
         if (s === 0 && carry > 0.002) wristT.lerp(_a.copy(P[N.waist]).addScaledVector(cU, 0.14).addScaledVector(cF, 0.27).addScaledVector(cR, -0.10), smooth(0, 0.35, carry));
         wristT.addScaledVector(handDir, -0.062);
         if (cur.cw > 0.001) { wristT.lerp(_t, cur.cw); handDir.lerp(_b, cur.cw).normalize(); }
@@ -570,6 +608,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       _d.subVectors(ha, P[3 + s]);
       _a.set(_d.y, -_d.x, sg * (s ? 0.16 : 0.10) + sg * cur.lw * 0.45); // dirsek arkaya/aşağı, yatarken dışa
       if (_d.x < 0.05) _a.x -= 0.2;
+      if (kw > 0.002) { const w = kw * (s && act !== 'in' ? smooth(0.34, 0.52, du) : 1), l = _d.length(); _a.lerp(_b.set(-0.45 * l, -0.7 * l, sg * 0.7 * l), w); } // kumandada dirsek hep aşağıda-dışarıda
       easePole(s, P[3 + s], ha, dt);
       ik(P[3 + s], ha, L_UP, L_FORE, _a, el);
       const g = gnd(el.x, el.z) + 0.055;
@@ -637,6 +676,79 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     handDir.lerp(_b.set(0.2, 0.95, 0), smooth(0.1, 0.3, u) * (1 - smooth(0.6, 0.72, u))).normalize();
   }
 
+  // ---- FPV ----
+  const busy = () => act === 'out' || act === 'in' || pilot;
+  function stepKit(dt) {
+    const e = (r) => 1 - Math.exp(-r * dt);
+    if (act === 'out') { kw = 1; du = au; dl = Math.max(0, (au - 0.48) / 0.52); }
+    else if (act === 'in') { kw = 1; dl = Math.max(0, 1 - au / 0.6); }
+    else if (pilot) { kw += (1 - kw) * e(9); du = dl = 1; }
+    else { kw *= Math.exp(-9 * dt); if (kw < 0.004) kw = 0; } // kesilince olduğu yerden silaha döner
+    const out = act === 'out';
+    park += ((act === 'in' ? 1 - smooth(0.62, 0.9, au) : out ? smooth(0.02, 0.13, du) : +pilot) - park) * e(20);
+    bend += ((out ? 0.5 * (smooth(0, 0.07, du) - smooth(0.12, 0.2, du)) + smooth(0.33, 0.42, du) - smooth(0.46, 0.56, du) : act === 'in' ? 0.5 * (smooth(0.5, 0.62, au) - smooth(0.68, 0.85, au)) : 0) - bend) * e(18);
+    gog += ((busy() ? smooth(0.24, 0.42, dl) : 0) - gog) * e(18);
+    if (out && du >= 0.29 && !taken) { taken = true; flown = false; dress(); }
+    if (kitOn && !busy() && kw === 0 && gog < 0.01) { kitOn = false; gog = 0; dress(); }
+  }
+  function openKit() {
+    for (let s = 0; s < 2; s++) { holdAt[s].copy(P[N.haL + s]); hold[s] = kw > 0.02 ? 1 : hold[s]; }
+    if (!kitOn) { kitOn = true; dress(); }
+  }
+  function cutKit() {
+    if (!busy()) return;
+    if (!pilot) act = null;
+    pilot = false;
+    if (taken && !flown && self.state !== 'dead') { taken = false; dress(); } // dron çantaya döner
+  }
+  const chestPt = (up, fwd, right, out) => out.copy(P[N.waist]).addScaledVector(cU, up).addScaledVector(cF, fwd).addScaledVector(cR, right);
+  const dirTo = (up, fwd, right, w) => handDir.lerp(_b.set(0, 0, 0).addScaledVector(cU, up).addScaledVector(cF, fwd).addScaledVector(cR, right).normalize(), w).normalize();
+
+  // Çanta → yan → alın → göğüs cebi → kumanda. dl geri akınca aynı yol tersine
+  function droneHand(s, T) {
+    const sg = s ? 1 : -1, L = dl;
+    if (!s) { _a.copy(P[N.knL]); _a.y += 0.09; T.lerp(_a, park); handDir.lerp(_b.set(0.8, -0.6, 0), park).normalize(); } // boşta kalan sol el dizde
+    _k.copy(T); _kd.copy(handDir);
+    if (s && act !== 'in') {
+      let w = smooth(0.14, 0.28, du), arc = Math.sin(Math.PI * w);
+      T.lerp(chestPt(0.28, -0.43, 0.13, _a), w).addScaledVector(cU, 0.16 * arc).addScaledVector(cR, 0.14 * arc); dirTo(-0.55, -0.8, 0, w);
+      w = smooth(0.30, 0.45, du); arc = Math.sin(Math.PI * w);
+      _a.set(P[N.hipR].x + 0.42, 0, P[N.shR].z + 0.27); _a.y = gnd(_a.x, _a.z) + 0.17;
+      T.lerp(_a, w).addScaledVector(cU, 0.10 * arc).addScaledVector(cR, 0.26 * arc); handDir.lerp(_b.set(0.25, -0.95, 0.1), w).normalize();
+    }
+    let w = smooth(0, 0.2, L);
+    T.lerp(_a.set(0.13, lerp(0.09, 0, gog), sg * 0.10).applyQuaternion(headQ).add(P[N.head]), w); dirTo(0.75, 0.3, -sg * 0.35, w);
+    w = smooth(0.44, 0.60, L); T.lerp(chestPt(0.06, 0.24, sg * 0.05, _a), w); dirTo(-0.3, 0.6, -sg * 0.6, w);
+    w = smooth(0.64, 0.86, L); T.lerp(chestPt(0.13, 0.36, sg * 0.098, _a), w); dirTo(0.35, 0.85, -sg * 0.25, w);
+    T.lerpVectors(_k, T, kw).addScaledVector(cR, s && !busy() && du < 0.4 ? 0.3 * Math.sin(Math.PI * kw) : 0); // arkadan dönen el omzun yanından geçer
+    handDir.lerpVectors(_kd, handDir, kw).normalize();
+  }
+
+  // Gözlük başa, kumanda ellere, dron sağ ele bağlı; ölünce eldekiler yere düşer
+  function placeKit(dt) {
+    if (!kitOn) return;
+    const dead = self.state === 'dead', g = bones[B.goggles], k = bones[B.radio], d = bones[B.drone];
+    const show = gog > 0.01 || (busy() && dl > 0.14);
+    g.scale.setScalar(show ? Math.max(0.05, dead ? 1 : smooth(0.12, 0.26, busy() ? dl : gog)) : 1e-4);
+    _q.setFromAxisAngle(Zp, 0.55 * (1 - gog)).premultiply(bones[B.head].quaternion);
+    setBone(B.goggles, _a.set(0.108, lerp(0.075, -0.004, gog), 0).applyQuaternion(bones[B.head].quaternion).add(P[N.head]), _q);
+    if (dead) {
+      fallV -= 9.8 * dt;
+      for (const [b, h] of [[k, 0.02], [d, 0.052]]) if (b.scale.x > 0.5) { b.position.y = Math.max(gnd(b.position.x, b.position.z) + h, b.position.y + fallV * dt); b.quaternion.slerp(IDQ, 1 - Math.exp(-7 * dt)); }
+      return;
+    }
+    fallV = 0;
+    k.scale.setScalar(Math.max(1e-4, smooth(0.56, 0.66, dl) * smooth(0.2, 0.6, kw)));
+    _y.copy(cU).addScaledVector(cF, -0.45).normalize(); _x.crossVectors(_y, cR); // ekranı yüze dönük
+    setBone(B.radio, _a.addVectors(P[N.haL], P[N.haR]).multiplyScalar(0.5).addScaledVector(HD[0], 0.04).addScaledVector(HD[1], 0.04), _q.setFromRotationMatrix(_m.makeBasis(_x, _y, cR)));
+    d.scale.setScalar(taken && !flown ? 1 : 1e-4);
+    if (act === 'out' && du < 0.46) {
+      _y.copy(cF).negate(); _q.setFromRotationMatrix(_m.makeBasis(cU, _y, cR)).slerp(IDQ, smooth(0.31, 0.43, du));
+      _y.set(0, 1, 0).applyQuaternion(_q);
+      setBone(B.drone, _a.copy(P[N.haR]).addScaledVector(HD[1], 0.062).addScaledVector(_y, -0.045), _q);
+    } else d.position.y += (gnd(d.position.x, d.position.z) + 0.052 - d.position.y) * (1 - Math.exp(-16 * dt));
+  }
+
   // Sürgü: kalk, çek, it, in. boltX geri çekilme (m), boltL kalkış (rad)
   const boltX = () => (act === 'bolt' ? 0.085 * (smooth(0.34, 0.48, au) - smooth(0.56, 0.68, au)) : 0);
   const boltL = () => (act === 'bolt' ? 1.1 * (smooth(0.20, 0.32, au) - smooth(0.70, 0.80, au)) : 0);
@@ -668,10 +780,18 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     if (act === 'jam' && (at(0.24) || at(0.70))) { jolt = 1; kickAV += 0.4; }
     if (act === 'bolt' && (at(0.48) || at(0.68))) { jolt = 0.7; kickAV += 0.25; }
     if (act === 'swap' && at(0.5)) exchange();
-    if (au >= 1) act = null;
+    if (au >= 1) { if (act === 'out') pilot = true; if (act === 'in') kw = du = 0; act = null; }
+  }
+  // Araya giren hareket doldurmayı ve sürgüyü keser
+  function handsFree() {
+    if (!gunHeld || self.state === 'dead') return false;
+    if (act === 'bolt' || act === 'jam') act = null;
+    if (act) return false;
+    if (rl >= 0) { rl = -1; if (weapon !== 'launcher') magState = 0; }
+    return true;
   }
   function start(name, duration) {
-    if (!gunHeld || self.state === 'dead' || act || rl >= 0) return false;
+    if (!gunHeld || self.state === 'dead' || act || pilot || rl >= 0) return false;
     act = name; au = 0; actDur = duration;
     return true;
   }
@@ -818,7 +938,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       gunQ.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)); gunP.copy(P[N.butt]);
     } else { P[N.butt].copy(gunP); gunPt(R.muzzle, P[N.muz]); gunPt(magTip, P[N.magp]); }
     setBone(B.gun, gunP, gunQ);
-    placeMag();
+    placeMag(); placeKit(dt);
   }
 
   function limb(li, dt, dead) {
@@ -870,6 +990,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     if (!gunHeld) return;
     if (magState !== 2 && rl >= 0.13 && rl < 0.71) dropMag();
     for (let s = 0; s < 2; s++) { holdAt[s].copy(P[N.haL + s]); hold[s] = 1; }
+    cutKit();
     gunHeld = false; gunFree = true; rl = -1; act = null; carry = 0;
     release([N.butt, N.muz, N.magp]);
     Vel[N.muz].y -= 0.6; Vel[N.magp].z += 0.5 + rnd() * 0.5;
@@ -882,6 +1003,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       if (self.state === 'dead') return;
       if (s === 'dead') return self.die();
       if (!POSES[s]) return;
+      if (!LOW.has(s)) cutKit();
       const legs = severed.has('legL') || severed.has('legR');
       self.state = legs && s !== 'prone' ? 'crawl' : s;
     },
@@ -890,7 +1012,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     get back() { return back; },
     setWeapon(name) { // eldeki silahı anında değiştirir; nişangâhı setOptic ile yeniden takılır
       if (!RIFLES[name] || !gunHeld) return false;
-      weapon = name; optic = null; R = RIFLES[name]; rl = -1; magState = 0; act = null; old.on = false;
+      weapon = name; optic = null; R = RIFLES[name]; rl = -1; magState = 0; cutKit(); act = null; old.on = false;
       bones[B.oldMag].scale.setScalar(1e-4); linkGun(); dress();
       return true;
     },
@@ -907,11 +1029,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     },
     /** Sürenin yarısında silahlar yer değiştirir; doldurma ve sürgü yarıda kesilir. */
     swapWeapons(duration = 0.6) {
-      if (!back || !gunHeld || self.state === 'dead') return false;
-      if (act === 'bolt' || act === 'jam') act = null;
-      if (act) return false;
-      if (rl >= 0) { rl = -1; if (weapon !== 'launcher') magState = 0; }
-      return start('swap', duration);
+      return !!back && !pilot && handsFree() && start('swap', duration);
     },
     boltCycle: (duration = 1.1) => start('bolt', duration),
     clearJam: (duration = 1) => start('jam', duration),
@@ -919,16 +1037,35 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     throwGrenade: (duration = 1.4) => start('nade', duration),
     flinch(dir) {
       if (self.state === 'dead') return;
+      if (act === 'out' || pilot) cutKit();
       local(dir, 1, _a); flXV -= _a.x * 2.4 || 1.2; flZV += _a.z * 2.4; kickAV += (rnd() - 0.5) * 1.6;
     },
-    cancel() { act = null; }, // turnike tuşu erken bırakılınca
+    cancel() { cutKit(); act = null; }, // turnike ya da dron tuşu erken bırakılınca
+    /** Çantada asılı dron (0-2). Kalkışta bir eksiğiyle çağrılır. */
+    setDrone(count) { drones = clamp(Math.round(count) || 0, 0, 2); if (pilot || !busy()) taken = false; dress(); },
+    /** Biter bitmez kumanda duruşunda kalır; piloting(true) yerdeki dronu kaldırır. Vurulma, cancel ve ayağa kalkma keser. */
+    droneOut(duration = 1.8) {
+      if (pilot || !LOW.has(self.state) || !handsFree() || !start('out', duration)) return false;
+      openKit(); return true;
+    },
+    piloting(on) {
+      if (!on) return cutKit();
+      if (!gunHeld || self.state === 'dead') return;
+      if (!pilot) { openKit(); for (let s = 0; s < 2; s++) hold[s] = 1; }
+      act = null; rl = -1; pilot = flown = true; taken = taken && drones > 0; dress();
+    },
+    droneIn(duration = 1.2) {
+      if (!gunHeld || self.state === 'dead' || act || !kitOn) return false;
+      if (taken && !flown) { taken = false; dress(); }
+      pilot = false; return start('in', duration);
+    },
     aimAt(pos) { aimPoint.copy(pos); hasAim = true; },
     kick() {
-      if (!gunHeld || self.state === 'dead') return;
+      if (!gunHeld || self.state === 'dead' || busy()) return;
       kickV += 1.35 * R.recoil; kickAV += (0.75 + rnd() * 0.35) * R.recoil;
       if (weapon === 'launcher') magState = 2; // roket çıktı; reload yenisini takar
     },
-    reload(duration = 2.4) { if (gunHeld && self.state !== 'dead' && rl < 0 && !act) { rl = 0; rlDur = duration; } },
+    reload(duration = 2.4) { if (gunHeld && self.state !== 'dead' && rl < 0 && !act && !pilot) { rl = 0; rlDur = duration; } },
     muzzle: (out) => toWorld(gunPt(R.muzzle, _t), out),
     ejector: (out) => toWorld(gunPt(R.ejector, _t), out),
 

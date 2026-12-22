@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { grimy } from './shaders.js';
-import { Mesher, RIFLES, buildRifle, buildSight, buildOptic } from './rifle.js';
+import { Mesher, RIFLES, buildRifle, buildSight, buildOptic, buildDrone, ROTORS, ROTOR_Y } from './rifle.js';
 
 const MAX = 128;
 const PI = Math.PI;
@@ -148,6 +148,26 @@ function sight(kind) {
   return plain(m).scale(2, 2, 2).rotateY(0.5).translate(0, 0.222, 0);
 }
 
+/** Uçan dron: burnu +x, başlık altında. `spin(dt, throttle 0..1)` pervaneleri döndürür, `warhead.visible` başlığı gizler. */
+export function createDroneMesh({ scale = 2 } = {}) { // gerçek boyu 28 cm; uzaktan seçilsin diye iki kat
+  const group = new THREE.Group(), body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
+  const piece = (name) => { const m = new Mesher(); buildDrone(m, 0, new THREE.Matrix4().makeScale(scale, scale, scale), [name]); const o = new THREE.Mesh(plain(m), body); o.castShadow = true; group.add(o); return o; };
+  piece('body'); group.warhead = piece('warhead');
+  // Pervane: iki kanat + dönüş bulanıklığı, saydamlık köşe renginde
+  const disc = new THREE.CircleGeometry(0.066 * scale, 18).rotateX(-PI / 2), blade = new THREE.PlaneGeometry(0.13 * scale, 0.013 * scale).rotateX(-PI / 2);
+  const alpha = (g, a) => g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [0.34, 0.35, 0.36, a]).flat(), 4));
+  const rotors = new THREE.InstancedMesh(mergeGeometries([alpha(disc, 0.3), alpha(blade.translate(0, 0.002, 0), 0.75)]), new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 0.5 }), 4);
+  rotors.frustumCulled = false; group.add(rotors);
+  let a = 0;
+  group.spin = (dt, throttle = 0.5) => {
+    a = (a + dt * (55 + 50 * throttle)) % (PI * 2);
+    ROTORS.forEach(([x, z], i) => rotors.setMatrixAt(i, _m.makeRotationY(i % 3 ? -a - i : a + i).setPosition(x * scale, ROTOR_Y * scale, z * scale)));
+    rotors.instanceMatrix.needsUpdate = true;
+  };
+  group.spin(0);
+  return group;
+}
+
 function pickup(weapon, mounted = false) {
   const steel = 0x2b2d2c, green = 0x5a5f42, parts = [];
   const add = (...a) => parts.push(part(...a));
@@ -156,6 +176,7 @@ function pickup(weapon, mounted = false) {
     add(box(0.32, 0.2, 0.16), green, -0.12, 0.325); add(box(0.33, 0.025, 0.17), 0x474b35, -0.12, 0.43); add(box(0.14, 0.015, 0.02), steel, -0.12, 0.47); add(box(0.2, 0.05, 0.002), 0xb5a878, -0.12, 0.34, 0.082);
     for (let i = 0; i < 3; i++) add(box(0.17, 0.03, 0.062), steel, 0.2, 0.24 + i * 0.032, 0.02 * i - 0.02, 0, 0.5 + i * 0.35);
   } else if (OPTICS.includes(weapon)) parts.push(sight(weapon));
+  else if (weapon === 'fpv') { const m = new Mesher(); buildDrone(m, 0); parts.push(plain(m).scale(1.7, 1.7, 1.7).rotateX(0.25).rotateY(0.6).translate(0, 0.33, 0)); }
   else {
     parts.push(gun(weapon, mounted));
     if (weapon === 'shotgun') for (let i = 0; i < 4; i++) add(tube(0.012, 0.065, 7), 0x7a2f24, -0.1 + i * 0.05, 0.236, 0.15, PI / 2, 0, i * 0.3);
@@ -166,7 +187,7 @@ function pickup(weapon, mounted = false) {
 export function createProps(scene, { groundY = () => 0 } = {}) {
   const shapes = {};
   for (const [type, build] of Object.entries({ barrel, crate, vehicle })) { shapes[type] = build(false); shapes[type + '-dead'] = build(true); }
-  for (const weapon of ['m416', 'aug', 'sniper', 'mg', 'shotgun', 'launcher', 'ammo', ...OPTICS]) {
+  for (const weapon of ['m416', 'aug', 'sniper', 'mg', 'shotgun', 'launcher', 'ammo', 'fpv', ...OPTICS]) {
     shapes[weapon] = pickup(weapon);
     if (RIFLES[weapon]?.seat) shapes[weapon + '-rail'] = pickup(weapon, true);
   }

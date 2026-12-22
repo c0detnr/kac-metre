@@ -86,6 +86,7 @@ Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 - `throwGrenade`: bomba sürenin %60'ında elden çıkar, uçan bombayı oyun yaratır. `cancel()` turnikeyi keser. Doldururken ya da silahsızken hareketler `false` döner.
 - Roketatarda `kick()` roketi gizler, `reload()` yenisini takar; pompalıda her `reload` tek fişek gösterir. Düşmanın tüfeği `'ak'`.
 - `setWeapon` nişangâhı sıfırlar, ardından `setOptic` çağır; uymayan nişangâhta `setOptic` `false` döner. `swapWeapons` silahları nişangâhlarıyla sürenin yarısında değiştirir, sırt boşsa `false` döner. `setBack`/`setWeapon` atılmış roketi dolu gösterir. Okunabilir: `weapon`, `back`, `optic`.
+- FPV: `droneOut` yalnız çömelik durumda başlar (yoksa `false`), bitince kumanda duruşunda bekler. Kalkışta `piloting(true)` yerdeki dronu kaldırır, ardından `setDrone(n - 1)`. Dönüşte yalnız `droneIn`; `piloting(false)` animasyonsuz keser. `flinch`, `cancel`, durum değişimi ve kol kopması kesip silahı ele döndürür; oyun kendi sayacını ayrıca durdurmalı. `createDroneMesh({ scale })` → Group, her karede `spin(dt, throttle)`.
 - `props.js` modeller için `rifle.js`'i import eder (modül kuralının tek istisnası). İlk oyuncu kurulumu ~0,45 sn: yüklemede yap.
 - `impulse` m/s hızdır (ölümde en çok 7, kopmada 9). `sever('head')` öldürür; bacak kopunca `prone` dışındaki durumlar `crawl` olur. Hazır ceset: `die()` sonrası ~4 sn `update`.
 - Asker başına 1 çizim (gölgeyle 2); oyuncu 6,5 bin, düşman 2,8 bin üçgen. Ceset siperle çarpışmaz.

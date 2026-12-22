@@ -49,7 +49,7 @@ marker.visible = false; scene.add(marker);
 const blood = new THREE.InstancedMesh(new THREE.SphereGeometry(0.012, 5, 4), new THREE.MeshStandardMaterial({ color: '#4a0a08', roughness: 0.3 }), 300);
 blood.frustumCulled = false; scene.add(blood);
 const drops = Array.from({ length: 300 }, () => ({ p: new THREE.Vector3(0, -9, 0), v: new THREE.Vector3() }));
-let di = 0, list = [], sel = 'armR', info = '', view = 'siper', seed = 1, wp = 0, bk = 1, op = 0, dk = 0;
+let di = 0, list = [], sel = 'armR', info = '', view = 'siper', seed = 1, wp = 0, bk = 1, op = 0, dk = 0, dc = 1;
 let paused = q.has('pause'), slow = 1;
 const mat = new THREE.Matrix4(), aimPt = new THREE.Vector3(0.4, 1.3, -20);
 
@@ -60,7 +60,7 @@ function add(side, x, z) {
   s.aimAt(side !== 'enemy' ? aimPt : new THREE.Vector3(0, 1.3, 0));
   scene.add(s.group); list.push(s); return s;
 }
-function reset() { list.forEach((s) => s.dispose()); list = []; add('player', 0, 0).setBack(WEAPONS[bk]); add('enemy', 0, -5); add('ally', -2.2, 0); add('ally', -3.4, 0); add('ally', -4.6, 0).setBack('m416'); }
+function reset() { list.forEach((s) => s.dispose()); list = []; add('player', 0, 0).setBack(WEAPONS[bk]); list[0].setDrone(dc = 1); add('enemy', 0, -5); add('ally', -2.2, 0); add('ally', -3.4, 0); add('ally', -4.6, 0).setBack('m416'); }
 function load() { // yük: 6 asker + 10 ceset
   list.forEach((s) => s.dispose()); list = [];
   for (let i = 0; i < 16; i++) { const s = add(i ? 'enemy' : 'player', i ? (i % 5) * 2 - 4 : 0, i ? -5 - i * 0.7 : 0); if (i > 5) s.die(new THREE.Vector3((i % 3 - 1) * 3, 0, 0)); else s.setState(STATES[i % 2]); }
@@ -78,6 +78,7 @@ const act = {
   KeyW: () => { wp = (wp + 1) % 6; list[0].setWeapon(WEAPONS[wp]); },
   KeyP: () => { op = (op + 1) % 5; list[0].setOptic(OPTICS[op]); },
   KeyU: () => { bk = (bk + 1) % 7; list[0].setBack(WEAPONS[bk] ?? null); }, KeyI: () => live().forEach((s) => s.swapWeapons(0.6)), KeyO: () => live().forEach((s) => s.boltCycle(1.1)),
+  Digit8: () => list[0].droneOut(1.8), Digit9: () => list[0].piloting(true), Digit0: () => list[0].droneIn(1.2), KeyE: () => list[0].cancel(), KeyD: () => { dc = (dc + 1) % 3; list[0].setDrone(dc); },
   KeyK: () => { const d = dirs[dk++ % 4]; live().forEach((s) => s.die(new THREE.Vector3(d[0], d[1], s.side === 'player' ? d[2] : -d[2]))); info = `ölüm itmesi ${d}`; },
   KeyX: () => list.forEach((s) => s.sever(sel, new THREE.Vector3(1.2, 0.8, s.side === 'player' ? 1 : -1))),
   KeyC: () => { sel = LIMBS[(LIMBS.indexOf(sel) + 1) % 5]; },
@@ -112,7 +113,7 @@ function draw() {
   camera.fov = view === 'omuz' ? 42 : 34; camera.updateProjectionMatrix();
   renderer.render(scene, camera);
   const tri = list[0].group.children[0].geometry.index.count / 3;
-  document.querySelector('#h').textContent = `1 çömel · 2 nişan · 3 koş · 4 yat · 5 sürün · 6 delikten nişan · 7 kör ateş · V kamera (${view}) · L ışık · W eldeki · U sırttaki · I değiştir · O sürgü · P nişangâh (${list[0].weapon} + ${list[0].optic} / ${list[0].back})\nR şarjör · F ateş · J tutukluk · B turnike · G bomba · H sendele · K öldür · X kopar (${sel}) · C uzuv · tık: hitTest · N sıfırla · Y yük · T ağır · Boşluk dur\n${list.map((s) => s.state).slice(0, 2).join(' / ')} ${info} · oyuncu ${tri} üçgen · sahne ${renderer.info.render.calls} çizim, ${renderer.info.render.triangles} üçgen`;
+  document.querySelector('#h').textContent = `1 çömel · 2 nişan · 3 koş · 4 yat · 5 sürün · 6 delikten nişan · 7 kör ateş · V kamera (${view}) · L ışık · W eldeki · U sırttaki · I değiştir · O sürgü · P nişangâh (${list[0].weapon} + ${list[0].optic} / ${list[0].back})\n8 dronu çıkar · 9 uçur · 0 topla · E kes · D çantadaki dron\nR şarjör · F ateş · J tutukluk · B turnike · G bomba · H sendele · K öldür · X kopar (${sel}) · C uzuv · tık: hitTest · N sıfırla · Y yük · T ağır · Boşluk dur\n${list.map((s) => s.state).slice(0, 2).join(' / ')} ${info} · oyuncu ${tri} üçgen · sahne ${renderer.info.render.calls} çizim, ${renderer.info.render.triangles} üçgen`;
 }
 const dev = window.__dev = { step: (t, h = 1 / 60) => { for (; t > 1e-6; t -= h) step(Math.min(h, t)); draw(); }, get list() { return list; }, act, draw, set view(v) { view = v; }, aimPt, THREE, scene, CAMS };
 reset();
@@ -122,6 +123,17 @@ reset();
   s.setOptic('holo'); s.setBack('sniper', 'x3'); s.swapWeapons(0.6); for (let i = 0; i < 60; i++) s.update(1 / 60);
   console.assert(s.weapon === 'sniper' && s.back === 'm416' && s.optic === 'x3', 'silahlar yer değiştirmeli');
   s.setWeapon('shotgun'); console.assert(!s.setOptic('x3') && s.setOptic('holo'), 'pompalı yalnız lazer ve holo alır');
+  s.dispose();
+}
+for (const cut of ['none', 'cancel', 'flinch', 'run', 'die', 'armR']) for (const at of [0.2, 0.7, 1.2, 1.7, 2.4]) { // dron hareketi her anda kesilebilmeli
+  const s = createSoldier({ side: 'player' }), tick = (t) => { for (let i = 0; i < t * 60; i++) s.update(1 / 60); };
+  s.setDrone(1); tick(0.5); console.assert(s.droneOut(1.8), 'dron çıkmalı'); console.assert(!s.droneOut(), 'iki kez çıkmamalı'); tick(at);
+  if (at > 1.8) s.piloting(true);
+  if (cut === 'none') { tick(2); s.piloting(true); s.setDrone(0); tick(1); console.assert(s.droneIn(1.2), 'toplanmalı'); tick(1.3); }
+  else if (cut === 'cancel') s.cancel(); else if (cut === 'flinch') s.flinch({ x: 0, y: 0, z: 2 }); else if (cut === 'run') s.setState('run'); else if (cut === 'die') s.die({ x: 0, y: 0, z: 4 }); else s.sever('armR');
+  tick(1.2);
+  console.assert(s.joints.every((p) => Number.isFinite(p.x + p.y + p.z)), 'dron kesme kararlı', cut, at);
+  if (cut !== 'die' && cut !== 'armR') console.assert(s.boltCycle(0.3), 'eller boşalmalı', cut, at);
   s.dispose();
 }
 

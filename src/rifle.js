@@ -437,3 +437,28 @@ export function buildOptic(m, kind, bone) {
     m.loft({ axis: 'z', n: 8, rings: [[0.024, -0.01, 0.050, 0.010, 0.010], [0.036, -0.01, 0.050, 0.010, 0.010]], ...B });
   }
 }
+
+/** FPV dron: burnu +x, pervaneler +y'de, köşeden köşeye ~28 cm. `at` parçayı yerine koyan matris, `parts` çizilecekler. */
+export const ROTORS = [[0.1, 0.1], [0.1, -0.1], [-0.1, 0.1], [-0.1, -0.1]], ROTOR_Y = 0.03;
+export function buildDrone(m, bone, at = new THREE.Matrix4(), parts = ['body', 'blades', 'warhead']) {
+  const turn = new THREE.Matrix4(), e = new THREE.Euler();
+  const put = (g, color, rough, x, y, z, ry = 0, rz = 0) => m.add(g.applyMatrix4(turn.makeRotationFromEuler(e.set(0, ry, rz)).setPosition(x, y, z)).applyMatrix4(at), { bone, color, rough });
+  const box = (a, b, c) => new THREE.BoxGeometry(a, b, c), rod = (r, l, n = 8, r2 = r) => new THREE.CylinderGeometry(r2, r, l, n);
+  if (parts.includes('body')) {
+    put(box(0.17, 0.005, 0.045), '#17191a', 0.45, 0, 0, 0); put(box(0.135, 0.004, 0.036), '#17191a', 0.45, 0, 0.026, 0); // karbon plakalar
+    put(box(0.07, 0.018, 0.03), '#2c332c', 0.6, 0.005, 0.013, 0);
+    put(box(0.092, 0.032, 0.038), '#30343a', 0.7, -0.008, 0.045, 0); put(box(0.016, 0.036, 0.042), '#6a5a34', 0.9, -0.008, 0.045, 0); // pil ve bandı
+    put(box(0.026, 0.028, 0.026), '#101112', 0.5, 0.08, 0.016, 0, 0, 0.35); put(rod(0.009, 0.012), '#1c2a33', 0.15, 0.095, 0.022, 0, 0, -1.22); // kamera
+    put(rod(0.0025, 0.075, 5), '#101112', 0.6, -0.092, 0.05, 0, 0, 0.5); put(rod(0.008, 0.014, 7), '#3a3f3a', 0.6, -0.111, 0.085, 0, 0, 0.5); // anten
+    for (const [x, z] of ROTORS) {
+      put(box(0.125, 0.007, 0.017), '#17191a', 0.45, x * 0.58, 0.001, z * 0.58, -Math.atan2(z, x));
+      put(rod(0.0135, 0.022), '#3b3e40', 0.35, x, 0.014, z);
+    }
+  }
+  if (parts.includes('blades')) for (const [x, z] of ROTORS) put(box(0.13, 0.002, 0.012), '#3d4143', 0.5, x, ROTOR_Y, z, -Math.atan2(z, x)); // kollar boyunca toplu
+  if (parts.includes('warhead')) { // altına bağlı başlık
+    put(rod(0.023, 0.11, 10), '#34372a', 0.6, -0.012, -0.027, 0, 0, -Math.PI / 2);
+    put(rod(0.023, 0.055, 10, 0.006), '#45442f', 0.6, 0.07, -0.027, 0, 0, -Math.PI / 2);
+    for (const x of [-0.045, 0.022]) put(box(0.007, 0.052, 0.05), '#111213', 0.8, x, -0.025, 0);
+  }
+}
