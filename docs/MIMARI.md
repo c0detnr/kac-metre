@@ -82,6 +82,8 @@ Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 - `aimAt` gövdeyi yalnızca `aim`, `crouchAim`, `blind`, `prone` durumlarında döndürür; `crouch`, `run`, `crawl` için `setFacing` gerekir (varsayılan: oyuncu -z'ye, düşman +z'ye).
 - `throwGrenade`: bomba sürenin %60'ında elden çıkar, uçan bombayı oyun yaratır. `cancel()` turnikeyi keser. Doldururken ya da silahsızken hareketler `false` döner.
 - Roketatarda `kick()` roketi gizler, `reload()` yenisini takar; pompalıda her `reload` tek fişek gösterir. Düşmanın tüfeği `'ak'`.
+- `setWeapon` nişangâhı sıfırlar, ardından `setOptic` çağır; uymayan nişangâhta `setOptic` `false` döner. `swapWeapons` silahları nişangâhlarıyla sürenin yarısında değiştirir, sırt boşsa `false` döner. `setBack`/`setWeapon` atılmış roketi dolu gösterir. Okunabilir: `weapon`, `back`, `optic`.
+- `props.js` modeller için `rifle.js`'i import eder (modül kuralının tek istisnası). İlk oyuncu kurulumu ~0,45 sn: yüklemede yap.
 - `impulse` m/s hızdır (ölümde en çok 7, kopmada 9). `sever('head')` öldürür; bacak kopunca `prone` dışındaki durumlar `crawl` olur. Hazır ceset: `die()` sonrası ~4 sn `update`.
 - Asker başına 1 çizim (gölgeyle 2); oyuncu 6,5 bin, düşman 2,8 bin üçgen. Ceset siperle çarpışmaz.
 
