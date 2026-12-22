@@ -18,13 +18,14 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 
 ## src/render.js — `createRender(canvas)`
 `{ renderer, scene, camera, setView({ x, mode, yaw, pitch }), update(dt, t), render(), resize(), aimRay(from, dir), setMood({ time, weather }), flash(pos, color, intensity, duration), flare(x), horizon(x, power), shake(amount), kick(amount), setHurt(0..1), setSuppress(0..1), setFade(0..1) }`
+- `mode: 'scope'`: dürbün; kamera göz hizasına geçer, `zoom` (sniper 4), yuvarlak dürbün maskesi son geçişte. `zoom` isteğe bağlı olarak `'aim'`de de geçerli (AUG 1.5).
 - `mode`: `'cover'` askerin arkasında, siper ve üstünden karşı cephe görünür (~z +4, y ~2) · `'aim'` sağ omuz (~z +1.6, x +0.55, y ~1.7, daha dar fov) · `'run'` cover'dan biraz geniş · `'dead'` yavaşça yere iner. Geçiş ~0.2 sn, yumuşak. Yön hiç yana dönmez.
 - `yaw` (+ sağ, ±0.9), `pitch` (+ yukarı, -0.35..0.6) her modda bakışı döndürür. `aimRay` ekran ortasından geçen ışını verir (sarsıntısız).
 - `time`: `'morning' | 'noon' | 'evening' | 'night'`, `weather`: `'dry' | 'rain' | 'storm' | 'fog'`. Shader yeniden derlenmeden değişir. Düşman silüeti 40 m'de her durumda seçilebilmeli (siste 25 m).
 
 ## src/props.js — `createProps(scene, { groundY })`
 `{ list, add({ type, x, z, rot }) → prop, hitTest(from, to) → { prop, point, t } | null, explode(prop), drop({ weapon, x, z }) → pickup, take(pickup), pickups, update(dt), clear() }`
-- `type`: `'barrel' | 'crate' | 'vehicle'`. `explode` yanmış, parçalanmış hâle çevirir (`prop.dead = true`); patlama hasarını ve efekti oyun yapar. Pickup yerde/sandık üstünde okunur durur (hafif parıltı, neon değil). `weapon`: `'mg' | 'shotgun' | 'launcher' | 'ammo'`.
+- `type`: `'barrel' | 'crate' | 'vehicle'`. `explode` yanmış, parçalanmış hâle çevirir (`prop.dead = true`); patlama hasarını ve efekti oyun yapar. Pickup yerde/sandık üstünde okunur durur (hafif parıltı, neon değil). `weapon`: `'m416' | 'aug' | 'sniper' | 'mg' | 'shotgun' | 'launcher' | 'ammo'` (`launcher` = RPG).
 
 ## Haritalar: src/world.js (siper hattı) `createWorld(scene)`, src/forest.js (orman) `createForest(scene)`
 `{ id, name, length, start, groundY(x, z = 0), coverSpots: [{x, w, h, material}], enemySpots: [{x, z, w, h, material}], props: [{type, x, z, rot}], corpseSpots: [{x, z, rot}], update(dt, t, focusX), setVisible(bool) }`
@@ -40,15 +41,15 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 ## src/fx.js — `createFx(scene, { groundY })`
 Önceki imzalar geçerli, hepsi 3B: `muzzle, casing, tracer, impact, chunk, blood, drip, explosion, smoke, update, clear` + `burn(pos, size, duration)` (alev ve duman) + `rocket(from, to)`; `groundY(x, z)`.
 
-## src/soldier.js — `createSoldier({ side, seed, groundY })`
+## src/soldier.js — `createSoldier({ side: 'player' | 'ally' | 'enemy', seed, groundY })`
 Önceki imzalar + `setFacing(angle, instant)`: 0 = +x, π/2 = -z (karşıya), -π/2 = +z (bize). `aimAt(pos)` 3B: gövde yönü ve namlu hedefe döner. `hitTest` 3B çalışır. `groundY(x, z)`.
-- Ek durumlar: `'crouchAim'` (çömelik, silah omuzda, delikten atış), `'blind'` (çömelik, silah siperin üstünden uzatılmış, baş aşağıda). Ek hareketler: `clearJam(duration)`, `tourniquet(duration)`, `throwGrenade(duration)`, `setWeapon('m416' | 'mg' | 'shotgun' | 'launcher')`, `flinch(dir)`.
+- Ek durumlar: `'crouchAim'` (çömelik, silah omuzda, delikten atış), `'blind'` (çömelik, silah siperin üstünden uzatılmış, baş aşağıda). Ek hareketler: `clearJam(duration)`, `tourniquet(duration)`, `throwGrenade(duration)`, `setWeapon(name)`: `'m416' | 'aug' | 'sniper' | 'mg' | 'shotgun' | 'launcher'`, `setBack(name | null)` (sırtta asılı silah), `swapWeapons(duration)` (eldeki sırta, sırttaki ele), `boltCycle(duration)` (sniper), `flinch(dir)`.
 
 ## src/audio.js — `createAudio()`
 `{ ready, unlock(), update(dt), shot(who: 'player' | 'enemy', x), impact(material, x), flyby(x), casing(), reload(), empty(), explosion(x, size), whistle(x, duration), drone() → {set(x, dist, throttle), stop()}, step(), collapse(x), bodyfall(x), flare(x), scream(x), breath(level 0..1), radio(text?), music('tension' | 'death' | null), setHurt(0..1), ring(amount), stopAll() }`
 - `sounds/*.mp3` örneklerini çalar; açılmayan dosyanın yerine kısa sentez geçer (çığlık, telsiz, nefes ve müzik o zaman susar). Kulak çınlaması hep sentezdir.
 - `ready`: bütün sesler çözülünce biten Promise, hata vermez. Oyun ilk dokunuşu bundan sonra kabul etmeli. `ready` ve `unlock` tamamlanmadan her çağrı sessizce geçer; o sırada alınan `drone()` da sessiz kalır.
-- Eklenenler: `shot(who, x, z, weapon)`, `impact(material, x, z)`, `explosion(x, size, z)`; `flyby, collapse, bodyfall, flare, scream` isteğe bağlı ikinci `z` alır (oyuncuya göre derinlik, işareti önemsiz). Yeni: `jam()`, `clearJam()` (~1,1 sn), `tourniquet()` (~2,2 sn), `headshot(x, z)`, `treeFall(x, z)`, `pickup()`, `thunder()`, `setWeather(weather)`, `setFire(dist | Infinity)`.
+- Eklenenler: `shot(who, x, z, weapon)`, `impact(material, x, z)`, `explosion(x, size, z)`; `flyby, collapse, bodyfall, flare, scream` isteğe bağlı ikinci `z` alır (oyuncuya göre derinlik, işareti önemsiz). `weapon` olarak `'aug' | 'sniper'` de geçer. Yeni: `bolt()` (sniper sürgüsü, ~1 sn), `swap()`, `jam()`, `clearJam()` (~1,1 sn), `tourniquet()` (~2,2 sn), `headshot(x, z)`, `treeFall(x, z)`, `pickup()`, `thunder()`, `setWeather(weather)`, `setFire(dist | Infinity)`.
 - `x` oyuncuya göre metredir: pan, mesafe kısılması ve gecikmesi buradan. `explosion.size` 1 = top mermisi, 0.4 = dron bombası.
 - `whistle(x, duration)` patlamadan hemen önce kesilir; `explosion` çağrısını `duration` sonunda oyun yapar. `flyby` yakından geçen mermidir, `impact` onu kendiliğinden çalmaz.
 - `breath` ve `setHurt` durumdur, değişince çağırmak yeter; kalp atışı ikisinden doğar. `update` her karede çağrılır.

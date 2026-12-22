@@ -14,6 +14,10 @@ const SOUNDS = {
   shot_player: { n: 5, at: 0.3, dur: 1.1, synth: ['bp', 1700, 0.035, 120] },
   shot_enemy: { n: 3, at: 0.3, dur: 1.6, synth: ['bp', 600, 0.07, 70] },
   shot_mg: { n: 2, at: 0.3, dur: 1.1, synth: ['bp', 900, 0.06, 90] },
+  shot_aug: { n: 2, at: 0.3, dur: 1.1, synth: ['bp', 2100, 0.03, 140] },
+  shot_sniper: { n: 2, at: 0.3, dur: 3, synth: ['bp', 1200, 0.12, 60] },
+  bolt: { n: 1, at: 0.08, dur: 1.1, synth: ['bp', 2000, 0.03, 220] },
+  swap: { n: 1, at: 0.06, dur: 0.9, synth: ['bp', 1200, 0.06, 160] },
   shot_shotgun: { n: 1, at: 0.3, dur: 1.9, synth: ['lp', 1400, 0.12, 65] },
   shot_launcher: { n: 1, at: 0.2, dur: 2.4, synth: ['lp', 900, 0.4, 60] },
   jam: { n: 1, at: 0.1, dur: 0.7, synth: ['bp', 2200, 0.015, 240] },
@@ -403,7 +407,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     }
   }
 
-  const GUNS = { mg: [1.15, 0.16], shotgun: [1.3, 0.22], launcher: [1.2, 0.2] }; // [kazanç, yankı]
+  const GUNS = { aug: [1.05, 0.14], sniper: [1.45, 0.3], mg: [1.15, 0.16], shotgun: [1.3, 0.22], launcher: [1.2, 0.2] }; // [kazanç, yankı]
   function shot(who, x = 0, z = 0, weapon = 'm416') {
     if (GUNS[weapon]) {
       const [gain, send] = GUNS[weapon];
@@ -559,6 +563,8 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
 
   return {
     ready, unlock, update, shot, impact, explosion, whistle, drone, radio, ring, thunder,
+    bolt() { play('bolt', { gain: 0.35, rate: rnd(0.97, 1.04), send: 0.03, prio: 3 }); },
+    swap() { play('swap', { gain: 0.3, rate: rnd(1.1, 1.25), send: 0.02, prio: 3 }); },
     jam() { play('jam', { gain: 0.4, send: 0.02, prio: 3 }); },
     clearJam() { play('clear_jam', { gain: 0.35, rate: rnd(0.98, 1.04), send: 0.02, prio: 3 }); },
     tourniquet() { return play('tourniquet', { gain: 0.35, send: 0, prio: 3 }); },
