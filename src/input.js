@@ -1,90 +1,107 @@
-// Dokunmatik, fare ve klavye tek yoldan. Hareket ayrımı saf (createGestures), DOM bağı ayrı (bindInput).
+// Fare (pointer lock), dokunmatik ve klavye tek duruma iner. Ayrım saf (createControls), DOM bağı ayrı (bindInput).
 
-const SWIPE_TIME = 0.24; // kaydırma sayılması için süre (sn)
-const SWIPE = { touch: 38, mouse: 95 }; // px. Fare hızlı nişan alırken kayar: daha uzun ister ve ancak bırakınca sayılır
-const STILL = 14; // bu kadar kımıldayan parmak kaydırıyor olabilir, tetik süre dolana kadar bekler
-const SETTLE = 0.1; // kımıldamayan parmak bu kadar sonra ateş sayılır; asker zaten bu sırada doğrulur
-const OWED = 0.7; // kısa dokunuş da bir mermi atar; doğrulma bu süreye sığar
+const SWIPE_TIME = 0.26, SWIPE = 36; // sol yarıda bu kadar hızlı ve uzun yana kayma siper değiştirir (sn, px)
+const SETTLE = 0.07, STILL = 9; // kımıldamayan sol parmak bu kadar sonra ateştir; kayan parmak tek mermi bile atmaz
+const CLICK = 0.2; // sağ tuşa bundan kısa basış nişangâhı açar ya da kapatır
+const TAP = 0.45; // sol yarıya kısa dokunuş da bir mermi atar; borç bu süre sonra düşer
+const LOOK = { mouse: 0.0021, touch: 0.0052 }; // radyan/px
 
-export function createGestures() {
-  const events = [];
-  const aim = { x: 0, y: 0 };
-  const down = new Map();
-  let main = null, owed = -1;
+const PRESS = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyR: 'reload', KeyE: 'use', Digit1: 'slot0', Digit2: 'slot1', Numpad1: 'slot0', Numpad2: 'slot1', Space: 'tap', Enter: 'tap' };
 
-  function swipe(p, x, y) {
-    const dx = x - p.x0, dy = y - p.y0;
-    if (Math.hypot(dx, dy) < SWIPE[p.type]) return null;
-    if (dx > 0 && Math.abs(dy) < dx * 0.8) return 'dash';
-    return dy > 0 && Math.abs(dx) < dy * 0.8 ? 'prone' : null;
-  }
-  function take(id, p, name) {
-    p.spent = true;
-    if (main === id) main = null;
-    events.push(name);
-  }
+export function createControls() {
+  const events = [], look = { yaw: 0, pitch: 0 }, fingers = new Map();
+  let mouseStand = false, mouseFire = false, keyWrap = false, padWrap = false, owed = -1, sight = false, stood = 0;
+  const has = (role) => { for (const f of fingers.values()) if (f.role === role) return f; return null; };
+
   return {
-    aim, events,
-    down(id, x, y, t, type = 'touch') {
-      down.set(id, { x0: x, y0: y, t0: t, moved: 0, spent: false, type: type === 'mouse' ? 'mouse' : 'touch' });
+    events, look,
+    // ---- fare ----
+    mouse(button, down, t = 0) {
+      if (down) events.push('tap');
+      if (button === 0) mouseFire = down;
+      if (button !== 2) return;
+      // Basınca omuz nişanı hemen başlar; kısa basıştıysa bırakınca nişangâha geçer
+      if (down) stood = t; else if (mouseStand) sight = t - stood < CLICK && !sight;
+      mouseStand = down;
+    },
+    turn(dx, dy, kind = 'mouse') { look.yaw += dx * LOOK[kind]; look.pitch -= dy * LOOK[kind]; },
+    // ---- parmak ----
+    touch(id, x, y, t, width) {
       events.push('tap');
-      if (main === null) { main = id; aim.x = x; aim.y = y; owed = -1; }
+      const role = x >= width / 2 ? 'aim' : 'fire';
+      if (!has(role)) fingers.set(id, { role, x, y, x0: x, y0: y, t0: t, moved: 0 });
     },
-    move(id, x, y, t) {
-      const p = down.get(id);
-      if (!p) { if (main === null && !down.size) { aim.x = x; aim.y = y; } return; }
-      if (p.spent) return;
-      p.moved = Math.max(p.moved, Math.hypot(x - p.x0, y - p.y0));
-      const kind = p.type === 'touch' && t - p.t0 <= SWIPE_TIME && swipe(p, x, y);
-      if (kind) take(id, p, kind);
-      else if (main === id) { aim.x = x; aim.y = y; }
+    drag(id, x, y, t) {
+      const f = fingers.get(id);
+      if (!f) return;
+      if (f.role === 'aim') this.turn(x - f.x, y - f.y, 'touch');
+      f.x = x; f.y = y; f.moved = Math.max(f.moved, Math.hypot(x - f.x0, y - f.y0));
+      const dx = x - f.x0;
+      if (f.role !== 'fire' || t - f.t0 > SWIPE_TIME || Math.abs(dx) < SWIPE || Math.abs(y - f.y0) > Math.abs(dx) * 0.8) return;
+      f.role = 'spent';
+      events.push(dx > 0 ? 'right' : 'left');
     },
-    up(id, x, y, t) {
-      const p = down.get(id);
-      down.delete(id);
-      if (!p || p.spent) return;
-      const kind = t - p.t0 <= SWIPE_TIME && swipe(p, x, y);
-      if (kind) { take(id, p, kind); return; }
-      if (main !== id) return;
-      main = null;
-      if (t - p.t0 < OWED && p.moved < STILL * 2) owed = p.t0 + OWED;
+    lift(id, t) {
+      const f = fingers.get(id);
+      fingers.delete(id);
+      if (f?.role === 'fire' && t - f.t0 < SWIPE_TIME && f.moved < STILL) owed = f.t0 + TAP;
     },
-    cancel(id) { down.delete(id); if (main === id) main = null; },
-    /** Asker doğrulsun mu */
-    holding: (t) => main !== null || t < owed,
-    /** Tetik çekili mi: kaydırma olasılığı kalkmış */
-    armed(t) {
-      if (main === null) return t < owed;
-      const p = down.get(main), age = t - p.t0;
-      return age > SWIPE_TIME || (age >= SETTLE && p.moved < STILL);
+    cancel(id) { fingers.delete(id); },
+    // ---- tuş ve düğme ----
+    key(code, down) {
+      if (code === 'KeyF') { keyWrap = down; return true; }
+      const name = PRESS[code];
+      if (name && down) events.push(name);
+      return !!name;
+    },
+    pad(name, down) { if (name === 'wrap') padWrap = down; else if (name === 'sight') { if (down) sight = !sight; } else if (down) events.push(name); },
+    // ---- durum ----
+    get stand() { return mouseStand || sight || !!has('aim'); },
+    /** Nişangâhın içinden bakış isteniyor mu; tuş basılı tutulursa omza döner. */
+    sighted(t) { return sight && !(mouseStand && t - stood >= CLICK); },
+    closeSight() { sight = false; },
+    get wrap() { return keyWrap || padWrap; },
+    fire(t) {
+      if (mouseFire || t < owed) return true;
+      const f = has('fire');
+      return !!f && (t - f.t0 > SWIPE_TIME || (t - f.t0 >= SETTLE && f.moved < STILL));
     },
     fired() { owed = -1; },
-    reset() { down.clear(); main = null; owed = -1; events.length = 0; },
+    reset() { fingers.clear(); mouseStand = mouseFire = keyWrap = padWrap = sight = false; owed = -1; events.length = 0; look.yaw = look.pitch = 0; },
   };
 }
 
-const KEYS = { KeyD: 'dash', ArrowRight: 'dash', KeyS: 'prone', ArrowDown: 'prone', KeyR: 'reload', Enter: 'tap', Space: 'tap' };
-
-export function bindInput(element, gestures, onGesture) {
-  const now = () => performance.now() / 1000;
-  const on = (name, fn) => element.addEventListener(name, (e) => { e.preventDefault(); fn(e); }, { passive: false });
+/** onGesture(kind): kullanıcı hareketinin içinde çağrılır (ses izni). onLock(locked): fare kilidi değişti. */
+export function bindInput(canvas, controls, { onGesture, onLock }) {
+  const now = () => performance.now() / 1000, locked = () => document.pointerLockElement === canvas;
+  // Farede pointerdown engellenirse mousedown hiç gelmez; engelleme yalnızca parmakta
+  const on = (name, fn) => canvas.addEventListener(name, (e) => { if (e.pointerType !== 'mouse') e.preventDefault(); fn(e); }, { passive: false });
   on('pointerdown', (e) => {
-    if (e.button > 0) return;
-    element.setPointerCapture?.(e.pointerId);
-    gestures.down(e.pointerId, e.clientX, e.clientY, now(), e.pointerType);
-    onGesture(e.pointerType); // tarayıcı sesi yalnızca kullanıcı hareketinin içinde açar
+    if (e.pointerType === 'mouse') {
+      if (!locked()) canvas.requestPointerLock?.()?.catch?.(() => {}); // reddedilirse oyun kilitsiz sürer
+      return;
+    }
+    canvas.setPointerCapture?.(e.pointerId);
+    controls.touch(e.pointerId, e.clientX, e.clientY, now(), innerWidth);
+    onGesture('touch');
   });
-  on('pointermove', (e) => gestures.move(e.pointerId, e.clientX, e.clientY, now()));
-  on('pointerup', (e) => { gestures.up(e.pointerId, e.clientX, e.clientY, now()); onGesture(e.pointerType); });
-  on('pointercancel', (e) => gestures.cancel(e.pointerId));
+  // İki tuş birlikte basılınca pointerdown yalnızca ilkinde gelir; fare tuşları bu yüzden mouse olaylarından okunur
+  on('mousedown', (e) => { controls.mouse(e.button, true, now()); onGesture('mouse'); });
+  addEventListener('mouseup', (e) => controls.mouse(e.button, false, now()));
+  on('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') { controls.drag(e.pointerId, e.clientX, e.clientY, now()); return; }
+    controls.turn(e.movementX, e.movementY);
+  });
+  on('pointerup', (e) => { if (e.pointerType !== 'mouse') { controls.lift(e.pointerId, now()); onGesture('touch'); } });
+  on('pointercancel', (e) => controls.cancel(e.pointerId));
   on('contextmenu', () => {});
+  let wheel = 0; // dokunmatik yüzey tek kaydırmada onlarca olay yollar: susana kadar tek değişim
+  on('wheel', () => { if (now() - wheel > 0.25) controls.pad('swap', true); wheel = now(); });
+  document.addEventListener('pointerlockchange', () => onLock(locked()));
   addEventListener('keydown', (e) => {
-    const name = KEYS[e.code];
-    if (!name || e.ctrlKey || e.metaKey || e.altKey) return;
-    e.preventDefault();
-    if (e.repeat) return;
-    gestures.events.push(name);
-    onGesture('key');
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (controls.key(e.code, true)) { e.preventDefault(); onGesture('key'); }
   });
-  addEventListener('blur', () => gestures.reset());
+  addEventListener('keyup', (e) => controls.key(e.code, false));
+  addEventListener('blur', () => controls.reset());
 }

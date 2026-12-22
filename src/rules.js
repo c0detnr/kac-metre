@@ -1,22 +1,76 @@
-// Oynanışın saf mantığı: THREE'siz, DOM'suz. Testi game.test.js.
+// Oynanışın saf mantığı: THREE'siz, DOM'suz. Noktalar yalnızca {x, y, z} ister. Testi game.test.js.
+
+// ---- Dalgalar ----
+// count: toplam düşman · alive: aynı anda sahadaki · shooters: aynı anda nişan alan · ready: ateşten önceki okunur hazırlık (sn)
+// miss: ilk sapmanın çarpanı · advance: ilerlemeden önce bekleme (sn) · bomb: yakındakiler bomba atar · after: dalga bitince gökten gelen
+export const WAVES = [
+  { count: 4, alive: 2, shooters: 1, ready: 1.15, miss: 1.35, advance: 7, bomb: false, after: null },
+  { count: 6, alive: 3, shooters: 2, ready: 1.0, miss: 1.15, advance: 5.5, bomb: false, after: 'drone' },
+  { count: 8, alive: 3, shooters: 2, ready: 0.9, miss: 1, advance: 4.5, bomb: true, after: 'shell' },
+  { count: 9, alive: 4, shooters: 2, ready: 0.85, miss: 0.97, advance: 4, bomb: true, after: 'drone' },
+  { count: 11, alive: 4, shooters: 3, ready: 0.82, miss: 0.92, advance: 3.5, bomb: true, after: 'shell' },
+  { count: 13, alive: 5, shooters: 3, ready: 0.75, miss: 0.82, advance: 3, bomb: true, after: 'drone' },
+  { count: 15, alive: 6, shooters: 3, ready: 0.7, miss: 0.75, advance: 2.6, bomb: true, after: 'shell' },
+];
+/** Tablo bitince son satır yavaşça sertleşir. */
+export function waveAt(n) {
+  const last = WAVES.length, row = WAVES[Math.min(n, last) - 1], over = Math.max(0, n - last);
+  return { ...row, count: row.count + over * 2, ready: Math.max(0.5, row.ready - over * 0.04), miss: Math.max(0.5, row.miss - over * 0.05), after: over % 2 ? 'drone' : row.after };
+}
+export const WAVE_LIMIT = 50; // bu süre dolunca kalanlar varken de sıradaki gelir (sn)
+export const CALM = 5; // dalga arası (sn)
+export const CAMP = 26; // aynı siperde bu kadar kalana top ayarlanır (sn)
 
 // ---- Denge ----
-export const PLAYER = { hits: 3, mag: 30, reserve: 60, run: 4.4, tired: 2.9, rate: 0.092, reload: 2.3 };
-export const ENEMY = {
-  run: 3.3, rate: 0.11,
-  ready: 0.85, // doğrulup ilk mermiye kadar geçen okunur hazırlık (sn)
-  missStart: [0.72, 1.05], // ilk merminin hedeften sapması (m)
-  settle: 0.85, // açıkta duran oyuncuya her atışta sapma bu oranla küçülür
-  hide: [1.2, 2.6], // iki seri arasında siperde kalma (sn)
-  burst: [3, 5], // açıktaki oyuncuya seri uzunluğu
-  press: [5, 8], // siperdeki oyuncuya: vurmak için değil, siperi yemek için
-  power: 0.7, // siper aşındırma; oyuncununki 1
+export const PLAYER = {
+  hits: 3, run: 5.2, raise: 0.2, unjam: 1,
+  wrap: 2, bleed: 12, // turnike sarma ve sarılmayan kanamanın öldürme süresi (sn)
 };
-export const CAMP = 42; // aynı siperde bu kadar saniye kalana top ayarlanır
-export const QUIET = 7; // iki tehdit arasındaki en kısa sessizlik (sn)
-export const OPENING = 14; // dokunuştan ilk (yalnızca duyulan) tehdide kadar (sn)
+// open: omuzdan nişangâha geçiş (sn); ilk dördü yerden bulunur, gerisi silahın kendisindedir
+export const OPTICS = {
+  reddot: { name: 'Lazer nişangâh', tag: 'Lazer', zoom: 1, open: 0.05 },
+  holo: { name: 'Holo nişangâh', tag: 'Holo', zoom: 1, open: 0.09 },
+  x2: { name: '2x dürbün', tag: '2x', zoom: 2, open: 0.16 },
+  x3: { name: '3x dürbün', tag: '3x', zoom: 3, open: 0.26 },
+  iron: { zoom: 1, open: 0.12 },
+  aug: { zoom: 1.5, open: 0.14 },
+  sniper: { zoom: 4, open: 0.28 },
+};
+const ALL = ['reddot', 'holo', 'x2', 'x3'];
+export const SIGHTED = { spread: 0.7, climb: 0.8 }; // nişangâhtan bakarken
+// Silahlar tek yerde. damage: gövdeye göre çarpan (1.82 ve üstü gövdeden tek atış) · rate: atış arası (sn) · spread: omuzdan sapma (radyan)
+// bloom: her atışta eklenen sapma · climb: tepme (radyan) · power: siper aşındırma · mag/reserve/pack: şarjör, ilk yedek, paketten gelen
+// sight: kendi nişangâhı · fits: takılabilenler
+export const WEAPONS = {
+  m416: { name: 'M416', damage: 1, rate: 0.088, spread: 0.0018, bloom: 0.0016, climb: 0.0105, power: 1, mag: 30, reserve: 90, pack: 90, reload: 2.3, sight: 'iron', fits: ALL },
+  aug: { name: 'AUG', damage: 1.05, rate: 0.1, spread: 0.0007, bloom: 0.0009, climb: 0.0075, power: 1, mag: 30, reserve: 60, pack: 60, reload: 2.6, sight: 'aug', fits: ALL },
+  sniper: { name: 'Keskin nişancı', damage: 2, rate: 1.3, spread: 0.012, scoped: 0.0002, bloom: 0, climb: 0.045, power: 3, mag: 5, reserve: 15, pack: 10, reload: 2.8, bolt: 1.05, sight: 'sniper', fits: ALL },
+  mg: { name: 'Makineli', damage: 1.2, rate: 0.074, spread: 0.007, bloom: 0.0014, climb: 0.0085, power: 1.3, mag: 90, reserve: 90, pack: 90, reload: 3.4, sight: 'iron', fits: ALL },
+  shotgun: { name: 'Pompalı', damage: 0.6, rate: 0.62, spread: 0.03, bloom: 0, climb: 0.05, power: 0.6, mag: 8, reserve: 24, pack: 16, reload: 2.8, pellets: 8, sight: 'iron', fits: ['reddot', 'holo'] },
+  launcher: { name: 'RPG', damage: 0, rate: 0.6, spread: 0.002, bloom: 0, climb: 0.06, power: 0, mag: 1, reserve: 2, pack: 1, reload: 2.5, sight: 'iron', fits: [] },
+};
+export const START_GUN = 'm416';
+export const SWAP = 0.6; // silah değiştirme (sn)
+export const BLIND = 0.085; // kör ateşin dağılması (radyan)
+export const ENEMY = {
+  run: 3.9, rate: 0.11,
+  missStart: [0.75, 1.1], // ilk merminin 25 m'deki sapması (m)
+  settle: 0.86, // açıkta duran oyuncuya her atışta sapma bu oranla küçülür
+  hide: [1.2, 2.8], // iki seri arasında siperde kalma (sn)
+  burst: [3, 5], // açıktaki oyuncuya
+  press: [5, 8], // siperdeki oyuncuya: vurmak için değil, siperi yemek için
+  power: 0.6, // siper aşındırma; oyuncununki 1
+  near: -14, // bu z'ye gelen artık bomba atar
+};
+export const ALLY = {
+  hp: 1.5, rate: 0.13, spread: 0.055, // isabeti bilerek zayıf: işi oyuncu yapar
+  damage: 0.6, burst: [3, 6], hide: [1.4, 3.2], ready: 0.5, run: 4.6,
+  back: 2, // ölenin yerine en erken bu kadar dalga sonra yenisi gelir
+};
+export const FUSE = 2; // yere düşen bombanın süresi (sn)
 
 export const lerp = (a, b, k) => a + (b - a) * k;
+export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const range = ([a, b], rnd = Math.random) => lerp(a, b, rnd());
 
 // ---- Askerler ----
@@ -32,30 +86,32 @@ export const SOLDIERS = [
 ].map(([name, age, was]) => ({ name, age, was }));
 
 /** Torbadan çeker: hepsi bitmeden kimse tekrar etmez. */
-export function createRoster(rnd = Math.random) {
+export function createBag(items, rnd = Math.random) {
   let bag = [];
   return () => {
-    if (!bag.length) bag = [...SOLDIERS];
+    if (!bag.length) bag = [...items];
     return bag.splice(Math.floor(rnd() * bag.length), 1)[0];
   };
 }
-export const metres = (x, length = 160) => Math.max(0, Math.min(length, Math.floor(x)));
+/** localStorage'daki en iyi dalga; bozuk veri 0 sayılır. */
+export function parseBest(text) {
+  const n = Number(text);
+  return Number.isInteger(n) && n > 0 && n < 1000 ? n : 0;
+}
 
-/** localStorage'daki son asker. Bozuk ya da elle değiştirilmiş veri yok sayılır. */
-export function parseCorpse(text, length = 160) {
-  try {
-    const c = JSON.parse(text);
-    if (!c || !Number.isFinite(c.x) || c.x < 0 || c.x > length || typeof c.name !== 'string') return null;
-    const ammo = Number.isInteger(c.ammo) ? Math.max(0, Math.min(PLAYER.mag + PLAYER.reserve, c.ammo)) : 0;
-    return { x: c.x, name: c.name.slice(0, 20), ammo };
-  } catch { return null; }
+export const TIMES = ['morning', 'noon', 'evening', 'night'], WEATHERS = ['dry', 'rain', 'storm', 'fog'];
+/** Adres satırındaki zorlamalar; bilinmeyen değer yok sayılır. */
+export function parseForce(search, maps) {
+  const q = new URLSearchParams(search), one = (name, list) => (list.includes(q.get(name)) ? q.get(name) : null);
+  return { map: one('map', maps), time: one('time', TIMES), weather: one('weather', WEATHERS), wave: parseBest(q.get('wave')) || 1 };
 }
 
 // ---- Mermi ----
 /** Zemine giriş oranı (0..1) ya da 2. */
 export function groundHit(from, to, groundY) {
-  const n = Math.max(1, Math.ceil(Math.abs(to.x - from.x) / 0.5));
-  const under = (t) => lerp(from.y, to.y, t) < groundY(lerp(from.x, to.x, t));
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const n = Math.max(1, Math.ceil(Math.hypot(dx, dz)));
+  const under = (t) => from.y + dy * t < groundY(from.x + dx * t, from.z + dz * t);
   for (let i = 1; i <= n; i++) {
     if (!under(i / n)) continue;
     let a = (i - 1) / n, b = i / n;
@@ -65,89 +121,179 @@ export function groundHit(from, to, groundY) {
   return 2;
 }
 
-/** Yoldaki ilk şey: siper, hedef, zemin ya da hiçbiri. Vurulma yalnızca buradan çıkar; olasılık yoktur. */
-export function trace(from, to, { covers, targets, groundY }) {
+/** Yoldaki ilk şey: siper, hedef, prop, zemin ya da null. Vurulma yalnızca buradan çıkar; olasılık yoktur. */
+export function trace(from, to, { covers, targets, props, groundY }) {
   const c = covers.raycast(from, to);
   let hit = c ? { kind: 'cover', t: c.t, cover: c.cover } : null;
   for (const target of targets) {
     const h = target.hitTest(from, to);
     if (h && (!hit || h.t < hit.t)) hit = { kind: 'target', t: h.t, target, part: h.part };
   }
+  const p = props?.hitTest(from, to);
+  if (p && (!hit || p.t < hit.t)) hit = { kind: 'prop', t: p.t, prop: p.prop };
   const g = groundHit(from, to, groundY);
   if (g <= 1 && (!hit || g < hit.t)) hit = { kind: 'ground', t: g };
   return hit;
 }
 
-/** Düşmanın sapması (m, + yukarı). Hedef yeni göründüyse geniş başlar, her atışta daralır. */
-export function aimError(prev, { fresh, distance, rnd = Math.random }) {
-  if (fresh) return range(ENEMY.missStart, rnd) * Math.max(0.6, Math.min(1.2, distance / 10)) * (rnd() < 0.7 ? 1 : -1);
+/** Noktanın doğru parçasına uzaklığı: yakından geçen mermi. */
+export function passDistance(from, to, x, y, z) {
+  const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+  const t = clamp(((x - from.x) * dx + (y - from.y) * dy + (z - from.z) * dz) / (dx * dx + dy * dy + dz * dz || 1), 0, 1);
+  return Math.hypot(from.x + dx * t - x, from.y + dy * t - y, from.z + dz * t - z);
+}
+
+/** Düşmanın sapma yarıçapı (m). Hedef yeni göründüyse geniş başlar, her atışta daralır. */
+export function aimError(prev, { fresh, distance, miss = 1, suppressed = 0, rnd = Math.random }) {
+  if (fresh) return range(ENEMY.missStart, rnd) * miss * clamp(distance / 25, 0.6, 1.5) * (1 + suppressed);
   return prev * ENEMY.settle;
 }
 
-/** Düşmanın aldığı mermi. body: { hp, limbs }. Dönüş: 'alive' | 'crawl' | 'dead'; sever: aynı uzva üçüncü isabet. */
-export function wound(body, part, rnd = Math.random) {
-  body.hp -= part === 'head' ? 9 : part === 'torso' ? 0.55 : 0.36;
+/** Düşmanın aldığı mermi. body: { hp, limbs }. state: 'alive' | 'crawl' | 'dead'; sever: aynı uzva üst üste isabet. */
+export function wound(body, part, damage = 1, rnd = Math.random) {
+  body.hp -= damage * (part === 'head' ? 9 : part === 'torso' ? 0.55 : 0.36);
   const limb = part !== 'head' && part !== 'torso';
   const n = limb ? (body.limbs[part] = (body.limbs[part] ?? 0) + 1) : 0;
   const sever = n >= 2 && rnd() < 0.5;
-  const state = body.hp > 0 && !(sever && part.startsWith('leg')) ? 'alive' : part !== 'head' && rnd() < 0.45 ? 'crawl' : 'dead';
-  return { state, sever };
+  const alive = body.hp > 0 && !(sever && part.startsWith('leg'));
+  return { state: alive ? 'alive' : part !== 'head' && rnd() < 0.3 ? 'crawl' : 'dead', sever };
 }
 
-/** Patlamanın isabet sayısı (0..3). size: dron bombası 1.3, top mermisi 2. Yatmak ve arada sağlam siper birer isabet azaltır. */
-export function blastHits(distance, size, { prone = false, shielded = false } = {}) {
+/** Patlamanın isabet sayısı (0..3). size metre ölçeğidir; aradaki sağlam siper bir isabet azaltır. */
+export function blastHits(distance, size, shielded = false) {
   const d = distance / size, hits = d < 1.15 ? 3 : d < 2 ? 2 : d < 3 ? 1 : 0;
-  return Math.max(0, hits - (prone && d > 0.6 ? 1 : 0) - (shielded && d > 0.6 ? 1 : 0));
+  return Math.max(0, hits - (shielded && d > 0.6 ? 1 : 0));
+}
+
+/** Yalnızca seri atan silahta; uzun seride ve sağanakta artar. streak: aralıksız atılan mermi. */
+export function jamChance(streak, storm) {
+  return (streak < 10 ? 0 : 0.0025 + (streak - 10) * 0.0005) * (storm ? 2.5 : 1);
+}
+
+/**
+ * Koşulacak siper: o yönde ilk ayakta kalan; hepsi yıkıksa en yakını. Dostun tuttuğu atlanır.
+ * spots x'e göre sıralı; dönüş sıra numarası ya da -1.
+ */
+export function nextCover(spots, index, way, integrity, taken = () => false) {
+  let near = -1;
+  for (let i = index + way; i >= 0 && i < spots.length; i += way) {
+    if (taken(i)) continue;
+    if (integrity(i) > 0.35) return i;
+    if (near < 0) near = i;
+  }
+  return near;
+}
+
+/** Fırlatılan şeyin ilk hızı: `time` saniyede from'dan to'ya. */
+export function lob(from, to, time, out) {
+  out.x = (to.x - from.x) / time; out.z = (to.z - from.z) / time;
+  out.y = (to.y - from.y) / time + 4.9 * time;
+  return out;
+}
+
+// ---- İki silah ----
+/** Eldeki ve sırttaki silah; mermi ve nişangâh silahla birlikte taşınır. slots: [{ weapon, mag, reserve, optic } | null, ...] */
+export function createLoadout() {
+  const fresh = (weapon) => ({ weapon, mag: WEAPONS[weapon].mag, reserve: WEAPONS[weapon].reserve, optic: null });
+  const left = (s) => (s ? s.mag + s.reserve : 0);
+  const pack = (s, n) => { s.reserve = Math.min(s.reserve + n, WEAPONS[s.weapon].reserve + WEAPONS[s.weapon].pack * 2); };
+  const slots = [fresh(START_GUN), null];
+  let held = 0;
+  return {
+    slots,
+    get held() { return held; },
+    get gun() { return slots[held]; },
+    get back() { return slots[1 - held]; },
+    /** Yalnızca iki yer arasında; sırt boşsa olmaz. */
+    swap() { if (!slots[1 - held]) return false; held = 1 - held; return true; },
+    /**
+     * Yerden alma. state: { mag, reserve, optic } bırakılmış silahın hâli. Aynısı taşınıyorsa mermisi alınır, boş yer varsa oraya girer,
+     * yoksa eldekiyle yer değiştirir. Dönüş: { how: 'ammo' | 'back' | 'hand', dropped, optic: yerde kalan nişangâh }
+     */
+    take(weapon, state) {
+      const got = { ...fresh(weapon), ...state }, same = slots.find((s) => s?.weapon === weapon);
+      if (same) { pack(same, left(got)); return { how: 'ammo', dropped: null, optic: got.optic }; }
+      if (!slots[1 - held]) { slots[1 - held] = got; return { how: 'back', dropped: null, optic: null }; }
+      const dropped = slots[held];
+      slots[held] = got;
+      return { how: 'hand', dropped, optic: null };
+    },
+    /** Eldekine takar. Dönüş: uymuyorsa null, takılırsa { dropped: önceki nişangâh | null } */
+    attach(optic) {
+      const s = slots[held], dropped = s.optic;
+      if (!WEAPONS[s.weapon].fits.includes(optic) || dropped === optic) return null;
+      s.optic = optic;
+      return { dropped };
+    },
+    /** Eldekinin nişangâhı */
+    get sight() { return slots[held].optic ?? WEAPONS[slots[held].weapon].sight; },
+    /** Mermi paketi iki silahı da doldurur. */
+    refill() { for (const s of slots) if (s) pack(s, WEAPONS[s.weapon].pack); },
+    /** Yedekten şarjöre */
+    load() {
+      const s = slots[held], n = Math.min(WEAPONS[s.weapon].mag - s.mag, s.reserve);
+      s.mag += n; s.reserve -= n;
+    },
+    get canLoad() { const s = slots[held]; return s.reserve > 0 && s.mag < WEAPONS[s.weapon].mag; },
+    /** Eldekinin bütün mermisi bitti ve ötekinde var */
+    get spent() { return !left(slots[held]) && left(slots[1 - held]) > 0; },
+  };
+}
+
+// ---- Dost birlik ----
+/**
+ * Dostun tutacağı siper: ayakta, boş, oyuncuya yakın; oyuncunun iki yanını birden kapatmaz,
+ * başka dostun yanına da durmaz: yan yana iki dolu siper oyuncuyu üç aralık koşturur.
+ * good(i): siper ayakta mı · taken(i): başka dost tutuyor mu. Dönüş -1 olabilir.
+ */
+export function pickPost(count, player, x, good, taken) {
+  const free = (i) => i >= 0 && i < count && good(i) && !taken(i);
+  let best = -1, cost = Infinity;
+  for (let i = Math.max(0, player - 4); i <= Math.min(count - 1, player + 4); i++) {
+    if (i === player || !free(i) || taken(i - 1) || taken(i + 1)) continue;
+    if (Math.abs(i - player) === 1 && !free(2 * player - i)) continue;
+    const c = Math.abs(i - x) + Math.abs(i - player) * 0.5;
+    if (c < cost) { cost = c; best = i; }
+  }
+  return best;
+}
+
+/**
+ * Düşmanın hedefi: oyuncuya kimse atmıyorsa çoğunlukla oyuncu, atan varsa dostlarla bölüşülür.
+ * foes[0] oyuncudur. onPlayer: oyuncuyu hedefleyen düşman sayısı.
+ */
+export function pickFoe(foes, onPlayer, rnd = Math.random) {
+  if (foes.length < 2 || rnd() < (onPlayer ? 0.3 : 0.75)) return foes[0];
+  return foes[1 + Math.floor(rnd() * (foes.length - 1))];
 }
 
 // ---- Tempo ----
-// Sipere ilk varışta sıraya giren olaylar. Boş kalan siperler bilerek sessizdir.
-export const SCRIPT = {
-  '-1': [{ type: 'ghost', delay: OPENING }],
-  1: [{ type: 'shell', delay: 4, cover: 0 }],
-  2: [{ type: 'infantry', delay: 2.5, count: 2, flare: true }],
-  3: [{ type: 'drone', delay: 6, bombs: 1 }],
-  5: [{ type: 'infantry', delay: 3, count: 2 }],
-  6: [{ type: 'shell', delay: 5, at: -5 }, { type: 'shell', delay: 5, at: 0, chained: true }],
-  7: [{ type: 'infantry', delay: 2, count: 3, flare: true }],
-  8: [{ type: 'drone', delay: 5, bombs: 2 }],
-  10: [{ type: 'infantry', delay: 2, count: 3 }],
-  11: [{ type: 'shell', delay: 4, at: 0 }],
-  13: [{ type: 'infantry', delay: 2, count: 2, flare: true }, { type: 'drone', delay: 5, bombs: 1 }],
-  15: [{ type: 'infantry', delay: 2, count: 3, flare: true }],
-  16: [{ type: 'shell', delay: 3, at: -5 }, { type: 'shell', delay: 4, at: 0, chained: true }],
-};
-
 /**
- * Olayları sırayla ve arada en az QUIET sn sessizlik bırakarak verir; aynı siperde oyalanana top ayarlar.
- * update(dt, { index, busy, fighting }) → olay | null
+ * Dalgaları, aradaki sessizliği ve oyalanana gelen topu verir.
+ * update(dt, { cover, cleared }) → { type: 'wave', n } | { type: 'calm', n } | { type: 'drone' } | { type: 'shell', off } | null
  */
-export function createDirector(script = SCRIPT) {
-  const queue = [], seen = new Set();
-  let time = 0, quiet = QUIET, wait = 0, index = null, stay = 0, ranging = 0, nextRange = 0;
+export function createDirector(first = 1) {
+  let n = first, phase = 'calm', t = CALM - 0.5, stay = 0, cover = null, ranging = 0, sky = false;
   return {
-    get stay() { return stay; },
+    get wave() { return n; },
+    get phase() { return phase; },
     update(dt, now) {
-      time += dt;
-      if (now.index !== index) {
-        index = now.index; stay = 0; ranging = 0; nextRange = 0;
-        if (!seen.has(index)) { seen.add(index); for (const e of script[index] ?? []) queue.push({ ...e, from: index }); }
+      t += dt;
+      if (now.cover !== cover) { cover = now.cover; stay = 0; ranging = 0; }
+      stay += dt;
+      if (stay > CAMP) { // önce yanına, sonra üstüne
+        stay = CAMP - 7;
+        return { type: 'shell', off: ranging++ ? 0 : 6 };
       }
-      quiet = now.busy ? 0 : quiet + dt;
-      if (time > OPENING) stay += dt * (now.fighting ? 0.6 : 1);
-      // Oyalanana top: iki uyarı atışı, üçüncüsü siperin üstüne
-      if (stay > CAMP && time > nextRange) {
-        nextRange = time + 6.5;
-        ranging = Math.min(3, ranging + 1);
-        return { type: 'shell', at: [-8, -4, 0][ranging - 1], ranging };
+      if (phase === 'wave') {
+        if (!(now.cleared && t > 2) && t < WAVE_LIMIT) return null;
+        phase = 'calm'; t = 0; sky = !!waveAt(n).after;
+        return { type: 'calm', n: n++ };
       }
-      if (now.busy || !queue.length) { wait = 0; return null; }
-      // Durmadan koşan, arkada bıraktığı olayları sıkışık bulur
-      const next = queue[0], hurry = 1 + queue.filter((e) => e.from < index).length;
-      wait += dt * hurry;
-      if (wait < next.delay || (quiet < QUIET / hurry && !next.chained)) return null;
-      wait = 0;
-      return queue.shift();
+      if (sky && t > 2) { sky = false; return { type: waveAt(n - 1).after, off: 0 }; }
+      if (t < CALM) return null;
+      phase = 'wave'; t = 0;
+      return { type: 'wave', n };
     },
   };
 }

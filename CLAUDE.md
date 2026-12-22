@@ -1,5 +1,6 @@
 # Kaç Metre (çalışma adı)
 Karanlık, gerçekçi, omuz kameralı siper savaşı. three.js, derleme adımı yok.
+- Son durum ve kalan iş: `docs/DURUM.md`
 - Oyun ve kapsam: `docs/OYUN.md`
 - Modül sözleşmeleri (değiştirmeden önce oku, değiştirirsen güncelle): `docs/MIMARI.md`
 - Işık, shader ve görüntü: `docs/GORSEL.md`

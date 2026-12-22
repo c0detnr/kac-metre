@@ -13,25 +13,60 @@
     unicode-range: U+0100-024F, U+0300-036F, U+1E00-1EFF; }
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
   body { color: #d8d5cb; font: 18px/1.45 Spectral, Georgia, serif; }
-  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: pointer; }
   body, canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   #hud { position: fixed; inset: 0; pointer-events: none; }
-  #hud > div { position: absolute; opacity: 0; transition: opacity .9s; text-shadow: 0 0 10px #000, 0 0 3px #000; }
-  #hud > .on { opacity: 1; }
-  .ammo { left: calc(24px + env(safe-area-inset-left)); bottom: calc(16px + env(safe-area-inset-bottom)); display: flex; align-items: baseline; gap: 12px; font-variant-numeric: lining-nums tabular-nums; }
-  #hud > .ammo { transition-duration: .35s; }
-  .mag { font-size: 34px; line-height: 1; }
-  .reserve { font-size: 19px; color: #a3a196; }
+  #hud > div { position: absolute; opacity: 0; transition: opacity .7s; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+  #hud > .on, #hud > .pads { opacity: 1; }
+
+  #hud > .cross { left: 50%; top: 50%; transition-duration: .12s; --gap: 6px; }
+  .cross div { position: absolute; background: #e6e3da; box-shadow: 0 0 2px #000; }
+  .cross .l, .cross .r { width: 8px; height: 2px; top: -1px; }
+  .cross .t, .cross .b { width: 2px; height: 8px; left: -1px; }
+  .cross .l { right: var(--gap); } .cross .r { left: var(--gap); } .cross .t { bottom: var(--gap); } .cross .b { top: var(--gap); }
+  .cross.scoped div { display: none; }
+  .cross.blocked div { background: #d9774f; }
+  .cross.blocked::after { content: 'Siper önünde'; position: absolute; top: 26px; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 15px; color: #e09a78; }
+
+  #hud > .hitmark { left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; opacity: 0; transition: none; color: #f0ede4;
+    background: linear-gradient(45deg, transparent 47%, currentColor 47% 53%, transparent 53%), linear-gradient(-45deg, transparent 47%, currentColor 47% 53%, transparent 53%);
+    clip-path: polygon(0 0, 35% 0, 35% 35%, 65% 35%, 65% 0, 100% 0, 100% 100%, 65% 100%, 65% 65%, 35% 65%, 35% 100%, 0 100%); }
+  #hud > .hitmark.go { animation: hit .16s ease-out; }
+  #hud > .hitmark.head { animation-duration: .24s; scale: 1.35; }
+  #hud > .hitmark.kill { animation-duration: .32s; color: #d2694a; }
+  @keyframes hit { from { opacity: 1 } 60% { opacity: .9 } to { opacity: 0 } }
+
+  .guns { right: calc(24px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+  .held { display: flex; align-items: baseline; justify-content: flex-end; gap: 10px; }
+  .name { font-size: 19px; }
+  .mag { font-size: 34px; line-height: 1; min-width: 1.1em; }
+  .reserve { font-size: 19px; color: #a3a196; min-width: 1.6em; }
+  .other { font-size: 16px; color: #a3a196; white-space: pre; }
   .low .mag { color: #d99a76; }
-  .hint { left: 50%; bottom: calc(11% + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(88vw, 34em); text-align: center; text-wrap: balance; font-size: 20px; }
+  .offer { transform: translate(-50%, -100%); white-space: nowrap; }
+  #hud > .offer { transition-duration: .2s; }
+  .wave { left: 50%; top: 12%; transform: translateX(-50%); font-size: 24px; white-space: nowrap; }
+  .hint { left: 50%; top: calc(12% + 46px); transform: translateX(-50%); width: min(62vw, 32em); text-align: center; text-wrap: balance; font-size: 19px; }
   .card { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(86vw, 30em); text-align: center; text-wrap: balance; }
-  #hud > .card { transition-duration: 2s; }
   .card p { margin: 0 0 .25em; font-size: 25px; }
-  .card .small { margin-top: 1.1em; font-size: 18px; color: #a3a196; }
+  .card .small { margin-top: .9em; font-size: 18px; color: #a3a196; }
+
+  .bleed { left: calc(24px + env(safe-area-inset-left)); bottom: calc(24px + env(safe-area-inset-bottom)); width: 92px; height: 4px; background: #0009; }
+  .bleed::before { content: ''; position: absolute; inset: 0; background: #b0382a; transform-origin: left; transform: scaleX(var(--done, 1)); }
+  .bleed.busy::before { background: #d8d5cb; }
+
+  .pads { left: 0; right: 0; bottom: calc(12px + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 14px; }
+  .pads button { display: none; min-width: 72px; height: 52px; padding: 0 14px; border: 1px solid #d8d5cb66; border-radius: 4px; background: #0b0c0bb8; color: inherit; font: inherit; pointer-events: auto; touch-action: none; }
+  .pads button.on { display: block; }
+  .pads button:active { background: #d8d5cb; color: #0b0c0b; }
+
+  @media (orientation: portrait) { .pads { bottom: calc(76px + env(safe-area-inset-bottom)); gap: 8px; } .pads button { min-width: 60px; padding: 0 10px; } }
+
   .mark { left: -9px; top: -13px; width: 18px; height: 26px; }
-  #hud > .mark { transition-duration: .2s; }
-  .mark::before { content: ''; position: absolute; inset: 0; background: #e8dcc4; clip-path: polygon(0 0, 28% 0, 100% 50%, 28% 100%, 0 100%, 68% 50%); animation: beat var(--beat, .9s) ease-in-out infinite alternate; }
-  @keyframes beat { from { opacity: .25 } to { opacity: .95 } }
+  #hud > .mark { transition-duration: .15s; }
+  .mark::before { content: ''; position: absolute; inset: 0; background: #f0c9a0; clip-path: polygon(0 0, 28% 0, 100% 50%, 28% 100%, 0 100%, 68% 50%); animation: beat .8s ease-in-out infinite alternate; }
+  .mark[data-beat=mid]::before { animation-duration: .4s; } .mark[data-beat=fast]::before { animation-duration: .16s; }
+  @keyframes beat { from { opacity: .3 } to { opacity: 1 } }
 </style>
 <canvas></canvas>
 <div id="hud"></div>

@@ -58,11 +58,15 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - `music` yumuşak geçer; `'tension'` çok kısıktır, sessiz anlarda `null` verilir. `stopAll` müziği de susturur, bu yüzden `music('death')` ondan sonra çağrılır. Yağmur ve rüzgâr `stopAll` sonrasında sürer.
 - `sounds/` dosyalarını `node tools/sounds.mjs` ElevenLabs ile üretir (var olanı atlar, yeniden üretmek için dosyayı sil); seviye ve kırpma yüklenirken yapılır.
 
-## src/game.js, src/rules.js, src/infantry.js, src/threats.js, src/input.js, src/hud.js, src/main.js, index.html
-Oynanış. `rules.js` saf ve testli. `window.__game` test için durumu gösterir. Adım en çok 1/30 sn; sekme gizlenince durur.
+## src/game.js, src/rules.js, src/infantry.js, src/allies.js, src/gunner.js, src/threats.js, src/input.js, src/hud.js, src/main.js, index.html
+Oynanış. `window.__game` test için durumu gösterir. Adım en çok 1/30 sn; sekme gizlenince ve fare kilidi bırakılınca durur. Adres: `?map=trench|forest|convoy&time=&weather=&wave=5`.
+- `rules.js` saf ve testli: dalga tablosu (`WAVES`), silah ve nişangâh tabloları (`WEAPONS`, `OPTICS`), oyuncu/düşman/dost sabitleri, iki silahlı envanter (`createLoadout`), mermi yolu (`trace`), tempo (`createDirector`), dostun siper seçimi. Denge yalnızca burada ayarlanır.
+- `game.js` birleştirir: oyuncu, mermiler, patlama tablosu (`BLASTS`) ve zincir, tutukluk, ölüm, yeniden başlama. İlk elin haritası yüklenirken, ötekiler başlangıç ve ölüm ekranında adım adım kurulur.
+- `infantry.js` düşman, `allies.js` dost; ortak atış `gunner.js`. İkisi de `foes` listesini paylaşır (`foes[0]` oyuncudur). Vurulma her iki yanda yalnızca ışından çıkar.
+- `threats.js` dron, top, el bombası. `input.js`: `createControls` saf durum (testli), `bindInput` DOM bağı. `hud.js` ekrandaki yazılar.
 
 ## dev/
-Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
+`bot.js` oyunu çizmeden, hızlandırılmış oynayan denge botu: `(await import('/dev/bot.js')).playRounds(__game, 10)`. Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 
 ## Birleştirme notları: render ve world
 - three.js'in sis shader'ı bütün malzemeler için değiştirildi (`src/shaders.js`); `scene.fog` zaman ve yangın titremesi taşır, dokunma. Additive malzemede `fog: false` olmalı.

@@ -1,162 +1,247 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CoverGrid } from './covergrid.js';
-import { createGestures } from './input.js';
-import { CAMP, ENEMY, OPENING, QUIET, SCRIPT, SOLDIERS, aimError, blastHits, createDirector, createRoster, metres, parseCorpse, trace, wound } from './rules.js';
+import { CALM, CAMP, ENEMY, PLAYER, SOLDIERS, WAVES, WEAPONS, aimError, blastHits, createBag, createDirector, createLoadout, jamChance, lob, nextCover, parseBest, parseForce, passDistance, pickFoe, pickPost, trace, waveAt, wound } from './rules.js';
+import { createControls } from './input.js';
 
 const flat = () => 0;
+const none = { covers: { raycast: () => null }, targets: [], groundY: flat };
+const v = (x, y, z) => ({ x, y, z });
 
-// Tek ızgarayı covers.js arayüzüyle sarar
-function wall(material = 'wood') {
-  const grid = new CoverGrid({ x: 0, y: 0, w: 1.2, h: 1.2, material, random: () => 0.5 });
-  return { grid, raycast(a, b) { const t = grid.raycast(a.x, a.y, b.x, b.y); return t < 0 ? null : { t, cover: this }; } };
-}
-const man = (x, y0, y1) => ({ hitTest(a, b) { const t = (x - a.x) / (b.x - a.x), y = a.y + (b.y - a.y) * t; return t >= 0 && t <= 1 && y > y0 && y < y1 ? { part: 'torso', t } : null; } });
-
-test('çömelen asker sağlam siperde vurulmaz, delik açılınca aynı mermiyle vurulur', () => {
-  const covers = wall(), target = man(-1.4, 0.2, 1.1), env = { covers, targets: [target], groundY: flat };
-  const from = { x: 10, y: 0.7 }, to = { x: -50, y: 0.7 };
-  assert.equal(trace(from, to, env).kind, 'cover');
-  let shots = 0;
-  for (; shots < 80 && trace(from, to, env).kind === 'cover'; shots++) {
-    const t = trace(from, to, env).t;
-    covers.grid.damage(from.x + (to.x - from.x) * t, 0.7, 0.1, 1);
+test('dalgalar sertleşir, tablo bitince de sürer', () => {
+  for (let n = 2; n < 15; n++) {
+    const a = waveAt(n - 1), b = waveAt(n);
+    assert.ok(b.count >= a.count && b.ready <= a.ready && b.miss <= a.miss && b.shooters >= a.shooters, `dalga ${n}`);
+    assert.ok(b.shooters <= 3 && b.ready >= 0.5);
   }
-  assert.ok(shots > 3 && shots < 80, `${shots} mermi`);
-  assert.equal(trace(from, to, env).kind, 'target');
-  // Sağlam kalan yükseklikten geçen mermi hâlâ durur
-  assert.equal(trace({ x: 10, y: 0.2 }, { x: -50, y: 0.2 }, env).kind, 'cover');
+  assert.equal(waveAt(1).count, WAVES[0].count);
 });
 
-test('siperin üstünden geçen mermi ayaktakini vurur, çömeleni vurmaz', () => {
-  const covers = wall(), from = { x: 10, y: 1.4 }, to = { x: -50, y: 1.4 };
-  assert.equal(trace(from, to, { covers, targets: [man(-1.4, 0, 1.7)], groundY: flat }).kind, 'target');
-  assert.equal(trace(from, to, { covers, targets: [man(-1.4, 0, 1.15)], groundY: flat }), null);
+test('ilk dalga 1 sn içinde, temizlenince sessizlik ve sonra gökten gelen', () => {
+  const d = createDirector(), seen = [];
+  let t = 0;
+  const run = (s, now) => { for (let i = 0; i < s * 30; i++) { t += 1 / 30; const e = d.update(1 / 30, now()); if (e) seen.push([e.type, t, e.n]); } };
+  let i = 0;
+  const now = (cleared) => () => ({ cover: Math.floor(i++ / 300), cleared });
+  run(1, now(false));
+  assert.deepEqual([seen[0][0], seen[0][2]], ['wave', 1]);
+  run(10, now(false));
+  assert.equal(seen.length, 1);
+  run(CALM + 1, now(true));
+  assert.deepEqual(seen.map((s) => s[0]), ['wave', 'calm', 'wave']);
+  assert.ok(seen[2][1] - seen[1][1] >= CALM - 0.1);
+  run(CALM + 3, now(true)); // ikinci dalga bitince dron
+  assert.deepEqual(seen.slice(3, 5).map((s) => s[0]), ['calm', 'drone']);
 });
 
-test('yere giden mermi zeminde durur, arkasındakini vurmaz', () => {
-  const hit = trace({ x: 0, y: 1 }, { x: 40, y: -3 }, { covers: { raycast: () => null }, targets: [man(20, -5, 5)], groundY: flat });
-  assert.equal(hit.kind, 'ground');
-  assert.ok(Math.abs(hit.t - 0.25) < 0.01);
+test('aynı siperde kalana önce yanına, sonra üstüne top gelir; yer değişince sıfırlanır', () => {
+  const d = createDirector(), shells = [];
+  const run = (s, cover) => { for (let i = 0; i < s * 30; i++) { const e = d.update(1 / 30, { cover, cleared: false }); if (e?.type === 'shell') shells.push(e.off); } };
+  run(CAMP - 1, 0); run(CAMP - 1, 1);
+  assert.equal(shells.length, 0);
+  run(10, 1);
+  assert.deepEqual(shells, [6, 0]);
 });
 
-test('düşman yeni gördüğüne ıskalar, sapma her atışta daralır', () => {
-  let err = aimError(0, { fresh: true, distance: 11, rnd: () => 0 });
-  assert.ok(err > 0.75, 'ilk mermi ayaktaki adamın (yarı boy ~0.6 m) dışından geçer');
-  const first = err;
-  for (let i = 0; i < 6; i++) err = aimError(err, { fresh: false });
-  assert.ok(Math.abs(err) < 0.4 * first);
-  assert.ok(ENEMY.ready >= 0.8, 'hazırlık okunur');
+test('mermi en yakına çarpar: siper, asker, zemin', () => {
+  const man = { hitTest: () => ({ part: 'torso', t: 0.6 }) };
+  const cover = (t) => ({ raycast: () => ({ cover: {}, t }) });
+  const a = v(0, 1.4, 0), b = v(0, 1.4, -40);
+  assert.equal(trace(a, b, { ...none, targets: [man], covers: cover(0.4) }).kind, 'cover');
+  assert.equal(trace(a, b, { ...none, targets: [man], covers: cover(0.8) }).kind, 'target');
+  assert.equal(trace(a, b, none), null);
+  const g = trace(a, v(0, -1.4, -40), none);
+  assert.ok(g.kind === 'ground' && Math.abs(g.t - 0.5) < 0.01);
+  assert.equal(trace(a, b, { ...none, targets: [man], props: { hitTest: () => ({ prop: 1, t: 0.2 }) } }).kind, 'prop');
 });
 
-test('yaralanma: kafa öldürür, gövde iki, uzuv kopması tekrar ister', () => {
-  const body = () => ({ hp: 1, limbs: {} });
-  assert.equal(wound(body(), 'head', () => 0).state, 'dead');
-  const b = body();
-  assert.equal(wound(b, 'torso', () => 0.9).state, 'alive');
-  assert.equal(wound(b, 'torso', () => 0.9).state, 'dead');
-  const c = body();
-  assert.deepEqual(wound(c, 'legL', () => 0), { state: 'alive', sever: false });
-  assert.deepEqual(wound(c, 'legL', () => 0), { state: 'crawl', sever: true });
+test('yakın geçen mermi', () => {
+  assert.ok(Math.abs(passDistance(v(0, 1, -30), v(0, 1, 10), 0.5, 1, 0) - 0.5) < 1e-9);
+  assert.equal(passDistance(v(0, 1, -30), v(0, 1, -20), 0, 1, 0), 20); // sipere çarpan mermi yanından geçmez
 });
 
-test('patlama uzaklıkla azalır, yatmak ve siper korur', () => {
-  assert.equal(blastHits(0.5, 2, { prone: true, shielded: true }), 3);
-  assert.equal(blastHits(3, 2), 2);
-  assert.equal(blastHits(3, 2, { prone: true }), 1);
-  assert.equal(blastHits(3, 2, { prone: true, shielded: true }), 0);
-  assert.equal(blastHits(9, 2), 0);
+test('düşman ilk mermide ıskalar, açıkta durana giderek yaklaşır, bastırılınca açılır', () => {
+  const opts = { fresh: true, distance: 25, rnd: () => 0 };
+  let e = aimError(0, opts);
+  assert.ok(e >= 0.7);
+  assert.ok(aimError(0, { ...opts, suppressed: 1 }) > e * 1.9);
+  let n = 0;
+  while (e > 0.25) { e = aimError(e, { fresh: false }); n++; }
+  assert.ok(n >= ENEMY.burst[0], `${n} mermi: ilk seri isabet etmez`);
 });
 
-function run(director, seconds, now, dt = 0.05) {
-  const out = [];
-  for (let t = 0; t < seconds; t += dt) { const e = director.update(dt, typeof now === 'function' ? now(t) : now); if (e) out.push({ t, ...e }); }
-  return out;
-}
-
-test('açılışta en az 10 sn tehdit yok, ilki yalnızca duyulan dron, sonra top, piyade en son', () => {
-  const events = run(createDirector(), 120, (t) => ({ index: Math.min(2, Math.floor(t / 4) - 1), busy: false, fighting: false }));
-  assert.ok(events[0].t >= 10 && events[0].t >= OPENING - 1);
-  assert.deepEqual(events.slice(0, 3).map((e) => e.type), ['ghost', 'shell', 'infantry']);
-  for (let i = 1; i < 3; i++) assert.ok(events[i].t - events[i - 1].t >= 2);
+test('yara: baş öldürür, gövde iki, aynı uzuv üst üste koparır', () => {
+  const man = () => ({ hp: 1, limbs: {} }), high = () => 0.9, lowRnd = () => 0.1;
+  assert.equal(wound(man(), 'head', 1, lowRnd).state, 'dead');
+  const a = man();
+  assert.equal(wound(a, 'torso', 1, high).state, 'alive');
+  assert.equal(wound(a, 'torso', 1, high).state, 'dead');
+  const b = man();
+  assert.deepEqual(wound(b, 'legL', 1, lowRnd), { state: 'alive', sever: false });
+  assert.deepEqual(wound(b, 'legL', 1, lowRnd), { state: 'crawl', sever: true });
 });
 
-test('tehdit bitince sessizlik olur; sıradaki olay beklemeden gelmez', () => {
-  const director = createDirector({ 0: [{ type: 'infantry', delay: 1 }, { type: 'drone', delay: 1 }] });
-  const first = run(director, 20, { index: 0, busy: false }).at(0);
-  assert.equal(first.type, 'infantry');
-  const again = createDirector({ 0: [{ type: 'infantry', delay: 1 }, { type: 'drone', delay: 1 }] });
-  run(again, 2, { index: 0, busy: false });
-  assert.deepEqual(run(again, 30, { index: 0, busy: true }), []);
-  assert.ok(run(again, 30, { index: 0, busy: false })[0].t >= QUIET - 0.1);
+test('patlama uzaklıkla azalır, sağlam siper bir isabet keser', () => {
+  assert.deepEqual([1, 3, 5, 9].map((d) => blastHits(d, 1.9)), [3, 2, 1, 0]);
+  assert.equal(blastHits(3, 1.9, true), 1);
+  assert.equal(blastHits(0.5, 1.9, true), 3);
 });
 
-test('aynı siperde sonsuza dek kalınmaz: top yaklaşarak siperi bulur, yer değiştirince kesilir', () => {
-  const director = createDirector({});
-  const shells = run(director, OPENING + CAMP + 25, { index: 4, busy: false, fighting: false });
-  assert.deepEqual(shells.slice(0, 3).map((e) => e.at), [-8, -4, 0]);
-  assert.deepEqual(run(director, CAMP - 2, { index: 5, busy: false, fighting: false }), []);
+test('tutukluk kısa seride olmaz, sağanakta artar', () => {
+  assert.equal(jamChance(9, true), 0);
+  assert.ok(jamChance(28, false) > jamChance(12, false) && jamChance(12, true) > jamChance(12, false));
 });
 
-test('senaryo yalnızca bilinen olayları kullanır, sessiz siper bırakır', () => {
-  for (const list of Object.values(SCRIPT)) for (const e of list) assert.ok(['ghost', 'shell', 'infantry', 'drone'].includes(e.type));
-  assert.ok([4, 9, 12, 14].every((i) => !SCRIPT[i]));
+test('koşu ayakta kalan ilk sipere, hepsi yıkıksa yanındakine', () => {
+  const spots = [0, 1, 2, 3], state = [1, 1, 0.1, 0.9];
+  assert.equal(nextCover(spots, 1, 1, (i) => state[i]), 3);
+  assert.equal(nextCover(spots, 1, 1, () => 0), 2);
+  assert.equal(nextCover(spots, 3, 1, () => 1), -1);
 });
 
-test('asker listesi: en az 20 farklı kişi, torba bitmeden tekrar yok', () => {
+test('iki silah: boş yere girer, doluysa eldekiyle değişir, mermisi silahla gider', () => {
+  const g = createLoadout();
+  assert.ok(!g.swap() && !g.spent); // sırt boş
+  assert.deepEqual(g.take('aug'), { how: 'back', dropped: null, optic: null });
+  assert.deepEqual([g.gun.weapon, g.back.weapon], ['m416', 'aug']);
+  g.gun.mag = 4;
+  const { how, dropped } = g.take('sniper');
+  assert.equal(how, 'hand');
+  assert.deepEqual(dropped, { weapon: 'm416', mag: 4, reserve: WEAPONS.m416.reserve, optic: null });
+  assert.deepEqual([g.gun.weapon, g.back.weapon], ['sniper', 'aug']);
+  g.take(dropped.weapon, { mag: dropped.mag, reserve: dropped.reserve }); // geri alınca mermisi aynı
+  assert.deepEqual([g.gun.weapon, g.gun.mag], ['m416', 4]);
+  assert.ok(g.swap()); assert.equal(g.gun.weapon, 'aug');
+  assert.ok(g.swap()); assert.equal(g.gun.weapon, 'm416'); // yalnızca ikisi arasında
+  assert.equal(g.slots.length, 2);
+});
+
+test('iki silah: aynısı mermi olur, şarjör yedekten dolar, biten silah ötekine geçirir', () => {
+  const g = createLoadout();
+  g.gun.reserve = 10; g.gun.mag = 25;
+  assert.equal(g.take('m416', { mag: 5, reserve: 5 }).how, 'ammo');
+  assert.deepEqual([g.back, g.gun.reserve], [null, 20]);
+  g.load(); assert.deepEqual([g.gun.mag, g.gun.reserve], [30, 15]);
+  assert.ok(!g.canLoad);
+  g.gun.mag = g.gun.reserve = 0;
+  assert.ok(!g.spent); // öteki yok
+  g.take('launcher'); assert.ok(g.spent);
+  g.refill();
+  assert.deepEqual([g.gun.reserve, g.back.reserve], [WEAPONS.m416.pack, WEAPONS.launcher.reserve + WEAPONS.launcher.pack]);
+  assert.ok(!g.spent && g.canLoad);
+});
+
+test('nişangâh: silaha takılır, onunla gider, eskisi düşer, uymayan takılmaz', () => {
+  const g = createLoadout();
+  assert.equal(g.sight, 'iron');
+  assert.deepEqual(g.attach('reddot'), { dropped: null });
+  assert.equal(g.attach('reddot'), null); // aynısı
+  assert.deepEqual(g.attach('x3'), { dropped: 'reddot' });
+  assert.equal(g.sight, 'x3');
+  g.take('launcher'); g.swap();
+  assert.equal(g.attach('holo'), null); // RPG almaz
+  assert.equal(g.sight, 'iron');
+  g.swap(); assert.equal(g.sight, 'x3'); // sırttayken üstünde kaldı
+  const { dropped } = g.take('shotgun');
+  assert.deepEqual([dropped.weapon, dropped.optic], ['m416', 'x3']);
+  assert.equal(g.attach('x2'), null);
+  assert.ok(g.attach('holo'));
+  assert.equal(g.take('shotgun', { mag: 1, reserve: 1, optic: 'reddot' }).optic, 'reddot'); // aynısından yalnız mermi alınır, nişangâh yerde kalır
+  g.take('sniper'); assert.equal(g.sight, 'sniper');
+});
+
+test('silah tablosu: keskin nişancı gövdeden tek atış, M416 iki', () => {
+  const shots = (w) => { const b = { hp: 1, limbs: {} }; let n = 1; while (wound(b, 'torso', WEAPONS[w].damage, () => 0.9).state === 'alive') n++; return n; };
+  assert.deepEqual(['sniper', 'm416', 'aug', 'mg'].map(shots), [1, 2, 2, 2]);
+});
+
+test('dost: oyuncunun iki yanını kapatmaz, yıkık ve dolu siperi seçmez; düşman hedefi bölünür', () => {
+  const none = () => false, all = () => true;
+  assert.equal(pickPost(17, 8, 7, all, none), 7);
+  assert.equal(pickPost(17, 8, 9, all, (i) => i === 7), 10); // 7 dolu: 9 oyuncuya kalır
+  assert.equal(pickPost(17, 8, 9, all, (i) => i === 9), 11); // dostlar yan yana durmaz
+  assert.equal(pickPost(17, 8, 9, (i) => i !== 7, none), 10);
+  assert.equal(pickPost(17, 8, 8, none, none), -1);
+  assert.equal(nextCover([0, 1, 2], 0, 1, () => 1, (i) => i === 1), 2);
+  const foes = ['ben', 'a', 'b'];
+  assert.equal(pickFoe(foes, 0, () => 0.5), 'ben');
+  assert.equal(pickFoe(foes, 1, () => 0.5), 'b');
+  assert.equal(pickFoe(['ben'], 5, () => 0.99), 'ben');
+});
+
+test('bomba hedefe düşer', () => {
+  const o = {}, a = v(0, 1.7, -12), b = v(1, 0, 0);
+  lob(a, b, 1.1, o);
+  assert.ok(Math.abs(a.y + o.y * 1.1 - 4.9 * 1.21 - b.y) < 1e-9 && Math.abs(a.z + o.z * 1.1) < 1e-9);
+});
+
+test('askerler: en az 20 farklı ad, torba bitmeden tekrar yok', () => {
   assert.ok(new Set(SOLDIERS.map((s) => s.name)).size >= 20);
-  const next = createRoster(), seen = new Set(SOLDIERS.map(() => next().name));
+  const next = createBag(SOLDIERS), seen = new Set(SOLDIERS.map(() => next().name));
   assert.equal(seen.size, SOLDIERS.length);
-  assert.equal(metres(84.9), 84); assert.equal(metres(171), 160);
 });
 
-test('bozuk ceset kaydı yok sayılır', () => {
-  for (const bad of [null, '', '{', '[]', '{"x":"5","name":"A"}', '{"x":-3,"name":"A"}', '{"x":900,"name":"A"}', '{"x":5}', 'null', '{"x":1e999,"name":"A"}']) assert.equal(parseCorpse(bad), null, String(bad));
-  assert.deepEqual(parseCorpse('{"x":42.5,"name":"Danilo","ammo":17}'), { x: 42.5, name: 'Danilo', ammo: 17 });
-  assert.equal(parseCorpse('{"x":4,"name":"A","ammo":99999}').ammo, 90);
-  assert.equal(parseCorpse('{"x":4,"name":"A","ammo":"çok"}').ammo, 0);
+test('bozuk kayıt ve adres satırı oyunu bozmaz', () => {
+  for (const bad of [null, '', '{', 'NaN', '-3', '2.5', '99999', 'undefined']) assert.equal(parseBest(bad), 0);
+  assert.equal(parseBest('6'), 6);
+  assert.deepEqual(parseForce('?map=x&time=1&wave=abc', ['forest']), { map: null, time: null, weather: null, wave: 1 });
+  assert.deepEqual(parseForce('?map=forest&time=night&weather=rain&wave=5', ['forest']), { map: 'forest', time: 'night', weather: 'rain', wave: 5 });
 });
 
-test('hareket: hızlı kaydırma koşu ya da yatıştır ve hiç ateş etmez', () => {
-  for (const [dx, dy, name] of [[60, 8, 'dash'], [6, 60, 'prone']]) {
-    const g = createGestures();
-    g.down(1, 100, 100, 0);
-    for (let i = 1; i <= 6; i++) { g.move(1, 100 + dx * i / 6, 100 + dy * i / 6, i * 0.02); assert.equal(g.armed(i * 0.02), false); }
-    g.up(1, 100 + dx, 100 + dy, 0.13);
-    assert.deepEqual(g.events, ['tap', name]);
-    assert.equal(g.holding(0.14), false);
-  }
+// ---- Girdi ----
+test('fare: sağ tuş kaldırır, sol tuş ateş eder, hareket bakışı döndürür', () => {
+  const c = createControls();
+  c.mouse(2, true, 0); assert.ok(c.stand && !c.fire(1));
+  c.mouse(0, true); assert.ok(c.fire(1));
+  c.turn(100, -50); assert.ok(c.look.yaw > 0 && c.look.pitch > 0);
+  c.mouse(2, false, 1); assert.ok(!c.stand && c.fire(1));
 });
 
-test('hareket: basılı tutup kaydırmak nişandır, koşu sayılmaz', () => {
-  const g = createGestures();
-  g.down(1, 100, 100, 0);
-  assert.equal(g.holding(0), true, 'basınca aynı anda doğrulur');
-  assert.equal(g.armed(0.12), true);
-  for (let t = 0.3; t < 0.5; t += 0.02) g.move(1, 100 + (t - 0.3) * 1500, 100, t);
-  assert.deepEqual(g.events, ['tap']);
-  assert.ok(g.aim.x > 350 && g.armed(0.5));
-  g.up(1, 400, 100, 1.2);
-  assert.equal(g.holding(1.21), false);
+test('dokunma: sağ yarı kaldırır ve nişan alır, sol yarı ateş eder, birbirine karışmaz', () => {
+  const c = createControls();
+  c.touch(1, 700, 200, 0, 844); c.touch(2, 100, 200, 0, 844);
+  assert.ok(c.stand);
+  assert.ok(!c.fire(0.03) && c.fire(0.1));
+  c.drag(1, 760, 190, 0.1);
+  assert.ok(c.look.yaw > 0);
+  c.lift(1, 0.5); assert.ok(!c.stand && c.fire(0.5));
+  c.lift(2, 0.6); assert.ok(!c.fire(0.6));
 });
 
-test('hareket: kısa dokunuş bir mermi borçlanır; ikinci parmak ateşi bozmadan koşturur', () => {
-  const g = createGestures();
-  g.down(1, 50, 50, 0); g.up(1, 50, 50, 0.05);
-  assert.ok(g.holding(0.3) && g.armed(0.3));
-  g.fired();
-  assert.equal(g.holding(0.31), false);
-
-  g.down(1, 50, 50, 1); g.down(2, 200, 200, 1.5); g.move(2, 260, 205, 1.6);
-  assert.equal(g.events.at(-1), 'dash');
-  assert.ok(g.holding(1.6) && g.aim.x === 50);
+test('hızlı yana kaydırma siper değiştirir ve ateş etmez; ateş ederken kayan parmak kaydırma sayılmaz', () => {
+  const c = createControls(); // tek mermi bile çıkmasın
+  c.touch(1, 200, 200, 0, 844);
+  for (let i = 1; i <= 8; i++) { c.drag(1, 200 - i * 8, 200, i * 0.02); assert.ok(!c.fire(i * 0.02)); }
+  assert.deepEqual(c.events.filter((e) => e !== 'tap'), ['left']);
+  c.lift(1, 0.2); assert.ok(!c.fire(0.2));
+  c.events.length = 0;
+  c.touch(2, 200, 200, 1, 844);
+  c.drag(2, 300, 200, 1.5);
+  assert.ok(c.fire(1.5));
+  assert.deepEqual(c.events, ['tap']);
 });
 
-test('hareket: fare hızlı nişan alınca koşmaz, çek-bırak yapınca koşar', () => {
-  const g = createGestures();
-  g.down(1, 0, 0, 0, 'mouse'); g.move(1, 150, 0, 0.1); g.move(1, 160, 5, 0.6);
-  assert.ok(g.armed(0.6)); g.up(1, 160, 5, 0.7);
-  assert.deepEqual(g.events, ['tap']);
-  g.down(1, 0, 0, 1, 'mouse'); g.move(1, 120, 5, 1.1); g.up(1, 130, 5, 1.15);
-  assert.equal(g.events.at(-1), 'dash');
+test('kısa dokunuş tek mermi borçlanır, atınca düşer', () => {
+  const c = createControls();
+  c.touch(1, 100, 200, 0, 844); c.lift(1, 0.05);
+  assert.ok(c.fire(0.1)); c.fired(); assert.ok(!c.fire(0.12));
 });
+
+test('sağ tuş: basılı omuz, kısa basış nişangâh, yine kısa basış çömelir', () => {
+  const c = createControls();
+  c.mouse(2, true, 1); assert.ok(c.stand && !c.sighted(1)); // gecikmesiz omuz
+  c.mouse(2, false, 1.1); assert.ok(c.stand && c.sighted(1.1));
+  c.mouse(2, true, 3); assert.ok(c.stand && c.sighted(3.1));
+  c.mouse(2, false, 3.1); assert.ok(!c.stand && !c.sighted(3.1));
+  c.mouse(2, true, 5); c.mouse(2, false, 6); assert.ok(!c.stand); // uzun basış açık kalmaz
+  c.mouse(2, true, 7); c.mouse(2, false, 7.1);
+  c.mouse(2, true, 8); assert.ok(!c.sighted(8.5) && c.stand); c.mouse(2, false, 8.5); assert.ok(!c.stand); // nişangâhtayken uzun basış omza döner
+  c.pad('sight', true); assert.ok(c.stand && c.sighted(9)); c.closeSight(); assert.ok(!c.stand);
+});
+
+test('silah tuşları', () => {
+  const c = createControls();
+  c.key('Digit1', true); c.key('Digit2', true); c.pad('swap', true);
+  assert.deepEqual(c.events, ['slot0', 'slot1', 'swap']);
+});
+
+test('sarma süresi kanamadan kısa', () => assert.ok(PLAYER.wrap * 3 < PLAYER.bleed));

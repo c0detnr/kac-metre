@@ -1,400 +1,719 @@
-// Oyunun birleştiği yer: oyuncu, mermiler, patlamalar, tempo, ölüm ve yeniden başlama.
+// Oyunun birleştiği yer: oyuncu, mermiler, patlamalar, dalgalar, ölüm ve yeniden başlama.
 import * as THREE from 'three';
 import { createRender } from './render.js';
 import { createWorld } from './world.js';
+import { createForest } from './forest.js';
+import { createConvoy } from './convoy.js';
+import { createProps } from './props.js';
 import { createCovers } from './covers.js';
 import { createFx } from './fx.js';
 import { createSoldier } from './soldier.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
-import { createGestures, bindInput } from './input.js';
-import { createInfantry, lane } from './infantry.js';
+import { createControls, bindInput } from './input.js';
+import { createInfantry } from './infantry.js';
+import { createAllies } from './allies.js';
 import { createThreats } from './threats.js';
-import { ENEMY, PLAYER, blastHits, createDirector, createRoster, metres, parseCorpse, trace } from './rules.js';
+import {
+  ALLY, BLIND, ENEMY, OPTICS, PLAYER, SIGHTED, SOLDIERS, START_GUN, SWAP, TIMES, WEAPONS, WEATHERS,
+  blastHits, clamp, createBag, createDirector, createLoadout, jamChance, nextCover, parseBest, parseForce, passDistance, trace, waveAt,
+} from './rules.js';
 
-const STAND = 0.75; // siperin kenarından duruş uzaklığı
-const COVER_TOP = 1.2; // çömelen askerin başını örten, doğrulanın namlusunu örtmeyen yükseklik
-const SAVE = 'kac-metre:son-asker';
-// covers: siper hasarı [yarıçap, güç] · size: blastHits ölçeği · flash: kandela
+const COVER_Z = -0.9; // oyuncu siperlerinin düzlemi
+const CREST = 0.08; // çömelen miğferin tepesi 1.17 m: sağlam siper onu da örtsün
+const BEST = 'kac-metre:en-iyi';
+const NEAR = 24; // bu uzaklıktaki düşman siperleri baştan kurulur; gerisi koştukça
+const ROCKET_SPEED = 55;
+const REACH = 2.4; // yerdeki eşyaya uzanma (m)
+// fx: efekt boyu · sound: audio.explosion · size: blastHits ölçeği · covers: [yarıçap, güç] · flash: kandela · burn: yangın süresi
 const BLASTS = {
-  shell: { fx: 1.7, sound: 1, size: 2, covers: [1.7, 9], flash: 600, shake: 1, reach: 20, cause: 'Top mermisi siperini buldu.' },
-  bomb: { fx: 0.8, sound: 0.4, size: 1.3, covers: [0.7, 3], flash: 250, shake: 0.7, reach: 12, cause: 'Dron tam üstündeydi.' },
-  crash: { fx: 0.35, sound: 0.2, size: 0.5, covers: [0.3, 1], flash: 90, shake: 0.3, reach: 6, cause: 'Düşen dron üstüne geldi.' },
-  roof: { fx: 0.7, sound: 0.4, size: 0, covers: null, flash: 200, shake: 0.75, reach: 12, cause: '' },
+  shell: { fx: 1.7, sound: 1, size: 1.9, covers: [1.7, 9], flash: 600, shake: 1, cause: 'Top mermisi siperini buldu.' },
+  bomb: { fx: 0.8, sound: 0.4, size: 1.35, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'Dron tam üstündeydi.' },
+  crash: { fx: 0.35, sound: 0.2, size: 0.5, covers: [0.3, 1], flash: 90, shake: 0.3, cause: 'Düşen dron üstüne geldi.' },
+  grenade: { fx: 0.8, sound: 0.45, size: 1.25, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'El bombası ayağının dibindeydi.' },
+  rocket: { fx: 1.1, sound: 0.6, size: 2.1, covers: [1.2, 6], flash: 350, shake: 0.6, cause: 'Kendi roketi çok yakındı.' },
+  barrel: { fx: 1.3, sound: 0.7, size: 1.9, covers: [1.2, 5], flash: 420, shake: 0.8, burn: 14, cause: 'Yanındaki varil patladı.' },
+  crate: { fx: 1.4, sound: 0.8, size: 2.2, covers: [1.3, 6], flash: 450, shake: 0.9, burn: 6, cause: 'Yanındaki mühimmat patladı.' },
+  vehicle: { fx: 1.8, sound: 1, size: 2.6, covers: [1.6, 7], flash: 600, shake: 1, burn: 40, cause: 'Yanındaki araç patladı.' },
 };
+const isOptic = (name) => !!OPTICS[name]?.name; // 'aug' ve 'sniper' hem silahın hem kendi nişangâhının adıdır
+const MAPS = { trench: createWorld, forest: createForest, convoy: createConvoy }; // kurulması kısa olan önce
+const PROP_HP = { barrel: 2, crate: 4, vehicle: 9 };
 const { damp, smoothstep } = THREE.MathUtils;
-const from = new THREE.Vector3(), to = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), aim = new THREE.Vector3();
-const RIGHT = new THREE.Vector3(1, 0, 0);
+const eye = new THREE.Vector3(), look = new THREE.Vector3(), aim = new THREE.Vector3(), spot = new THREE.Vector3();
+const from = new THREE.Vector3(), to = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), end = new THREE.Vector3();
+const rnd = Math.random;
 
 const store = {
-  read() { try { return parseCorpse(localStorage.getItem(SAVE)); } catch { return null; } },
-  write(corpse) { try { localStorage.setItem(SAVE, JSON.stringify(corpse)); } catch { /* özel sekmede kayıt yok, oyun sürer */ } },
+  read() { try { return parseBest(localStorage.getItem(BEST)); } catch { return 0; } },
+  write(n) { try { localStorage.setItem(BEST, String(n)); } catch { /* özel sekmede kayıt yok, oyun sürer */ } },
 };
 
 export function createGame(canvas, hudRoot) {
   const render = createRender(canvas), { scene } = render;
-  const world = createWorld(scene), { groundY } = world;
-  const audio = createAudio(), hud = createHud(hudRoot);
-  const fx = createFx(scene, { groundY });
+  const maps = [], force = parseForce(location.search, Object.keys(MAPS));
+  const nextId = createBag(Object.keys(MAPS)), first = force.map ?? nextId();
+  const nextMan = createBag(SOLDIERS), nextOptic = createBag(Object.keys(OPTICS).filter(isOptic)), nextGun = createBag(Object.keys(WEAPONS).filter((w) => w !== START_GUN));
+  let map = null;
+  const groundY = (x, z = 0) => map.groundY(x, z);
+
+  const audio = createAudio(), controls = createControls(), hud = createHud(hudRoot, (name, down) => controls.pad(name, down));
+  const fx = createFx(scene, { groundY }), props = createProps(scene, { groundY });
   const covers = createCovers(scene, {
     onChunk(pos, material, count) {
       fx.chunk(pos, material, count);
-      if (count > 14) audio.collapse(pos.x - me.x);
+      if (count > 14) audio.collapse(pos.x - me.x, pos.z);
     },
+    onTopple: topple,
   });
-  const gestures = createGestures();
-  const infantry = createInfantry({ scene, world, covers, fx, audio, render, createSoldier, onShot: enemyShot });
-  const threats = createThreats({ scene, world, covers, fx, audio, render, onBlast: blast });
-  const nextMan = createRoster(), taught = new Set();
-  const env = { covers, targets: [], groundY };
+  // Oyuncunun öteki modüllere görünen hâli; düşmanın hedef listesinde hep ilk sırada
+  const me = { x: 0, y: 0, index: 0, state: 'crouch', suppress: 0, dead: false, hitTest: (a, b) => soldier.hitTest(a, b) }, foes = [me];
+  const infantry = createInfantry({ scene, groundY, covers, fx, audio, render, createSoldier, foes, onShot: enemyShot, grenade: { free: () => threats.free, toss: enemyGrenade } });
+  const allies = createAllies({ scene, groundY, covers, fx, audio, render, createSoldier, foes, enemies: infantry.list, onShot: allyShot });
+  const threats = createThreats({ scene, groundY, fx, audio, render, onBlast: blast });
 
-  // Oyuncunun öteki modüllere görünen hâli
-  const me = { x: 0, index: -1, state: 'crouch', edge: 8, view: 0, half: 7.5, dead: false };
-  let soldier, man, director, corpse = null, touch = matchMedia('(pointer: coarse)').matches;
-  let phase = 'loading', time = 0, clock = 0, lesson = null, p;
+  const taught = new Set(), rockets = [], fuses = [], fires = [], fallen = new Map();
+  const env = { covers, targets: [], props, groundY };
+  let phase = 'loading', paused = false, time = 0, clock = 0, touch = matchMedia('(pointer: coarse)').matches, lesson = null;
+  let soldier, man, director, mood, pending = [], p, gear;
 
-  // ---- Kuruluş ----
-  function settle(s) { s.die(); for (let i = 0; i < 260; i++) s.update(1 / 60); }
-
-  for (const [i, spot] of world.corpseSpots.entries()) {
-    // Yan çevrilen ceset kendi eğimini okusun
-    const s = createSoldier({ side: i % 3 ? 'enemy' : 'player', seed: 40 + i, groundY: (x) => groundY(spot.x + (x - spot.x) * Math.cos(spot.rot)) });
-    s.group.position.set(spot.x, groundY(spot.x), spot.z);
-    settle(s);
-    if (i % 4 === 1) { s.sever(i % 8 === 1 ? 'legR' : 'armL'); for (let k = 0; k < 120; k++) s.update(1 / 60); }
-    s.group.rotation.y = spot.rot;
+  // Yükleme: ilk elin haritası hemen, ötekiler başlangıç ve ölüm ekranında adım adım kurulur
+  const chores = [];
+  function plan(id) {
+    let m;
+    chores.push(() => {
+      m = MAPS[id](scene); m.setVisible(false); fallen.set(m, []);
+      chores.unshift(...m.corpseSpots.map((c, i) => () => lay(m, c, i)), () => {
+        if (map) { m.setVisible(true); render.renderer.compile(scene, render.camera); m.setVisible(false); } // ilk gösterilişinde takılmasın
+        maps.push(m);
+      });
+    });
+  }
+  /** Eski çatışmadan kalan ceset: önceden düşürülür, oturmuş hâlde durur. */
+  function lay(m, c, i) {
+    const cos = Math.cos(c.rot), sin = Math.sin(c.rot); // yan çevrilen ceset kendi eğimini okusun
+    const s = createSoldier({ side: i % 3 ? 'enemy' : 'player', seed: 40 + i, groundY: (x) => m.groundY(c.x + (x - c.x) * cos, c.z - (x - c.x) * sin) });
+    s.group.position.set(c.x, m.groundY(c.x, c.z), c.z);
+    s.die();
+    if (i % 4 === 1) s.sever(i % 8 === 1 ? 'legR' : 'armL');
+    for (let k = 0; k < 260; k++) s.update(1 / 60);
+    s.group.rotation.y = c.rot;
     s.group.traverse((o) => { o.castShadow = false; });
-    s.spot = spot.x;
+    s.group.visible = false;
     scene.add(s.group);
-    (world.fallen ??= []).push(s);
+    fallen.get(m).push({ s, x: c.x });
   }
+  plan(first);
+  while (chores.length) chores.shift()();
+  if (!force.map) for (const id of Object.keys(MAPS)) if (id !== first) plan(id);
 
-  const stop = (cover) => cover.x - cover.w / 2 - STAND;
-
-  function placeCovers() {
-    covers.clear();
-    for (const { x, w, material } of world.coverSpots) {
-      // Üst kenar iki yandaki askerin ayağına göre: yamaçta kimse baştan açıkta kalmasın
-      const top = (groundY(x - w / 2 - STAND) + groundY(x + w / 2 + STAND)) / 2 + COVER_TOP, y = groundY(x) - 0.03;
-      covers.add({ x, y, w, h: top - y, material });
-    }
-  }
-
+  // ---- Yeni el ----
   function reset() {
-    threats.clear(); infantry.clear(); fx.clear(); hud.clear(); gestures.reset();
+    threats.clear(); infantry.clear(); allies.clear(); fx.clear(); props.clear(); covers.clear(); hud.clear(); controls.reset();
     audio.stopAll();
-    soldier?.dispose(); corpse?.s.dispose();
-    placeCovers();
-    man = nextMan(); director = createDirector();
+    rockets.length = fuses.length = fires.length = 0;
+    soldier?.dispose();
+    map?.setVisible(false);
+    const id = map && !force.map ? nextId() : first;
+    map = maps.find((m) => m.id === id) ?? maps.find((m) => m !== map) ?? maps[0]; // henüz kurulmadıysa hazır olan
+    map.setVisible(true);
+    mood = { time: force.time ?? TIMES[Math.floor(rnd() * 4)], weather: force.weather ?? WEATHERS[Math.floor(rnd() * 4)] };
+    render.setMood(mood); audio.setWeather(mood.weather);
+
+    map.spots = map.coverSpots.map((c) => ({ ...c })).sort((a, b) => a.x - b.x);
+    for (const s of map.spots) s.cover = covers.add({ x: s.x, y: groundY(s.x, COVER_Z) - 0.03, z: COVER_Z, w: s.w, h: s.h + CREST, material: s.material, coarse: false });
+    for (const c of map.props) props.add(c);
+    let index = 0;
+    map.spots.forEach((s, i) => { if (Math.abs(s.x - map.start) < Math.abs(map.spots[index].x - map.start)) index = i; });
+    Object.assign(me, { x: map.spots[index].x, index, state: 'crouch', suppress: 0, dead: false });
+    me.y = groundY(me.x);
+    pending = map.enemySpots.map((s) => ({ ...s, cover: null }));
+    const all = [...pending];
+    pending = pending.filter((s) => s.material);
+    build(99);
+    infantry.setMap(all, mood.weather === 'fog' ? 26 : 46);
+
+    man = nextMan(); gear = createLoadout(); director = createDirector(force.wave);
     soldier = createSoldier({ side: 'player', seed: 7, groundY });
     soldier.onBleed = (pos) => fx.drip(pos);
+    soldier.group.position.set(me.x, me.y, 0);
+    soldier.setFacing(Math.PI / 2, true);
     scene.add(soldier.group);
-    p = { mode: 'cover', hits: 0, hurt: 0, mag: PLAYER.mag, reserve: PLAYER.reserve, cool: 0, raise: 0, recoil: 0, reload: 0, stagger: 0, speed: 0, goal: 0, stepped: 0, tired: 0, clicked: false };
-    Object.assign(me, { x: 0, index: -1, state: 'crouch', dead: false });
-    soldier.group.position.set(0, groundY(0), 0);
-    const last = store.read();
-    corpse = last && { ...last, s: createSoldier({ side: 'player', seed: 3 + Math.round(last.x * 10), groundY }) };
-    if (corpse) {
-      corpse.s.group.position.set(corpse.x, groundY(corpse.x), -0.62);
-      settle(corpse.s);
-      corpse.s.group.traverse((o) => { o.castShadow = false; });
-      scene.add(corpse.s.group);
-    }
-    view();
-    render.setHurt(0); render.setFade(1);
-    render.update(5, time, me.view); // kamera başa sıçrar; ekran o sırada siyah
+    p = {
+      index, zoom: 1, scope: false, open: 0, mode: 'cover', goal: 0, way: 1, speed: 0, stepped: 0, tired: 0, hits: 0, hurt: 0, stagger: 0,
+      cool: 0, streak: 0, bloom: 0, jam: false, busy: 0, busyWith: null, clicked: false,
+      yaw: 0, pitch: 0, kickYaw: 0, kickPitch: 0, pose: 0, lean: 0, hole: null, check: 0, blocked: false, onEnemy: false,
+      bleed: 0, wrap: 0, cause: '', calm: 0,
+    };
+    render.setHurt(0); render.setSuppress(0);
+    render.setView({ x: me.x, y: me.y, mode: 'cover', yaw: 0, pitch: 0 });
+    drop(index, nextGun()); // ilk silah ilk dalgada
+    allies.reset(map.spots, me);
+    showGuns();
+    render.update(5, time); // kamera yerine sıçrar; ekran o sırada siyah
   }
 
-  function begin() { phase = 'play'; clock = 0; hud.card(null); audio.breath(0.3); }
+  /** Düşman siperlerini yakından uzağa kurar; oyun sırasında karede en çok bir tane. */
+  function build(limit) {
+    const reach = NEAR + (limit > 1 ? 0 : 8);
+    for (let i = pending.length - 1; i >= 0 && limit > 0; i--) {
+      const s = pending[i];
+      if (Math.abs(s.x - me.x) > reach) continue;
+      s.cover = covers.add({ x: s.x, y: groundY(s.x, s.z) - 0.05, z: s.z, w: s.w, h: s.h, material: s.material, coarse: true });
+      pending.splice(i, 1); limit--;
+    }
+  }
 
-  // ---- Öğretme ----
-  function teach(id, onTouch, onKeys, seconds) {
+  function begin() { phase = 'play'; clock = 0; hud.card(null); }
+
+  // ---- Öğretme: her yazı bir kez, yapınca söner ----
+  function teach(id, onTouch, onKeys, seconds = 5) {
     if (taught.has(id)) return;
     taught.add(id); lesson = id;
     hud.hint(touch ? onTouch : onKeys, seconds);
   }
-  /** Oyuncu hareketi yaptı: yazısı söner, bir daha çıkmaz. */
   function learned(id) {
     taught.add(id);
     if (lesson === id) { lesson = null; hud.hideHint(); }
   }
 
-  // ---- Mermi ve patlama ----
-  /** Mermiyi yürütür, izini ve sesini bırakır; vurulan hedefi döndürür. */
+  // ---- Mermi ----
+  /** Mermiyi yürütür, izini ve sesini bırakır. b vurduğu noktaya çekilir. */
   function fly(a, b, targets, power) {
     env.targets = targets;
     const hit = trace(a, b, env);
     if (hit) b.lerpVectors(a, b, hit.t);
     dir.subVectors(b, a).normalize();
-    fx.tracer(a, b);
     if (!hit || hit.kind === 'target') return hit;
-    const material = hit.kind === 'cover' ? hit.cover.material : 'mud';
-    fx.impact(at.set(b.x, b.y, 0.2), dir, material);
-    audio.impact(material, b.x - me.x);
+    const material = hit.kind === 'cover' ? hit.cover.material : hit.kind === 'prop' ? (hit.prop.type === 'crate' ? 'wood' : 'metal') : 'mud';
+    fx.impact(b, dir, material);
+    audio.impact(material, b.x - me.x, b.z);
     if (hit.kind === 'cover') covers.damage(b, 0.1, power);
+    if (hit.kind === 'prop') harm(hit.prop, power);
     return hit;
   }
 
-  const drone = { hitTest: threats.hitTest };
-  function shoot() {
-    p.cool = PLAYER.rate; p.mag--; gestures.fired();
-    soldier.muzzle(from); from.z = 0;
-    dir.subVectors(aim, from); if (dir.x < 0.4) dir.x = 0.4;
-    const angle = THREE.MathUtils.clamp(Math.atan2(dir.y, dir.x), -0.6, 0.85) + p.recoil + (Math.random() - 0.5) * 0.012
-      + Math.sin(time * 2.3) * (0.003 + 0.012 * p.tired + 0.006 * p.hits); // nefes ve yara namluyu oynatır
-    dir.set(Math.cos(angle), Math.sin(angle), 0);
-    to.copy(from).addScaledVector(dir, 60);
-    fx.muzzle(from, dir); render.flash(from, 0xffb060, 50, 0.08); render.shake(0.17);
-    soldier.kick(); soldier.ejector(at); fx.casing(at, dir.set(-0.5, 1, 0.6));
-    audio.shot('player', 0); audio.casing();
-    p.recoil = Math.min(0.05, p.recoil + 0.009);
-    hud.ammo(p.mag, p.reserve);
+  function harm(prop, amount) {
+    if (prop.dead || prop.lit) return;
+    prop.hp = (prop.hp ?? PROP_HP[prop.type]) - amount;
+    if (prop.hp <= 0) light(prop, 0.05);
+  }
+  function light(prop, delay) { prop.lit = true; fuses.push({ prop, timer: delay }); }
 
-    const hit = fly(from, to, [drone, ...infantry.list.map((e) => (e.target ??= { e, hitTest: e.s.hitTest }))], 1);
-    if (hit?.kind !== 'target') return;
-    if (hit.target === drone) {
-      fx.impact(to, dir, 'metal'); audio.impact('metal', to.x - me.x); threats.hit();
-    } else {
-      fx.blood(at.set(to.x, to.y, 0.1), dir, hit.part === 'head' ? 1 : 0.55);
-      audio.impact('flesh', to.x - me.x);
-      infantry.hit(hit.target.e, hit.part, at.copy(dir).multiplyScalar(2.6).setY(0.6), me);
-    }
+  const droneTarget = { hitTest: threats.hitTest };
+  const targets = [];
+  function shootable() {
+    targets.length = 0;
+    targets.push(droneTarget);
+    for (const e of infantry.list) targets.push(e.target);
+    return targets;
   }
 
-  const body = { hitTest: (a, b) => soldier.hitTest(a, b) };
+  /** Ekran ortasının gösterdiği nokta. Işın oyuncunun siperini geçtikten sonra başlar. */
+  function findAim() {
+    render.aimRay(eye, look);
+    from.copy(eye).addScaledVector(look, Math.max(0, (COVER_Z - 0.5 - eye.z) / Math.min(-0.05, look.z)));
+    aim.copy(from).addScaledVector(look, 110);
+    env.targets = shootable();
+    const hit = trace(from, aim, env);
+    if (hit) aim.lerpVectors(from, aim, hit.t);
+    p.onEnemy = hit?.kind === 'target';
+  }
+
+  /** a'dan nişan noktasına giden yolu kendi siperi kapatıyor mu */
+  function shut(x, y) {
+    from.set(x, y, -0.45);
+    const hit = covers.raycast(from, aim);
+    return !!hit && hit.cover === map.spots[p.index].cover;
+  }
+
+  const aimSpread = (gun) => (p.scope ? gun.scoped ?? gun.spread * SIGHTED.spread : gun.spread) + p.bloom;
+  const LEANS = [0, 0.14, -0.14, 0.28, -0.28];
+  function findHole() {
+    if (gear.gun.weapon === 'launcher') return null; // roket delikten geçmez, siperin üstünden atılır
+    for (const lean of LEANS) if (!shut(me.x + lean + 0.12, me.y + 0.86)) return lean;
+    return null;
+  }
+
+  function shoot() {
+    const { weapon } = gear.gun, gun = WEAPONS[weapon], blind = me.state === 'blind';
+    if (gun.bloom && rnd() < jamChance(p.streak, mood.weather === 'storm')) {
+      p.jam = true; audio.jam(); controls.fired();
+      teach('jam', 'Tutukluk. Düğmeye bas.', 'Tutukluk. R ile aç.', 4);
+      return;
+    }
+    p.cool = gun.rate; gear.gun.mag--; p.streak++; controls.fired(); learned('fire');
+    soldier.muzzle(spot);
+    dir.subVectors(aim, spot).normalize();
+    fx.muzzle(spot, dir); render.flash(spot, 0xffb060, 50, 0.08);
+    render.kick(gun.bloom ? 1 : 1.8); render.shake(gun.climb * 9);
+    soldier.kick(); soldier.ejector(at); fx.casing(at, end.set(0.9, 0.7, 0.2));
+    audio.shot('player', 0, 0, weapon);
+    if (gun.bolt) { soldier.boltCycle(gun.bolt); audio.bolt(); }
+    if (weapon !== 'launcher') audio.casing();
+
+    const spread = (blind ? BLIND : aimSpread(gun)) + 0.012 * me.suppress;
+    p.bloom = Math.min(0.022, p.bloom + gun.bloom);
+    let best = null;
+    for (let i = 0; i < (gun.pellets ?? 1); i++) {
+      const r = spread * Math.sqrt(rnd()), a = rnd() * Math.PI * 2;
+      // Işın siperin arkasından başlar: delik yoksa kendi siperini döver
+      from.copy(spot); if (from.z < -0.45) from.addScaledVector(dir, Math.min(0, (-0.45 - from.z) / Math.min(-0.2, dir.z)));
+      if (blind) from.copy(spot);
+      to.subVectors(aim, from).normalize();
+      end.set(to.x + Math.cos(a) * r, to.y + Math.sin(a) * r, to.z).normalize().multiplyScalar(110).add(from);
+      const result = weapon === 'launcher' ? launch() : land(gun, blind);
+      if (result && (!best || result === 'kill' || (result === 'head' && best === 'hit'))) best = result;
+    }
+    if (best) hud.hit(best);
+
+    // Tepme bakışı iter; bir kısmı kalır, gerisi geri gelir
+    const climb = gun.climb * (blind ? 1.5 : p.scope ? SIGHTED.climb : 1), side = (rnd() - 0.45) * climb * 0.7;
+    p.pitch += climb * 0.35; p.yaw += side * 0.35;
+    p.kickPitch += climb * 0.65; p.kickYaw += side * 0.65;
+    showGuns();
+    if (gear.spent) swap();
+  }
+
+  function land(gun, blind) {
+    at.copy(end);
+    const hit = fly(from, at, shootable(), gun.power);
+    if (p.streak % 3 === 1 || !gun.bloom) fx.tracer(spot, at);
+    for (const e of infantry.list) { // bastırma: yakından geçen mermi başını eğdirir
+      const d = passDistance(from, at, e.x, groundY(e.x, e.z) + 1, e.z);
+      if (d < 1.4) infantry.suppress(e, (blind ? 0.3 : 0.22) * (gun.pellets ? 0.3 : gun.power));
+    }
+    if (hit?.kind !== 'target') return null;
+    if (hit.target === droneTarget) {
+      fx.impact(at, dir, 'metal'); audio.impact('metal', at.x - me.x, at.z);
+      return threats.hit(gun.damage) ? 'kill' : 'hit';
+    }
+    const { e } = hit.target, head = hit.part === 'head';
+    fx.blood(at, dir, head ? 1 : 0.55);
+    if (head) audio.headshot(at.x - me.x, at.z); else audio.impact('flesh', at.x - me.x, at.z);
+    const result = infantry.hit(e, hit.part, at.copy(dir).multiplyScalar(2.8).setY(0.6), me, gun.damage);
+    return result === 'kill' ? 'kill' : head ? 'head' : 'hit';
+  }
+
+  function launch() {
+    env.targets = shootable();
+    const hit = trace(from, end, env);
+    if (hit) end.lerpVectors(from, end, hit.t);
+    fx.rocket(spot, end);
+    rockets.push({ pos: end.clone(), timer: from.distanceTo(end) / ROCKET_SPEED });
+    return null;
+  }
+
+  // ---- Oyuncuya gelenler ----
+  const standing = [];
   function enemyShot(e, a, b) {
-    const hit = fly(a, b, me.dead ? [] : [body], ENEMY.power);
+    standing.length = 0;
+    for (const f of foes) if (!f.dead) standing.push(f);
+    const start = at.copy(a), hit = fly(start, b, standing, ENEMY.power);
+    e.s.muzzle(from); fx.tracer(from, b);
+    if (hit?.kind === 'target' && hit.target !== me) {
+      fx.blood(b, dir, 0.7); audio.impact('flesh', b.x - me.x, b.z);
+      allies.hit(hit.target, hit.part, at.copy(dir).multiplyScalar(2.4).setY(0.5), me.x);
+      return true;
+    }
     if (hit?.kind === 'target') {
-      const cover = covers.list[me.index];
-      const cause = p.mode === 'run' ? 'Koşarken vuruldu.' : me.state === 'aim' ? 'Ateş ederken vuruldu.' : me.state === 'prone' ? 'Yerde yatarken vuruldu.'
-        : cover && b.y < cover.y + cover.h - 0.1 && me.x < cover.x ? 'Siperi eridi, mermi delikten geçti.' : 'Siperi başını örtmüyordu.';
-      fx.blood(at.set(b.x, b.y, 0.15), dir, 0.8);
-      audio.impact('flesh', 0);
+      const cause = p.mode === 'run' ? 'Siper değiştirirken vuruldu.' : me.state === 'aim' ? 'Ateş ederken vuruldu.' : 'Siperi eridi, mermi delikten geçti.';
+      fx.blood(b, dir, 0.8);
+      audio.impact('flesh', 0, 0);
       hurt(1, cause, at.copy(dir).multiplyScalar(2.4).setY(0.5));
       return true;
     }
-    // Yanından geçen mermi duyulur
-    if (a.x > me.x && b.x < me.x + 1.5) audio.flyby(0.5);
+    for (const f of allies.list) if (passDistance(a, b, f.x, f.y + 1.2, 0) < 1.3) allies.suppress(f, 0.16);
+    // Yanından geçen mermi duyulur ve bastırır; siperine çarpan daha az
+    if (passDistance(a, b, me.x, me.y + (me.state === 'aim' ? 1.5 : 1.1), 0) < 1.3) {
+      const over = b.z > COVER_Z + 0.1;
+      if (over) audio.flyby(b.x > me.x ? 0.6 : -0.6);
+      me.suppress = Math.min(1, me.suppress + (over ? 0.15 : 0.07));
+    }
     return false;
+  }
+
+  /** Dostun mermisi oyuncunun hedeflerine gider; oyuncuyu ve dostu vurmaz, dron oyuncuya kalır. */
+  function allyShot(a, b) {
+    const start = at.copy(a), hit = fly(start, b, shootable(), 0.6);
+    fx.tracer(a, b);
+    for (const e of infantry.list) if (passDistance(a, b, e.x, groundY(e.x, e.z) + 1, e.z) < 1.2) infantry.suppress(e, 0.14);
+    if (hit?.kind !== 'target' || hit.target === droneTarget) return;
+    fx.blood(b, dir, 0.55); audio.impact('flesh', b.x - me.x, b.z);
+    infantry.hit(hit.target.e, hit.part, at.copy(dir).multiplyScalar(2.8).setY(0.6), me, ALLY.damage);
+  }
+
+  function enemyGrenade(a) {
+    threats.toss(a, me.x + (rnd() - 0.5) * 1.6, -0.35 + rnd() * 0.9, false);
+    teach('grenade', 'El bombası. Kaç ya da düğmeyle geri at.', 'El bombası. A ya da D ile kaç, E ile geri at.', 4);
   }
 
   function hurt(hits, cause, impulse, sever) {
     if (me.dead || phase !== 'play' || hits <= 0) return;
-    p.hits += hits; p.hurt = 1; p.stagger = 0.75;
+    p.hits += hits; p.cause = cause; p.hurt = 1; p.stagger = 0.35; me.suppress = 1;
     render.shake(0.5);
-    if (p.hits >= PLAYER.hits) die(cause, impulse, sever);
+    if (p.hits >= PLAYER.hits) { die(cause, impulse, sever); return; }
+    soldier.flinch(impulse); infantry.lull();
+    if (p.bleed <= 0) p.bleed = PLAYER.bleed;
+    teach('wrap', 'Kanıyorsun. Sar düğmesini basılı tut.', 'Kanıyorsun. F basılı tut, sar.', 6);
   }
 
-  function blast(pos, kind) {
-    const b = BLASTS[kind], { x, y } = pos, d = x - me.x, far = Math.abs(d);
+  /** mine: oyuncunun patlaması dostu vurmaz, kendisini vurur. */
+  function blast(pos, kind, mine = false) {
+    const b = BLASTS[kind], { x, y, z } = pos, dx = x - me.x, far = Math.hypot(dx, z);
     fx.explosion(pos, b.fx);
-    if (kind !== 'crash') fx.smoke(pos, b.fx);
-    render.flash(at.set(x, y + 0.6, 0), 0xff7a2c, b.flash, 0.6);
-    render.shake(b.shake * Math.max(0, 1 - far / b.reach));
-    audio.explosion(d, b.sound);
-    if (far < b.reach / 3) audio.ring(b.sound * (1 - far / b.reach));
-    if (!b.covers) { for (let i = 0; i < 5; i++) fx.chunk(at.set(x + (i - 2) * 0.5, groundY(x) + 2.2, 0.3), 'mud', 5); return; }
-    from.set(x, y + 0.5, 0); to.set(me.x, groundY(me.x) + 0.6, 0);
-    const shielded = !!covers.raycast(from, to), size = b.size;
-    covers.damage(at.set(x, y + 0.4, 0), ...b.covers);
-    infantry.blast(x, y, size, me);
-    const hits = blastHits(Math.hypot(far, y - groundY(me.x) - 0.1), size, { prone: me.state === 'prone', shielded });
-    const push = new THREE.Vector3(Math.sign(-d) * 4, 3.5, 0.6);
+    if (b.fx > 0.5) fx.smoke(pos, b.fx);
+    if (b.burn) { fx.burn(at.set(x, y, z), b.fx, b.burn); fires.push({ x, z, end: time + b.burn }); }
+    render.flash(at.set(x, y + 0.6, z), 0xff7a2c, b.flash, 0.6);
+    render.shake(b.shake * Math.max(0, 1 - far / 30));
+    audio.explosion(dx, b.sound, z);
+    if (far < 7) audio.ring(b.sound * (1 - far / 9));
+    me.suppress = Math.min(1, me.suppress + Math.max(0, 1 - far / 9));
+
+    from.set(x, y + 0.5, z); to.set(me.x, me.y + 0.7, 0);
+    const shielded = !!covers.raycast(from, to), px = x, pz = z;
+    covers.damage(at.set(x, y + 0.4, z), ...b.covers);
+    if (infantry.blast(pos, b.size, me) && phase === 'play') hud.hit('kill');
+    if (!mine) allies.blast(pos, b.size, me.x);
+    for (const prop of props.list) { // zincirleme
+      if (prop.dead || prop.lit) continue;
+      const d = Math.hypot(prop.x - px, prop.z - pz);
+      if (d < b.size * 1.9) light(prop, 0.12 + d * 0.06 + rnd() * 0.12);
+    }
+    const hits = blastHits(Math.hypot(px - me.x, pz, 0.3), b.size, shielded);
+    const push = new THREE.Vector3(me.x - px, 0, -pz).setLength(4); push.y = 3.5;
     hurt(hits, b.cause, push, hits === 3);
   }
 
+  /** Devrilen gövdenin altında kalan ezilir. */
+  function topple(cover, x, z, dirX, dirZ, length) {
+    const y = groundY(x, z);
+    audio.treeFall(x - me.x, z); render.shake(0.5 * Math.max(0, 1 - Math.hypot(x - me.x, z) / 25));
+    from.set(x, y + 0.5, z); to.set(x + dirX * length, y + 0.5, z + dirZ * length);
+    for (const e of [...infantry.list]) if (passDistance(from, to, e.x, y + 0.5, e.z) < 0.6) infantry.kill(e, at.set(dirX * 2, -1, dirZ * 2));
+    allies.blast(at.set(x + dirX * length * 0.6, y, z + dirZ * length * 0.6), 0.5, me.x);
+    if (passDistance(from, to, me.x, y + 0.5, 0) < 0.55) hurt(3, 'Ağaç üstüne devrildi.', new THREE.Vector3(dirX * 2, -1, dirZ * 2));
+  }
+
   function die(cause, impulse, sever) {
-    me.dead = true; phase = 'dead'; clock = 0;
+    me.dead = true; me.state = 'dead'; p.zoom = 1; p.scope = false; controls.closeSight(); phase = 'dead'; clock = 0;
     soldier.die(impulse);
-    if (sever) for (const limb of ['legL', 'armR', 'legR']) if (Math.random() < 0.55) soldier.sever(limb, impulse);
-    store.write({ x: +me.x.toFixed(2), name: man.name, ammo: p.mag + p.reserve });
-    p.cause = cause;
+    if (sever) for (const limb of ['legL', 'armR', 'legR']) if (rnd() < 0.55) soldier.sever(limb, impulse);
     hud.clear();
-    audio.stopAll(); audio.bodyfall(0); audio.music('death');
+    audio.stopAll(); audio.bodyfall(0, 0); audio.music('death');
+    const wave = director.wave, last = store.read(), best = Math.max(last, wave);
+    if (wave > last) store.write(wave);
+    p.epitaph = [[`${man.name}, ${man.age}. ${man.was}`], [`${wave}. dalgaya kadar dayandı.`], [cause, 'small'], [`En iyi: ${best}. dalga`, 'small']];
   }
 
-  // ---- Oyuncu ----
-  function dash() {
-    if (p.mode === 'run') return;
-    const cover = covers.list[me.index + 1], goal = cover ? stop(cover) : world.length;
-    if (infantry.blocks(me.x - 0.5, goal + 0.4)) { hud.hint('Yolu düşman tutuyor.', 2.5); return; }
-    p.mode = 'run'; p.goal = goal; p.stepped = me.x;
-    learned('dash');
+  // ---- Oyuncunun yaptıkları ----
+  const standingCover = (i) => covers.integrity(map.spots[i].cover);
+  function dash(way) {
+    const goal = nextCover(map.spots, p.index, way, standingCover, allies.taken);
+    if (goal < 0) return;
+    p.mode = 'run'; p.way = way; p.index = me.index = goal; p.goal = map.spots[goal].x; p.stepped = me.x;
+    p.hole = null; controls.closeSight(); learned('dash');
   }
 
-  function startReload() {
-    if (p.reload > 0 || p.mag === PLAYER.mag || !p.reserve) return;
-    p.reload = PLAYER.reload;
-    soldier.reload(PLAYER.reload); audio.reload();
-    hud.ammo(p.mag, p.reserve, PLAYER.reload + 1.2);
+  function work(name, seconds) { p.busy = seconds; p.busyWith = name; }
+  function reload() {
+    if (p.busy > 0) return;
+    if (p.jam) { work('jam', PLAYER.unjam); soldier.clearJam(PLAYER.unjam); audio.clearJam(); learned('jam'); return; }
+    if (!gear.canLoad) return;
+    const { reload: seconds } = WEAPONS[gear.gun.weapon];
+    work('reload', seconds); soldier.reload(seconds); audio.reload();
+  }
+  function finish() {
+    if (p.busyWith === 'jam') p.jam = false;
+    if (p.busyWith === 'reload') gear.load();
+    if (p.busyWith === 'swap') wield();
+    if (p.busyWith) p.streak = 0;
+    p.busyWith = null;
+    showGuns();
+  }
+
+  /** Yarım kalan şarjör boşa gider; tutukluk ellenmeden silah bırakılamaz. */
+  function swap() {
+    if (p.busyWith === 'swap' || p.jam || p.wrap || !gear.swap()) return;
+    p.streak = 0; p.bloom = 0; controls.closeSight();
+    if (p.busyWith === 'reload') wield(); // yarım kalan hareket asker modelinde silahla birlikte sıfırlanır
+    else if (!soldier.swapWeapons(SWAP)) wield();
+    work('swap', SWAP); audio.swap(); learned('swap'); showGuns();
+  }
+  /** Modeli envantere eşitler. */
+  function wield() {
+    soldier.setWeapon(gear.gun.weapon); soldier.setOptic?.(gear.gun.optic);
+    soldier.setBack(gear.back?.weapon ?? null, gear.back?.optic ?? null);
+  }
+
+  function showGuns() {
+    const view = (s) => s && { name: WEAPONS[s.weapon].name + (s.optic ? ` · ${OPTICS[s.optic].tag}` : ''), mag: s.mag, reserve: s.reserve };
+    hud.guns(view(gear.gun), view(gear.back), gear.gun.mag <= WEAPONS[gear.gun.weapon].mag * 0.17);
+  }
+
+  /** Elinin altındaki en işe yarar şey: mermi, takılabilen nişangâh, silah; kendi bıraktıkları sonda. */
+  function pickupNear() {
+    let best = null, rank = Infinity;
+    for (const k of props.pickups) {
+      const d = Math.abs(k.x - me.x);
+      if (d > REACH) continue;
+      const fits = WEAPONS[gear.gun.weapon].fits.includes(k.weapon) && gear.gun.optic !== k.weapon;
+      const r = (k.weapon === 'ammo' ? 0 : isOptic(k.weapon) ? (fits ? 1 : 6) : 2) + (k.left ? 3 : 0) + d * 0.1;
+      if (r < rank) { rank = r; best = k; }
+    }
+    return best;
+  }
+  /** Yere bırakılan şey; state: silahın mermisi ve nişangâhı */
+  function leave(weapon, x, state) {
+    const k = props.drop({ weapon, x, z: 0.1, optic: state?.optic });
+    k.left = true; k.state = state;
+  }
+  function label(k) {
+    if (k.weapon === 'ammo') return 'mermi al';
+    const { name } = WEAPONS[gear.gun.weapon];
+    if (isOptic(k.weapon)) return `${OPTICS[k.weapon].name} tak`;
+    const item = WEAPONS[k.weapon].name;
+    return gear.back && !gear.slots.some((s) => s.weapon === k.weapon) ? `${item} al, ${name} bırak` : `${item} al`;
+  }
+  function use() {
+    const g = threats.reach(me);
+    if (g) { // baktığı yere geri atar
+      threats.drop(g); soldier.throwGrenade(0.5);
+      const z = clamp(aim.z, -34, -9), k = (z - me.y) / Math.min(-0.1, aim.z);
+      from.set(me.x + 0.2, me.y + 1.5, -0.3);
+      threats.toss(from, me.x + (aim.x - me.x) * clamp(k, 0, 1.5), z, true);
+      learned('grenade');
+      return;
+    }
+    const k = pickupNear();
+    if (!k || p.busy > 0 || p.jam) return;
+    const { x, weapon, state } = k;
+    if (isOptic(weapon)) {
+      const done = gear.attach(weapon);
+      if (!done) { hud.hint(gear.gun.optic === weapon ? 'Bu nişangâh zaten takılı.' : `Bu nişangâh ${WEAPONS[gear.gun.weapon].name} üstüne takılmaz.`, 2); return; }
+      props.take(k); audio.attach();
+      if (done.dropped) leave(done.dropped, x);
+      soldier.setOptic?.(weapon); learned('take');
+      teach('sight', 'Nişangâh düğmesi: içinden bak.', 'Sağ tuşa kısa bas: nişangâhtan bak.', 5);
+      showGuns();
+      return;
+    }
+    props.take(k); audio.pickup(); learned('take');
+    if (weapon === 'ammo') gear.refill();
+    else {
+      const { how, dropped, optic } = gear.take(weapon, state);
+      if (dropped && dropped.mag + dropped.reserve > 0) leave(dropped.weapon, x, dropped);
+      else if (dropped?.optic) leave(dropped.optic, x);
+      if (optic) leave(optic, x);
+      if (how !== 'ammo') { controls.closeSight(); wield(); p.streak = 0; work('swap', how === 'hand' ? SWAP : 0.3); }
+      if (how === 'back') teach('swap', 'İkinci silah sırtında. Düğmeyle değiştir.', 'İkinci silah sırtında. 1, 2 ya da tekerlek: değiştir.', 5);
+    }
+    showGuns();
   }
 
   function updatePlayer(dt, now) {
-    for (const name of gestures.events.splice(0)) {
-      if (name === 'dash') dash();
-      else if (name === 'prone') { p.mode = p.mode === 'prone' ? 'cover' : 'prone'; p.speed = 0; learned('prone'); }
-      else if (name === 'reload') startReload();
+    for (const name of controls.events.splice(0)) {
+      if (name === 'left') dash(-1);
+      else if (name === 'right') dash(1);
+      else if (name === 'reload') reload();
+      else if (name === 'use') use();
+      else if (name === 'swap' || (name === 'slot0' && gear.held) || (name === 'slot1' && !gear.held)) swap();
     }
-    p.cool -= dt; p.stagger -= dt;
-    p.recoil = damp(p.recoil, 0, 5, dt);
+    // Bakış: parmak düşmanın üstündeyken yavaşlar
+    const drag = (touch && p.onEnemy ? 0.55 : 1) / p.zoom;
+    p.yaw = clamp(p.yaw + controls.look.yaw * drag, -0.9, 0.9);
+    p.pitch = clamp(p.pitch + controls.look.pitch * drag, -0.35, 0.6);
+    controls.look.yaw = controls.look.pitch = 0;
+    p.kickPitch = damp(p.kickPitch, 0, 9, dt); p.kickYaw = damp(p.kickYaw, 0, 9, dt);
+    p.cool -= dt; p.stagger -= dt; p.check -= dt;
+    p.bloom = damp(p.bloom, 0, 5, dt);
+    if (p.cool < -0.35) p.streak = 0;
 
     if (p.mode === 'run') {
-      // Art arda koşunca ağırlaşır
-      p.speed = Math.min(THREE.MathUtils.lerp(PLAYER.run, PLAYER.tired, smoothstep(p.tired, 0.7, 1)), p.speed + 11 * dt);
-      me.x = Math.min(p.goal, me.x + p.speed * dt);
+      p.speed = Math.min(PLAYER.run, p.speed + 16 * dt);
+      const d = p.goal - me.x, step = Math.min(Math.abs(d), p.speed * dt);
+      me.x += Math.sign(d) * step;
       p.tired = Math.min(1, p.tired + dt * 0.3);
-      if (me.x - p.stepped > 0.95) { p.stepped = me.x; audio.step(); }
-      if (me.x >= p.goal) {
-        p.mode = 'cover'; p.speed = 0; audio.step();
-        if (me.index + 1 < covers.list.length) me.index++;
-      }
+      soldier.setFacing(d >= 0 ? 0 : Math.PI);
+      if (Math.abs(me.x - p.stepped) > 1) { p.stepped = me.x; audio.step(); }
+      if (Math.abs(p.goal - me.x) < 0.01) { p.mode = 'cover'; p.speed = 0; p.check = 0; audio.step(); soldier.setFacing(Math.PI / 2); }
     } else p.tired = Math.max(0, p.tired - dt * 0.12);
+    me.y = groundY(me.x);
 
-    if (p.reload > 0 && (p.reload -= dt) <= 0) {
-      const n = Math.min(PLAYER.mag - p.mag, p.reserve);
-      p.mag += n; p.reserve -= n;
-      hud.ammo(p.mag, p.reserve);
+    if (p.busy > 0 && (p.busy -= dt) <= 0) finish();
+    if (p.busy <= 0 && gear.spent) swap();
+    if (!gear.gun.mag && p.busy <= 0 && p.cool <= 0 && !p.jam) reload();
+
+    // Turnike: basılı tutulur, o sırada ateş ve doğrulma yok
+    const wrapping = controls.wrap && p.bleed > 0 && p.mode !== 'run' && p.busy <= 0;
+    if (wrapping) {
+      controls.closeSight();
+      if (!p.wrap) { soldier.tourniquet(PLAYER.wrap); audio.tourniquet(); }
+      p.wrap += dt;
+      if (p.wrap >= PLAYER.wrap) { p.bleed = 0; p.wrap = 0; learned('wrap'); }
+    } else if (p.wrap) { p.wrap = 0; soldier.cancel(); }
+    if (p.bleed > 0) {
+      if (!wrapping) p.bleed -= dt;
+      if (rnd() < dt * 5) { at.set(me.x + (rnd() - 0.5) * 0.3, me.y + 0.7, 0.1); fx.drip(at); }
+      if (p.bleed <= 0) { die('Kanaması durmadı.', null); return; }
     }
-    if (!p.mag && p.reserve && p.reload <= 0 && p.mode !== 'run') startReload();
 
-    const wants = gestures.holding(now) && p.mode !== 'run';
-    if (!wants) p.clicked = false;
-    else if (!p.mag && !p.reserve && !p.clicked) { p.clicked = true; audio.empty(); hud.ammo(0, 0); }
-    const up = wants && p.mag > 0 && p.reload <= 0 && p.stagger <= 0;
-    let state = p.mode === 'run' ? 'run' : p.mode === 'prone' ? 'prone' : 'crouch';
-    if (up) {
-      render.toPlane(gestures.aim.x, gestures.aim.y, aim);
-      soldier.aimAt(aim);
-      // Yatarken önü açıksa yerden atar, siper kapatıyorsa doğrulur
-      if (state === 'prone') { from.set(me.x, groundY(me.x) + 0.42, 0); to.set(me.x + 2.6, from.y, 0); if (covers.raycast(from, to)) p.mode = state = 'cover'; }
-      if (state !== 'prone') state = 'aim';
-      soldier.muzzle(from);
-      const ready = state === 'prone' || from.y > groundY(me.x) + COVER_TOP + 0.05;
-      p.raise = ready ? p.raise + dt : 0;
-      if (ready && p.cool <= 0 && gestures.armed(now)) shoot();
-    } else p.raise = 0;
+    // Duruş
+    const free = p.mode !== 'run' && !wrapping && p.stagger <= 0;
+    const trigger = controls.fire(now), loaded = gear.gun.mag > 0 && !p.jam && p.busy <= 0;
+    if (!trigger) p.clicked = false;
+    else if (!loaded && p.busy <= 0 && !p.clicked && p.mode !== 'run') { p.clicked = true; audio.empty(); }
+    findAim();
+    let state = p.mode === 'run' ? 'run' : 'crouch';
+    if (free && controls.stand) { state = 'aim'; learned('stand'); }
+    if (state === 'crouch') {
+      if (p.check <= 0) { p.check = 0.12; p.hole = findHole(); }
+      if (free && trigger && loaded) state = p.hole === null ? 'blind' : 'crouchAim';
+      else if (free && loaded && p.cool > -0.25 && (me.state === 'blind' || me.state === 'crouchAim')) state = me.state; // seri arasında silah inmesin
+    }
+    const gun = WEAPONS[gear.gun.weapon];
+    const optic = OPTICS[gear.sight];
+    p.open = state === 'aim' && p.busy <= 0 && controls.sighted(now) ? p.open + dt : 0;
+    p.scope = p.open > optic.open;
+    p.zoom = p.scope ? optic.zoom : 1;
+    if (p.scope) learned('sight');
+    p.lean = damp(p.lean, state === 'crouchAim' ? p.hole ?? p.lean : 0, 12, dt);
+    if (state !== me.state) { p.pose = 0; soldier.setState(state); }
     me.state = state;
-    if (soldier.state !== state) soldier.setState(state);
+    if (state === 'aim' || state === 'blind' || state === 'crouchAim') {
+      p.pose += dt;
+      soldier.aimAt(aim);
+      if (p.pose < 0.3) p.blocked = false; // silah kalkana dek namlu siperin altındadır
+      else { soldier.muzzle(spot); p.blocked = state === 'aim' && shut(spot.x, spot.y); }
+      // Roket kendi siperine dayalıyken ateşlenmez; uyarı ekranda
+      if (trigger && loaded && !(p.blocked && gear.gun.weapon === 'launcher') && p.cool <= 0 && p.pose >= (gun.pellets || gun.bloom ? PLAYER.raise : 0.35)) shoot();
+    } else { p.pose = 0; p.blocked = false; }
+    if (me.dead) return;
 
-    if (corpse?.ammo && Math.abs(corpse.x - me.x) < 0.9) {
-      p.reserve += corpse.ammo;
-      hud.ammo(p.mag, p.reserve, 3.5);
-      hud.hint(`${corpse.name} burada kaldı. ${corpse.ammo} mermisini aldın.`, 4.5);
-      corpse.ammo = 0;
-      store.write({ x: corpse.x, name: corpse.name, ammo: 0 });
-    }
-    if (me.x >= world.length) { phase = 'end'; clock = 0; hud.clear(); audio.music(null); }
+    me.suppress = Math.max(0, me.suppress - dt * (state === 'aim' || state === 'run' ? 0.12 : 0.34));
+    const holeSight = state === 'crouchAim' || (state === 'crouch' && p.hole !== null && standingCover(p.index) > 0.05);
+    hud.cross(state === 'aim' || (holeSight && !wrapping), aimSpread(gun) + 0.012 * me.suppress, p.blocked, innerHeight * 1.4, p.scope);
+    hud.wrap(p.bleed > 0 ? p.bleed / PLAYER.bleed : null, p.wrap / PLAYER.wrap);
+    const nade = threats.reach(me), pick = pickupNear();
+    hud.pads(touch, { reload: p.jam ? 'Tutukluk' : gear.canLoad && gear.gun.mag < gun.mag * 0.4 && p.busy <= 0 ? 'Şarjör' : '', wrap: p.bleed > 0 ? 'Sar' : '', use: nade ? 'Geri at' : pick ? 'Al' : '', swap: gear.back ? 'Değiştir' : '', sight: 'Nişangâh' });
+    if (pick && !nade && state !== 'aim') { const line = label(pick); at.set(pick.x, pick.y + 0.55, pick.z).project(render.camera); hud.offer(touch ? line[0].toLocaleUpperCase('tr') + line.slice(1) : `E: ${line}`, at.x / 2 + 0.5, 0.5 - at.y / 2); }
+    else hud.offer('');
   }
 
-  // ---- Olaylar ----
+  // ---- Tempo ----
+  function drop(i, weapon) {
+    const s = map.spots[clamp(i, 0, map.spots.length - 1)], way = rnd() < 0.5 ? -1 : 1;
+    // Siperin yanlarındaki ilk boş yer; üst üste binen eşya seçilemez
+    const at = [way, -way, way * 1.7, -way * 1.7].map((k) => s.x + k * (s.w / 2 + 0.3)).find((x) => props.pickups.every((k) => Math.abs(k.x - x) > 0.7)) ?? s.x;
+    props.drop({ weapon, x: at, z: 0.1 });
+  }
+  function supply(n) {
+    // Mermi hep yakında; silah iki dalgada bir, komşu siperin yanında
+    while (props.pickups.length > 7) props.take(props.pickups[0]);
+    drop(p.index + (gear.gun.reserve < WEAPONS[gear.gun.weapon].pack * 0.7 || rnd() < 0.5 ? 0 : rnd() < 0.5 ? 1 : -1), 'ammo');
+    if (n % 2 === 0) drop(p.index + (rnd() < 0.5 ? 1 : -1), nextGun());
+    if (n === force.wave || rnd() < 0.35) drop(p.index, nextOptic()); // ilki ilk dalganın sonunda mutlaka
+  }
+
   function happen(event) {
-    if (event.type === 'ghost') threats.ghost(me);
-    if (event.type === 'drone') {
-      threats.sendDrone(me, event.bombs);
-      teach('drone', 'Dron. Vur, kaç ya da çatı altına gir.', 'Dron. Vur, kaç ya da çatı altına gir.', 6);
+    if (event.type === 'wave') {
+      infantry.begin({ ...waveAt(event.n), first: event.n === force.wave });
+      allies.wave(event.n, me);
+      hud.wave(`${event.n}. dalga`);
+      if (mood.time === 'night') { render.flare(me.x + (rnd() - 0.5) * 10); audio.flare(6, 20); }
+      if (event.n === force.wave) teach('stand', 'Sağ yarıyı basılı tut: doğrul, sürükle: nişan al. Sol yarı: ateş.', 'Sağ tuş basılı: doğrul. Sol tuş: ateş. Bırak: siperlen.', 8);
     }
+    if (event.type === 'calm') { p.calm = 5; supply(event.n); }
+    if (event.type === 'drone') { threats.sendDrone(me); teach('drone', 'Dron. Vur ya da üstüne gelince kaç.', 'Dron. Vur ya da üstüne gelince kaç.', 5); }
     if (event.type === 'shell') {
-      threats.shell(event.cover === undefined ? me.x + event.at : covers.list[event.cover].x, me);
-      if (event.ranging === 1) hud.hint('Yerini buldular. Burada kalma.', 5);
-      else teach('prone', 'Aşağı kaydır: yere yat.', 'S: yere yat.', 5);
-    }
-    if (event.type === 'infantry') {
-      infantry.spawn(event.count, me, me.index >= 10 ? 3 : 2);
-      if (event.flare) { render.flare(me.x + 7); audio.flare(8); }
-      teach('fire', 'Basılı tut: doğrul ve ateş et. Bırak: siperlen.', 'Fareyi basılı tut: doğrul ve ateş et. Bırak: siperlen.', 8);
+      threats.shell(me.x + event.off * (rnd() < 0.5 ? -1 : 1), me);
+      teach('dash', 'Yerini buldular. Solda yana kaydır: siper değiştir.', 'Yerini buldular. A ya da D: siper değiştir.', 5);
     }
   }
 
   function updatePlay(dt, now) {
-    if (clock > 6 && me.index < 0) teach('dash', 'Sağa kaydır: sonraki sipere koş.', 'D: sonraki sipere koş.', 12);
-    if (clock > 3) updatePlayer(dt, now); else gestures.events.length = 0;
-    const fighting = infantry.active, sky = threats.active;
-    const event = phase === 'play' && director.update(dt, { index: me.index, busy: fighting || sky, fighting });
+    updatePlayer(dt, now);
+    if (phase !== 'play') return;
+    p.calm -= dt;
+    const event = director.update(dt, { cover: p.index, cleared: infantry.cleared });
     if (event) happen(event);
-    if (fighting && me.index >= 0 && covers.integrity(covers.list[me.index]) < 0.6) teach('melt', 'Siperin eriyor. Açılan delikten vurulursun.', 'Siperin eriyor. Açılan delikten vurulursun.', 5);
-    audio.music(phase === 'play' && (fighting || (threats.drone && threats.drone.phase !== 'ghost')) ? 'tension' : null);
-    audio.breath(Math.min(1, 0.2 + p.tired * 0.35 + (fighting || sky ? 0.2 : 0) + p.hits * 0.22));
-
-    const warn = threats.warn(me);
-    if (!warn) { hud.unmark(); return; }
-    at.set(warn.x, warn.y, 0).project(render.camera);
-    hud.mark(at.x / 2 + 0.5, 0.5 - at.y / 2, warn.urgency, warn.falls);
-  }
-
-  /** Kamera oyuncunun önünü gösterir; tehdit varken daha da açılır. */
-  let lead = 4;
-  function view() {
-    const { camera } = render;
-    me.half = Math.tan(camera.fov * Math.PI / 360) * camera.position.z * camera.aspect;
-    me.view = me.x + lead;
-    me.edge = me.x + me.half * 2 - 1.3;
+    if (standingCover(p.index) < 0.55 && p.mode !== 'run') teach('melt', 'Siperin eriyor. Solda yana kaydır: yenisine koş.', 'Siperin eriyor. A ya da D: yenisine koş.', 5);
+    audio.music(director.phase === 'wave' ? 'tension' : null);
+    audio.breath(Math.min(1, 0.15 + p.tired * 0.35 + me.suppress * 0.35 + p.hits * 0.2 + (p.bleed > 0 ? 0.15 : 0)));
+    threats.warn((x, y, z, urgency) => { at.set(x, y, z).project(render.camera); hud.mark(at.x / 2 + 0.5, 0.5 - at.y / 2, urgency); });
+    build(1);
   }
 
   // ---- Akış ----
   function update(dt) {
+    if (paused) { controls.events.length = 0; return; }
     time += dt; clock += dt;
     const now = performance.now() / 1000;
     let fade = 1, hurtGoal = 0;
+    if (chores.length && (phase === 'title' ? clock > 0.3 : phase === 'dead' && clock > 2.6)) chores.shift()();
     if (phase === 'title' || phase === 'loading') {
-      if (gestures.events.splice(0).includes('tap') && phase === 'title') begin();
+      if (controls.events.splice(0).includes('tap') && phase === 'title') begin();
     } else if (phase === 'play') {
-      // Önce yalnız nefes ve yağmur, sonra ufukta bir patlama, en son siper
-      if (clock >= 2.4 && clock - dt < 2.4) { render.horizon(me.x + 9, 1); audio.explosion(75, 1); }
-      const glimpse = clock > 2.4 ? Math.exp(-(clock - 2.4) * 2.2) * 0.75 : 0;
-      fade = Math.min(1 - glimpse, 1 - smoothstep(clock, 3.4, 8));
+      fade = 1 - smoothstep(clock, 0.05, 0.7);
       updatePlay(dt, now);
-      hurtGoal = [0, 0.42, 0.78, 1][Math.min(3, p.hits)];
+      hurtGoal = Math.max([0, 0.38, 0.7, 1][Math.min(3, p.hits)], p.bleed > 0 ? 0.5 + 0.4 * (1 - p.bleed / PLAYER.bleed) : 0);
     } else if (phase === 'dead') {
-      fade = smoothstep(clock, 1.2, 5.2); hurtGoal = 1 - smoothstep(clock, 1, 4);
-      if (clock >= 4.2 && clock - dt < 4.2) hud.card([[`${man.name}, ${man.age}. ${man.was}`], [`${metres(me.x)} metre yürüdü.`], [p.cause, 'small'], ['Yeniden dene', 'small']]);
-      const tap = gestures.events.splice(0).includes('tap');
-      if (tap && clock > 4.8) { reset(); begin(); }
-    } else if (phase === 'end') {
-      // Zafer yok: yürür, karanlık kapanır
-      p.speed = damp(p.speed, 1.25, 3, dt);
-      if (clock < 14) me.x += p.speed * dt;
-      soldier.setState('run'); me.state = 'run';
-      if (me.x - p.stepped > 0.75 && clock < 10) { p.stepped = me.x; audio.step(); }
-      fade = smoothstep(clock, 3, 11);
-      audio.breath(0.3 * (1 - smoothstep(clock, 4, 11)));
-      if (clock >= 9 && clock - dt < 9) hud.card([[`${man.name}, ${man.age}. ${man.was}`], ['160 metre yürüdü.'], ['Karşı siper boştu.', 'small'], ['Yeniden dene', 'small']]);
-      const tap = gestures.events.splice(0).includes('tap');
-      if (tap && clock > 10) { reset(); begin(); }
+      fade = 0.82 * smoothstep(clock, 0.5, 2.4); hurtGoal = 0.8 * (1 - smoothstep(clock, 0.6, 2));
+      if (clock >= 0.9 && clock - dt < 0.9) hud.card([...p.epitaph, [touch ? 'Dokun, yeniden dene' : 'Tıkla, yeniden dene', 'small']]);
+      if (controls.events.splice(0).includes('tap') && clock > 1.1) { reset(); begin(); return; }
     }
 
     p.hurt = damp(p.hurt, hurtGoal, 2.5, dt);
-    render.setHurt(p.hurt); audio.setHurt(phase === 'play' ? hurtGoal * 0.8 : 0);
+    render.setHurt(p.hurt); render.setSuppress(me.dead ? 0 : me.suppress);
+    audio.setHurt(phase === 'play' ? hurtGoal * 0.8 : 0);
     render.setFade(fade);
 
-    lead = damp(lead, infantry.active || threats.drone ? me.half - 1.4 : me.half * 0.6, 1.6, dt);
-    view();
-    const g = soldier.group.position, side = p.mode === 'run' ? lane(me.x, covers.list) : 0;
-    g.set(me.x, groundY(me.x), damp(g.z, side, 9, dt));
+    // Dürbünün nefesini render verir; burada yalnızca bastırılma ve yorgunluk eklenir
+    const sway = phase === 'play' ? (p.scope ? 0 : 0.0015) + 0.009 * me.suppress + 0.004 * p.tired + 0.002 * p.hits : 0;
+    render.setView({
+      x: me.x, y: me.y, zoom: p.zoom, optic: gear.sight, mode: me.dead ? 'dead' : me.state === 'aim' ? (p.scope ? 'scope' : 'aim') : me.state === 'run' ? 'run' : 'cover',
+      yaw: p.yaw + p.kickYaw + Math.sin(time * 1.9) * sway / p.zoom, pitch: p.pitch + p.kickPitch + Math.sin(time * 2.7 + 1) * sway / p.zoom,
+    });
+    soldier.group.position.set(me.x + p.lean, me.y, 0);
+    soldier.group.visible = !render.scoped; // göz hizasındaki kameraya kendi silahı girmesin
     soldier.update(dt);
-    infantry.update(dt, me);
-    if (phase !== 'title' && phase !== 'loading') threats.update(dt, time, me);
-    covers.update(dt);
-    fx.update(dt);
-    for (const s of world.fallen) s.group.visible = Math.abs(s.spot - me.view) < me.half + 2;
-    if (corpse) corpse.s.group.visible = Math.abs(corpse.x - me.view) < me.half + 2;
-    for (const c of covers.list) c.mesh.visible = Math.abs(c.x - me.view) < me.half + 2.5;
-    world.update(dt, time, me.x);
-    render.update(dt, time, me.view);
+    if (phase === 'play' || phase === 'dead') { infantry.update(dt, me); allies.update(dt, me); threats.update(dt, time, me); }
+    for (const r of [...rockets]) if ((r.timer -= dt) <= 0) { rockets.splice(rockets.indexOf(r), 1); blast(r.pos, 'rocket', true); }
+    for (const f of [...fuses]) if ((f.timer -= dt) <= 0) {
+      fuses.splice(fuses.indexOf(f), 1);
+      const { prop } = f;
+      props.explode(prop);
+      blast(new THREE.Vector3(prop.x, groundY(prop.x, prop.z) + 0.3, prop.z), prop.type);
+    }
+    covers.update(dt); fx.update(dt); props.update(dt);
+    for (const m of maps) for (const c of fallen.get(m)) c.s.group.visible = m === map && Math.abs(c.x - me.x) < 20;
+    map.update(dt, time, me.x);
+    render.update(dt, time);
+    audio.setFire(fires.reduce((d, f) => (f.end > time ? Math.min(d, Math.hypot(f.x - me.x, f.z)) : d), Infinity));
     audio.update(dt);
     hud.update(dt);
   }
 
+  function setPaused(on) {
+    if (paused === on || phase !== 'play') return;
+    paused = on; controls.reset();
+    hud.card(on ? [['Durdu'], ['Tıkla, devam et', 'small']] : null);
+  }
+
   reset();
-  bindInput(canvas, gestures, (type) => { touch = type === 'touch'; audio.unlock(); });
+  bindInput(canvas, controls, {
+    onGesture(kind) { touch = kind === 'touch'; audio.unlock(); if (kind === 'mouse' && !document.pointerLockElement) setPaused(false); },
+    onLock(locked) { setPaused(!locked); }, // Esc oyunu durdurur
+  });
   render.render(); // shader'lar siyah ekranda derlenir
-  audio.ready.then(() => { phase = 'title'; hud.card([['Başlamak için dokun']]); });
+  audio.ready.then(() => { phase = 'title'; clock = 0; hud.card([[touch ? 'Başlamak için dokun' : 'Başlamak için tıkla']]); });
 
   return {
-    update, draw: render.render, resize: render.resize, render, covers, infantry, threats, me, gestures, audio, fx,
+    update, draw: render.render, resize: render.resize, render, covers, props, infantry, allies, threats, me, controls, audio, fx, maps,
     held: false,
-    get phase() { return phase; }, get player() { return p; }, get clock() { return clock; }, get director() { return director; }, get corpse() { return corpse; }, get man() { return man; },
-    event: happen, hurt, blast,
-    /** Test: siper sırasına ışınlar */
-    goto(index) { const c = covers.list[index]; me.index = index; me.x = c ? stop(c) : 0; p.mode = 'cover'; },
+    get phase() { return phase; }, get player() { return p; }, get clock() { return clock; }, get director() { return director; },
+    get map() { return map; }, get mood() { return mood; }, get man() { return man; }, get aim() { return aim; }, get soldier() { return soldier; },
+    get gear() { return gear; }, pickupNear,
+    event: happen, hurt, blast, reset, begin,
   };
 }

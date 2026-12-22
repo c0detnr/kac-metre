@@ -1,10 +1,12 @@
-// Gökten gelenler: dron ve top. İkisi de önce duyulur, sonra görünür, en son vurur.
+// Gökten gelenler: dron, top, el bombası. Üçü de önce duyulur ya da görünür, sonra vurur.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { FUSE, lob } from './rules.js';
 
-const HOVER = 4.3; // yerden yükseklik; yatay telefonda kadrajın içinde
+const HOVER = 4.6; // yerden yükseklik
 const HIT_RADIUS = 0.42;
-export const WHISTLE = 2.7; // ıslıktan patlamaya (sn): en uzak siper koşusundan biraz uzun
+const GRENADES = 3;
+export const WHISTLE = 2.6; // ıslıktan patlamaya (sn): komşu sipere koşmaya yeter
 const p = new THREE.Vector3(), q = new THREE.Vector3();
 
 function buildDrone() {
@@ -26,134 +28,157 @@ function buildDrone() {
   return { group, led };
 }
 
-export function createThreats({ scene, world, covers, fx, audio, render, onBlast }) {
+/** onBlast(pos, kind): kind 'bomb' | 'crash' | 'shell' | 'grenade' */
+export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
   const { group, led } = buildDrone();
-  const bomb = new THREE.Mesh(
-    mergeGeometries([new THREE.SphereGeometry(0.055, 8, 6).scale(1, 1.5, 1), new THREE.CylinderGeometry(0.018, 0.035, 0.12, 6).translate(0, 0.12, 0)]),
-    new THREE.MeshStandardMaterial({ color: 0x2b2e24, roughness: 0.6 }),
-  );
-  bomb.castShadow = true;
-  group.visible = bomb.visible = false;
-  scene.add(group, bomb);
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2b2e24, roughness: 0.6 });
+  const shape = mergeGeometries([new THREE.SphereGeometry(0.055, 8, 6).scale(1, 1.5, 1), new THREE.CylinderGeometry(0.018, 0.035, 0.12, 6).translate(0, 0.12, 0)]);
+  const bomb = new THREE.Mesh(shape, dark);
+  const grenades = Array.from({ length: GRENADES }, () => ({ mesh: new THREE.Mesh(shape, dark), on: false, landed: false, ours: false, fuse: 0, v: new THREE.Vector3() }));
+  const all = [group, bomb, ...grenades.map((g) => g.mesh)];
+  for (const o of all) { o.visible = false; o.castShadow = true; scene.add(o); }
 
   const shells = [];
   let drone = null, falling = null;
 
-  const roofAt = (x) => world.roofs.some((r) => x > r.x0 - 0.5 && x < r.x1 + 0.5);
-
-  function ghost(player) { startDrone({ x: player.x + 75, y: 17, phase: 'ghost', bombs: 0 }); }
-  function sendDrone(player, bombs) { startDrone({ x: player.x + 42, y: 8, phase: 'approach', bombs }); }
-  function startDrone(d) {
-    drone?.sound.stop();
-    drone = { vx: 0, vy: 0, hp: 2, timer: 0, age: 0, spin: 0, ...d, sound: audio.drone() };
+  function sendDrone(player) {
+    if (drone) return;
+    drone = { x: player.x + (Math.random() - 0.5) * 16, y: 10, z: -62, vx: 0, vy: 0, vz: 0, hp: 2, timer: 0, spin: 0, lock: 0, phase: 'approach', loaded: true, sound: audio.drone() };
     group.rotation.set(0, 0, 0);
   }
 
   function shell(x, player) {
-    render.horizon(player.x + 26, 0.8); // topun ağız alevi ıslıktan önce ufukta görünür
-    shells.push({ x, timer: WHISTLE + 0.7, heard: false });
+    render.horizon(player.x + 20, 0.8); // topun ağız alevi ıslıktan önce ufukta görünür
+    shells.push({ x, z: -0.6, timer: WHISTLE + 0.6, heard: false, streak: false });
   }
 
   function endDrone() { drone.sound.stop(); drone = null; group.visible = false; }
 
-  function dropBomb() {
-    falling = { x: drone.x, y: drone.y - 0.2, v: 0 };
-    drone.bombs--; drone.phase = 'dropped'; drone.timer = 1.6; drone.vy = 0.8; // yükten kurtulunca sıçrar
-  }
-
-  function steer(d, tx, ty, max, dt) {
-    const want = THREE.MathUtils.clamp((tx - d.x) * 1.6, -max, max);
-    d.vx += THREE.MathUtils.clamp(want - d.vx, -7 * dt, 7 * dt);
-    d.vy += ((ty - d.y) * 1.5 - d.vy) * Math.min(1, dt * 3);
+  const chase = (v, d, max, dt) => v + THREE.MathUtils.clamp(THREE.MathUtils.clamp(d * 1.6, -max, max) - v, -8 * dt, 8 * dt);
+  function steer(d, x, y, z, max, dt) {
+    d.vx = chase(d.vx, x - d.x, max, dt); d.vz = chase(d.vz, z - d.z, max, dt);
+    d.vy += ((y - d.y) * 1.5 - d.vy) * Math.min(1, dt * 3);
   }
 
   function updateDrone(dt, time, player) {
-    const d = drone, ground = world.groundY(d.x), hover = world.groundY(player.x) + HOVER + Math.sin(time * 1.7) * 0.12;
-    d.timer -= dt; d.age += dt;
-    const over = Math.abs(d.x - player.x);
+    const d = drone, hover = player.y + HOVER + Math.sin(time * 1.7) * 0.12;
+    d.timer -= dt;
     switch (d.phase) {
-      case 'ghost': d.vx = -14; if (d.x < player.x - 75) return endDrone(); break;
-      case 'approach': steer(d, player.x + 6, hover, 8.5, dt); if (d.x < player.x + 6.8) { d.phase = 'look'; d.timer = 2.4; } break;
-      case 'look': steer(d, player.x + 6, hover, 3, dt); if (d.timer <= 0) { d.phase = 'hunt'; d.timer = 0; d.lock = 0; } break;
+      case 'approach': steer(d, player.x + 1.5, hover + 1, -10, 13, dt); if (d.z > -11) { d.phase = 'look'; d.timer = 2.2; } break;
+      case 'look': steer(d, player.x + 1.5, hover + 0.4, -9, 3, dt); if (d.timer <= 0) d.phase = 'hunt'; break;
       case 'hunt':
-        steer(d, player.x, hover, 3.9, dt);
+        steer(d, player.x, hover, -0.1, 4.4, dt);
         // Üstüne gelince kilitlenir; bir kez kilitlendi mi oyuncu kaçsa da olduğu yere bırakır
-        if (d.lock > 0 || over < 0.8) d.lock += dt;
-        if (d.lock > 1.1) dropBomb();
+        if (d.lock > 0 || Math.hypot(d.x - player.x, d.z) < 0.8) d.lock += dt;
+        if (d.lock > 1) {
+          falling = { x: d.x, y: d.y - 0.2, z: d.z, v: 0 };
+          d.loaded = false; d.phase = 'leave'; d.vy = 1;
+        }
         break;
-      case 'dropped':
-        steer(d, player.x, hover, 2, dt);
-        if (d.timer <= 0) d.phase = d.bombs > 0 && !player.dead ? 'hunt' : 'leave';
-        d.lock = 0;
-        break;
-      case 'leave': steer(d, d.x + 20, hover + 5, 9, dt); if (d.x > player.x + 48) return endDrone(); break;
+      case 'leave': steer(d, d.x + 3, hover + 7, -70, 12, dt); if (d.z < -58) return endDrone(); break;
       case 'fall':
         d.vy -= 9.8 * dt; d.spin += dt * 9;
-        if (Math.random() < dt * 14) fx.smoke(p.set(d.x, d.y, 0), 0.25);
-        if (d.y <= ground + 0.15) {
-          const live = d.bombs > 0;
-          onBlast(p.set(d.x, ground + 0.15, 0), live ? 'bomb' : 'crash');
+        if (Math.random() < dt * 14) fx.smoke(p.set(d.x, d.y, d.z), 0.25);
+        if (d.y <= groundY(d.x, d.z) + 0.15) {
+          onBlast(p.set(d.x, groundY(d.x, d.z) + 0.15, d.z), d.loaded ? 'bomb' : 'crash');
           return endDrone();
         }
         break;
     }
-    if (player.dead && d.phase !== 'ghost' && d.phase !== 'fall') d.phase = 'leave';
-    d.x += d.vx * dt; d.y += d.vy * dt;
-    group.position.set(d.x, d.y, 0);
-    group.rotation.set(Math.sin(time * 2.3) * 0.05 + d.spin, d.spin * 0.6, THREE.MathUtils.clamp(-d.vx * 0.05, -0.4, 0.4) + d.spin * 0.7);
-    group.visible = d.phase !== 'ghost' && Math.abs(d.x - player.view) < player.half + 1;
-    // Kilitlenince ışığı hızlanır
-    led.visible = Math.sin(time * (d.lock > 0 ? 34 : 9)) > -0.2;
-    bomb.visible = d.bombs > 0 && group.visible;
-    if (bomb.visible) bomb.position.set(d.x, d.y - 0.16, 0);
-    const dx = d.x - player.x;
-    d.sound.set(dx, Math.hypot(dx, d.y - 1), d.phase === 'fall' ? 0.15 : THREE.MathUtils.clamp(0.42 + Math.abs(d.vx) * 0.05 + d.vy * 0.2, 0, 1));
+    if (player.dead && d.phase !== 'fall') d.phase = 'leave';
+    d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+    group.position.set(d.x, d.y, d.z);
+    group.rotation.set(THREE.MathUtils.clamp(d.vz * 0.04, -0.4, 0.4) + d.spin, d.spin * 0.6, THREE.MathUtils.clamp(-d.vx * 0.05, -0.4, 0.4) + d.spin * 0.7);
+    group.visible = true;
+    led.visible = Math.sin(time * (d.lock > 0 ? 34 : 9)) > -0.2; // kilitlenince ışığı hızlanır
+    bomb.visible = d.loaded;
+    bomb.position.set(d.x, d.y - 0.16, d.z);
+    const dx = d.x - player.x, speed = Math.hypot(d.vx, d.vz);
+    d.sound.set(dx, Math.hypot(dx, d.y - 1, d.z), d.phase === 'fall' ? 0.15 : THREE.MathUtils.clamp(0.42 + speed * 0.05 + d.vy * 0.2, 0, 1));
   }
+
+  // ---- El bombası ----
+  function toss(from, x, z, ours) {
+    const g = grenades.find((k) => !k.on);
+    if (!g) return false;
+    g.on = true; g.landed = false; g.ours = ours; g.fuse = FUSE;
+    g.mesh.position.copy(from); g.mesh.visible = true;
+    lob(from, q.set(x, groundY(x, z) + 0.06, z), 0.7 + from.distanceTo(q) * 0.035, g.v);
+    return true;
+  }
+
+  function updateGrenade(g, dt, player) {
+    const o = g.mesh.position;
+    if (g.landed) { if ((g.fuse -= dt) <= 0) { burst(g); } return; }
+    g.v.y -= 9.8 * dt; o.addScaledVector(g.v, dt);
+    g.mesh.rotation.x += dt * 9; g.mesh.rotation.z += dt * 6;
+    if (o.y > groundY(o.x, o.z) + 0.06 || g.v.y > 0) return;
+    o.y = groundY(o.x, o.z) + 0.06; g.landed = true;
+    audio.impact('metal', o.x - player.x);
+    if (g.ours) burst(g); // geri atılanın süresi yolda doldu
+  }
+  function burst(g) { g.on = g.mesh.visible = false; onBlast(p.copy(g.mesh.position), 'grenade'); }
+
+  /** Oyuncunun elinin altındaki bomba */
+  const reach = (player) => grenades.find((g) => g.on && g.landed && !g.ours && Math.hypot(g.mesh.position.x - player.x, g.mesh.position.z) < 1.9) ?? null;
 
   function update(dt, time, player) {
     if (drone) updateDrone(dt, time, player);
     if (falling) {
-      falling.v += 9.8 * dt; falling.y -= falling.v * dt;
-      bomb.visible = true; bomb.position.set(falling.x, falling.y, 0);
-      const roof = roofAt(falling.x), floor = world.groundY(falling.x) + (roof ? 3.0 : 0.12);
-      if (falling.y <= floor) {
-        const x = falling.x;
+      const f = falling;
+      f.v += 9.8 * dt; f.y -= f.v * dt;
+      bomb.visible = true; bomb.position.set(f.x, f.y, f.z);
+      if (f.y <= groundY(f.x, f.z) + 0.12) {
         falling = null; bomb.visible = false;
-        onBlast(p.set(x, floor, 0), roof ? 'roof' : 'bomb');
+        onBlast(p.set(f.x, groundY(f.x, f.z) + 0.12, f.z), 'bomb');
       }
     }
+    for (const g of grenades) if (g.on) updateGrenade(g, dt, player);
     for (const s of [...shells]) {
       s.timer -= dt;
       if (!s.heard && s.timer <= WHISTLE) { s.heard = true; audio.whistle(s.x - player.x, WHISTLE); }
       if (!s.streak && s.timer < 0.13) { // düşen merminin son anı
         s.streak = true;
-        const y = world.groundY(s.x);
-        fx.tracer(p.set(s.x + 9, y + 26, -2), q.set(s.x, y + 0.2, 0));
+        fx.tracer(p.set(s.x + 3, 26, s.z - 14), q.set(s.x, groundY(s.x, s.z) + 0.2, s.z));
       }
       if (s.timer > 0) continue;
       shells.splice(shells.indexOf(s), 1);
-      onBlast(p.set(s.x, world.groundY(s.x) + 0.1, 0), 'shell');
+      onBlast(p.set(s.x, groundY(s.x, s.z) + 0.1, s.z), 'shell');
     }
   }
 
   return {
-    ghost, sendDrone, shell, update, roofAt, shells,
+    sendDrone, shell, toss, reach, update, shells, grenades,
     get drone() { return drone; },
-    get active() { return !!(drone || falling || shells.length); },
+    get free() { return grenades.filter((g) => g.on && !g.ours).length < 1; },
+    drop(g) { g.on = g.mesh.visible = false; },
     /** trace() hedefi: soldier.hitTest ile aynı biçim */
     hitTest(a, b) {
-      if (!group.visible || !drone || drone.phase === 'fall') return null;
-      const dx = b.x - a.x, dy = b.y - a.y, t = ((drone.x - a.x) * dx + (drone.y - a.y) * dy) / (dx * dx + dy * dy);
-      return t > 0 && t < 1 && Math.hypot(a.x + dx * t - drone.x, a.y + dy * t - drone.y) < HIT_RADIUS ? { part: 'drone', t } : null;
+      if (!drone || drone.phase === 'fall') return null;
+      const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+      const t = ((drone.x - a.x) * dx + (drone.y - a.y) * dy + (drone.z - a.z) * dz) / (dx * dx + dy * dy + dz * dz);
+      if (t <= 0 || t >= 1) return null;
+      return Math.hypot(a.x + dx * t - drone.x, a.y + dy * t - drone.y, a.z + dz * t - drone.z) < HIT_RADIUS ? { part: 'drone', t } : null;
     },
-    hit() { if (--drone.hp <= 0) { drone.phase = 'fall'; drone.vx *= 0.5; drone.vy = 0.5; } else drone.vy = 1.2; },
-    /** Yönü gösterilecek tehlike: { x, y, urgency, falls? } ya da null */
-    warn(player) {
-      const s = shells.find((k) => k.heard);
-      if (s) return { x: s.x, y: 9, urgency: 1 - s.timer / WHISTLE, falls: true };
-      if (drone && !['ghost', 'leave', 'fall'].includes(drone.phase) && !group.visible) return { x: drone.x, y: drone.y, urgency: 0.2 };
-      return null;
+    /** true: düştü */
+    hit(damage = 1) {
+      drone.hp -= damage;
+      if (drone.hp > 0) { drone.vy = 1.2; return false; }
+      drone.phase = 'fall'; drone.vx *= 0.5; drone.vz *= 0.5; drone.vy = 0.5;
+      return true;
     },
-    clear() { if (drone) endDrone(); falling = null; shells.length = 0; group.visible = bomb.visible = false; },
+    /** Yönü gösterilecek tehlikeler: fn(x, y, z, urgency) */
+    warn(fn) {
+      for (const s of shells) if (s.heard) fn(s.x, groundY(s.x, s.z), s.z, 1 - s.timer / WHISTLE);
+      for (const g of grenades) if (g.on && g.landed && !g.ours) fn(g.mesh.position.x, g.mesh.position.y + 0.15, g.mesh.position.z, 1 - g.fuse / FUSE);
+      if (drone && (drone.phase === 'hunt' || drone.phase === 'look')) fn(drone.x, drone.y, drone.z, drone.lock > 0 ? 0.9 : 0.2);
+      if (falling) fn(falling.x, falling.y, falling.z, 1);
+    },
+    clear() {
+      if (drone) endDrone();
+      falling = null; shells.length = 0;
+      for (const g of grenades) g.on = false;
+      for (const o of all) o.visible = false;
+    },
   };
 }

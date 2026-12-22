@@ -1,4 +1,4 @@
-// Ekrandaki yazılar. Skor ve can çubuğu yok; her şey gerektiğinde belirir ve söner.
+// Ekrandaki yazılar ve nişangâh. Can çubuğu yok; her şey gerektiğinde belirir ve söner.
 const el = (parent, className) => {
   const node = document.createElement('div');
   node.className = className;
@@ -7,40 +7,92 @@ const el = (parent, className) => {
 };
 // Yalnızca değişince DOM'a dokunur
 const text = (node, value) => { if (node.textContent !== value) node.textContent = value; };
-const show = (node, on) => { if (node.classList.contains('on') !== on) node.classList.toggle('on', on); };
+const flag = (node, name, on) => { if (node.classList.contains(name) !== on) node.classList.toggle(name, on); };
+const show = (node, on) => flag(node, 'on', on);
+const MARKS = 4;
+const BUTTONS = ['swap', 'sight', 'reload', 'wrap', 'use'];
 
-export function createHud(root) {
-  const ammo = el(root, 'ammo'), mag = el(ammo, 'mag'), reserve = el(ammo, 'reserve');
-  const hint = el(root, 'hint'), mark = el(root, 'mark'), card = el(root, 'card');
+/** onPad(name, down): telefondaki küçük düğmeler */
+export function createHud(root, onPad) {
+  const cross = el(root, 'cross'), hitMark = el(root, 'hitmark');
+  for (const side of ['l', 'r', 't', 'b']) el(cross, side);
+  const guns = el(root, 'guns'), other = el(guns, 'other'), held = el(guns, 'held');
+  const name = el(held, 'name'), mag = el(held, 'mag'), reserve = el(held, 'reserve');
+  const offer = el(root, 'offer');
+  const wave = el(root, 'wave'), hint = el(root, 'hint'), card = el(root, 'card'), pads = el(root, 'pads');
+  const marks = Array.from({ length: MARKS }, () => ({ node: el(root, 'mark'), used: false }));
+  const wrap = el(root, 'bleed');
   hint.setAttribute('role', 'status'); card.setAttribute('role', 'status');
-  let hintTime = 0, ammoTime = 0;
+  const pad = Object.fromEntries(BUTTONS.map((name) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = name; b.tabIndex = -1;
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); onPad(name, true); });
+    for (const n of ['pointerup', 'pointercancel']) b.addEventListener(n, () => onPad(name, false));
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
+    pads.append(b);
+    return [name, b];
+  }));
+  let hintTime = 0, waveTime = 0, gap = -1;
 
   return {
-    hint(line, seconds = 5) { text(hint, line); hintTime = seconds; },
+    hint(line, seconds = 4) { text(hint, line); hintTime = seconds; },
     hideHint() { hintTime = 0; },
-    ammo(inMag, left, seconds = 1.6) {
-      text(mag, String(inMag)); text(reserve, String(left));
-      ammo.classList.toggle('low', inMag <= 5);
-      ammoTime = Math.max(ammoTime, seconds);
+    wave(line, seconds = 2.6) { text(wave, line); waveTime = seconds; },
+    /** hand, back: { name, mag, reserve } | null */
+    guns(hand, back, low) {
+      text(name, hand.name); text(mag, String(hand.mag)); text(reserve, String(hand.reserve));
+      text(other, back ? `${back.name}  ${back.mag + back.reserve}` : '');
+      flag(guns, 'low', low); show(guns, true);
     },
-    /** Ortadaki yazı: satır listesi ya da null */
+    /** Yerdeki eşyanın üstündeki yazı (ekran oranı, kadraja sığar); boşsa kaybolur. */
+    offer(line, x, y) {
+      show(offer, !!line);
+      if (!line) return;
+      text(offer, line);
+      offer.style.left = `${Math.min(0.82, Math.max(0.18, x)) * 100}%`; offer.style.top = `${Math.min(0.86, Math.max(0.3, y)) * 100}%`;
+    },
+    /** spread: radyan → px. blocked: namluyla hedefin arasında kendi siperi var. scoped: işareti nişangâh çizer, yalnız uyarı kalır. */
+    cross(on, spread, blocked, pixels, scoped = false) {
+      flag(cross, 'scoped', scoped);
+      show(cross, on); flag(cross, 'blocked', blocked);
+      const g = Math.round(4 + spread * pixels);
+      if (on && g !== gap) { gap = g; cross.style.setProperty('--gap', `${g}px`); }
+    },
+    /** kind: 'hit' | 'head' | 'kill' */
+    hit(kind) {
+      hitMark.className = 'hitmark';
+      void hitMark.offsetWidth; // aynı animasyon baştan başlasın
+      hitMark.className = `hitmark go ${kind}`;
+    },
+    /** Kanama: kalan süre oranı ya da null; done: sarma oranı */
+    wrap(left, done) {
+      show(wrap, left !== null);
+      if (left !== null) wrap.style.setProperty('--done', done > 0 ? done : left);
+      flag(wrap, 'busy', done > 0);
+    },
+    /** wants: { ad: yazısı | '' } */
+    pads(touch, wants) { for (const name in pad) { const label = touch && wants[name]; show(pad[name], !!label); if (label) text(pad[name], label); } },
+    /** Ortadaki yazı: [satır, sınıf] listesi ya da null */
     card(lines) {
       if (lines) card.replaceChildren(...lines.map(([line, className]) => { const p = document.createElement('p'); p.className = className ?? ''; p.textContent = line; return p; }));
       show(card, !!lines);
     },
-    /** Tehlikenin yönü; x,y ekran oranı (0..1), dışarıdaysa kenara oturur. falls: üstten düşecek yer, ok aşağı bakar. */
-    mark(x, y, urgency, falls) {
-      const cx = Math.min(0.96, Math.max(0.04, x)), cy = Math.min(0.85, Math.max(0.09, y));
-      const angle = falls && x === cx ? Math.PI / 2 : Math.atan2((y - cy) * innerHeight, (x - cx) * innerWidth) || 0;
-      mark.style.transform = `translate(${cx * innerWidth}px, ${cy * innerHeight}px) rotate(${angle}rad)`;
-      mark.style.setProperty('--beat', `${0.9 - 0.65 * urgency}s`);
-      show(mark, true);
+    /** Tehlikenin yönü; x,y ekran oranı (0..1), dışarıdaysa kenara oturur. */
+    mark(x, y, urgency) {
+      const m = marks.find((k) => !k.used);
+      if (!m) return;
+      m.used = true;
+      const cx = Math.min(0.94, Math.max(0.06, x)), cy = Math.min(0.82, Math.max(0.1, y));
+      const angle = x === cx && y === cy ? Math.PI / 2 : Math.atan2((y - cy) * innerHeight, (x - cx) * innerWidth);
+      m.node.style.transform = `translate(${cx * innerWidth}px, ${cy * innerHeight}px) rotate(${angle}rad)`;
+      const beat = urgency > 0.66 ? 'fast' : urgency > 0.33 ? 'mid' : 'slow'; // süre her karede değişirse animasyon atlar
+      if (m.node.dataset.beat !== beat) m.node.dataset.beat = beat;
     },
-    unmark() { show(mark, false); },
     update(dt) {
-      hintTime -= dt; ammoTime -= dt;
-      show(hint, hintTime > 0); show(ammo, ammoTime > 0);
+      hintTime -= dt; waveTime -= dt;
+      show(hint, hintTime > 0); show(wave, waveTime > 0);
+      for (const m of marks) { show(m.node, m.used); m.used = false; }
     },
-    clear() { hintTime = ammoTime = 0; show(mark, false); show(card, false); this.update(0); },
+    clear() { hintTime = waveTime = 0; show(card, false); show(guns, false); show(offer, false); show(cross, false); show(wrap, false); this.pads(false, {}); this.update(0); },
   };
 }
