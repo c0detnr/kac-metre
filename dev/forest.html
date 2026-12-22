@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deneme: orman</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+<canvas></canvas>
+<script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+// ?x=64&mode=cover|aim&yaw=0&time=night&render=1 (render=1: gerçek render.js, still=1: 40 kare sonra durur)
+import * as THREE from 'three';
+import { createForest } from '../src/forest.js';
+
+const canvas = document.querySelector('canvas'), query = new URLSearchParams(location.search);
+const view = { x: Number(query.get('x') ?? 64), mode: query.get('mode') ?? 'cover', yaw: Number(query.get('yaw') ?? 0), pitch: Number(query.get('pitch') ?? 0) };
+
+function simpleRig() {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, 0.1, 300);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.9;
+  renderer.shadowMap.enabled = true;
+  scene.fog = new THREE.Fog(0x3a4646, 0, 1); // near: zaman, far: yangın titremesi (shaders.js)
+  scene.background = new THREE.Color(0x3a4646);
+  const moon = new THREE.DirectionalLight(0xa8c0d0, 1.6);
+  moon.castShadow = true;
+  moon.shadow.mapSize.set(1024, 1024);
+  moon.shadow.normalBias = 0.06; moon.shadow.bias = -0.0006;
+  Object.assign(moon.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, far: 90 });
+  scene.add(moon, moon.target, new THREE.HemisphereLight(0x7c9096, 0x2a221a, 1.3));
+  return {
+    renderer, scene, setView: (v) => Object.assign(view, v), setMood() {}, update(dt, t) {
+      const aim = view.mode === 'aim';
+      camera.fov = aim ? 40 : 50; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+      camera.position.set(view.x + (aim ? 0.55 : 0), aim ? 1.7 : 2, aim ? 1.6 : 4);
+      camera.rotation.set(view.pitch, -view.yaw, 0, 'YXZ');
+      moon.position.set(view.x - 18, 26, -34); moon.target.position.set(view.x, 0, -8);
+      scene.fog.near = t;
+    }, render: () => renderer.render(scene, camera),
+    resize() { renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight, false); },
+  };
+}
+
+const rig = query.has('render') ? (await import('../src/render.js')).createRender(canvas) : simpleRig();
+const forest = createForest(rig.scene);
+rig.setMood({ time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'fog' });
+rig.resize();
+addEventListener('resize', rig.resize);
+
+// Ormanın bıraktığı yerlere kaba vekiller: siper, düşman ağacı/kütüğü, eşya, asker
+const dark = new THREE.MeshStandardMaterial({ color: 0x1d1a17, roughness: 0.9 }), pale = new THREE.MeshStandardMaterial({ color: 0x4a3d2f, roughness: 0.9 });
+const proxies = new THREE.Group();
+rig.scene.add(proxies);
+const proxy = (geo, mat, x, y, z, rot = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = rot; m.castShadow = m.receiveShadow = true; proxies.add(m); };
+for (const c of forest.coverSpots) for (let i = 0; i < 4; i++) proxy(new THREE.CylinderGeometry(0.16, 0.16, c.w, 9).rotateZ(Math.PI / 2), pale, c.x, forest.groundY(c.x, -0.9) + 0.15 + i * 0.3, -0.9);
+for (const s of forest.enemySpots) {
+  const y = forest.groundY(s.x, s.z);
+  if (s.material === 'trunk') proxy(new THREE.CylinderGeometry(s.w * 0.36, s.w / 2, s.h, 9), dark, s.x, y + s.h / 2, s.z);
+  if (s.material === 'log') proxy(new THREE.CylinderGeometry(s.h / 2, s.h / 2, s.w, 9).rotateZ(Math.PI / 2), dark, s.x, y + s.h / 2, s.z);
+}
+for (const p of forest.props) proxy(p.type === 'vehicle' ? new THREE.BoxGeometry(4.4, 1.7, 1.9) : new THREE.BoxGeometry(0.7, 0.7, 0.5), pale, p.x, forest.groundY(p.x, p.z) + (p.type === 'vehicle' ? 0.85 : 0.35), p.z, p.rot);
+if (!query.has('bare')) proxy(new THREE.CapsuleGeometry(0.24, 0.75, 6, 14), pale, view.x, forest.groundY(view.x) + 0.6, -0.2);
+
+/** Sözleşme denetimi; hata listesi döner. */
+function check() {
+  const bad = [], { coverSpots: covers, enemySpots: enemies, obstacles, groundY } = forest, need = (ok, text) => ok || bad.push(text);
+  need(covers.length >= 16 && covers.length <= 18, `siper sayısı ${covers.length}`);
+  covers.forEach((c, i) => {
+    need(c.w >= 1.6 && c.w <= 2.4 && c.h >= 1.15 && c.h <= 1.25, `siper ölçüsü ${c.x}`);
+    if (i) { const gap = c.x - covers[i - 1].x; need(gap >= 7 && gap <= 9, `siper aralığı ${gap}`); }
+  });
+  need(covers.some((c) => c.x === forest.start), 'start siperde değil');
+  for (const s of enemies) need(s.z <= -10.5 && s.z >= -45, `düşman z ${s.z}`);
+  for (let x = 0; x < forest.length - 10; x += 5) { const n = enemies.filter((s) => s.x >= x && s.x < x + 10).length; need(n >= 3 && n <= 8, `yoğunluk x=${x}: ${n}`); }
+  for (const o of obstacles) {
+    need(!(o.z > -3 && o.z < -0.9 && o.top - groundY(o.x, o.z) > 1), `şerit önünde engel ${o.x}`);
+    need(o.z < -0.9, `kamera önünde engel ${o.x}`);
+  }
+  let lines = 0;
+  for (const c of covers) for (const s of enemies) {
+    if (Math.abs(c.x - s.x) > 15) continue;
+    lines++;
+    const y0 = groundY(c.x) + 1.5, y1 = groundY(s.x, s.z) + Math.min(s.h, 1.5);
+    for (let i = 1; i < 300; i++) {
+      const k = i / 300, x = c.x + (s.x - c.x) * k, y = y0 + (y1 - y0) * k, z = s.z * k;
+      const hit = groundY(x, z) > y ? 'zemin' : obstacles.some((o) => o.top > y && Math.hypot(o.x - x, o.z - z) < o.r) ? 'ağaç' : null;
+      if (hit) { bad.push(`görüş ${c.x} → ${s.x.toFixed(1)},${s.z.toFixed(1)}: ${hit}`); break; }
+    }
+  }
+  return { bad, lines, enemies: enemies.length, trunk: enemies.filter((s) => s.material === 'trunk').length, log: enemies.filter((s) => s.material === 'log').length, trees: obstacles.filter((o) => o.top > 50).length, midTrees: obstacles.filter((o) => o.top > 50 && o.z > -45 && o.x > -16 && o.x < 146).length, props: forest.props.length };
+}
+/** Yalnızca ormanın bütçesi (gölge dâhil). */
+function budget() {
+  const info = rig.renderer.info, out = [];
+  proxies.visible = false; info.autoReset = false;
+  for (const x of [0, 32, 64, 96, 128]) for (const yaw of [0, 0.9, -0.9]) {
+    rig.setView({ ...view, x, yaw }); forest.update(0, 1, x); for (let i = 0; i < 60; i++) rig.update(1 / 30, 1);
+    info.reset(); rig.render(); const a = [info.render.calls, info.render.triangles];
+    forest.setVisible(false); info.reset(); rig.render(); forest.setVisible(true);
+    out.push([x, yaw, a[0] - info.render.calls, a[1] - info.render.triangles]);
+  }
+  proxies.visible = true; info.autoReset = true;
+  return out;
+}
+Object.assign(window, { rig, forest, view, check, budget, THREE });
+
+let last = performance.now(), frames = 0;
+requestAnimationFrame(function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 30);
+  last = now;
+  forest.update(dt, now / 1000, view.x);
+  rig.setView(view); rig.update(dt, now / 1000); rig.render();
+  if (query.has('still') && ++frames > 40) window.ready = true; // yavaş makinede ekran görüntüsü alınabilsin
+  else requestAnimationFrame(frame);
+});
+</script>
+</html>

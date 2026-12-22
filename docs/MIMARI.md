@@ -83,3 +83,7 @@ Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 - Roketatarda `kick()` roketi gizler, `reload()` yenisini takar; pompalıda her `reload` tek fişek gösterir. Düşmanın tüfeği `'ak'`.
 - `impulse` m/s hızdır (ölümde en çok 7, kopmada 9). `sever('head')` öldürür; bacak kopunca `prone` dışındaki durumlar `crawl` olur. Hazır ceset: `die()` sonrası ~4 sn `update`.
 - Asker başına 1 çizim (gölgeyle 2); oyuncu 6,5 bin, düşman 2,8 bin üçgen. Ceset siperle çarpışmaz.
+
+## Birleştirme notları: haritalar
+- `update` her karede `focusX` almalı; uzaktaki küçük ayrıntı onunla gizlenir. Orman zemini `shaders.js`'teki çamurun `puddle` ve `wetness` değişkenlerine bağlıdır, adlarını değiştirme.
+- Orman tek başına en çok 33 çizim, 106 bin üçgen. Her haritanın `dev/` sayfasında görüş hattını denetleyen `check()` vardır; yer değiştirince çalıştır.
