@@ -62,11 +62,10 @@ Oynanış. `rules.js` saf ve testli. `window.__game` test için durumu gösterir
 Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 
 ## Birleştirme notları: render ve world
-- three.js'in sis shader'ı bütün malzemeler için değiştirildi (`src/shaders.js`); `scene.fog.near/far` zaman ve yangın titremesi taşır, dokunma. Additive malzemede `fog: false` olmalı.
-- `flash` şiddeti kandela: namlu ~50, dron bombası ~250, top mermisi ~600. Havuzda 4 ışık var.
-- Shader'lar ilk `render()`'da derlenir; bütün havuzlar ondan önce sahnede olmalı.
-- Ölçülen bütçe: ortam tek başına en çok 59 draw call, 136 bin üçgen. Telefonda ve pixelRatio 1.5'te henüz ölçülmedi.
-- Bilinen eksik: fişek altında çamur yer yer fazla parlak. Yağmur z -2.2..1.6 arasına yağmaz.
+- three.js'in sis shader'ı bütün malzemeler için değiştirildi (`src/shaders.js`); `scene.fog` zaman ve yangın titremesi taşır, dokunma. Additive malzemede `fog: false` olmalı.
+- `flash` şiddeti kandela: namlu ~50, dron bombası ~250, top mermisi ~600. Havuzda 4 ışık var. Shader'lar ilk `render()`'da derlenir; bütün havuzlar ondan önce sahnede olmalı.
+- Siper hattı tek başına en kötü 97 draw call, 175 bin üçgen: uzaktaki ceset, siper ve prop gizlenmeli.
+- `material: null` (krater) yerinde `h` çukur dibinden ölçülür. `groundY(x, z)` 74 krateri gezer; asker başına karede birkaç çağrıyı geçme.
 
 ## Birleştirme notları: covers ve fx
 - Tahtada 2, betonda 3 hücrelik boşluğu dikme/demir taşır; daha geniş boşlukta üst kısım düşer. Torbada desteksiz hücre silinmez, aşağı çöker: siper alçalır, arkasındaki üstten açıkta kalır.

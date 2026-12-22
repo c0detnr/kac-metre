@@ -21,49 +21,92 @@ const canvas = document.querySelector('canvas'), info = document.querySelector('
 const query = new URLSearchParams(location.search); // ?x=60&hud=0
 const render = createRender(canvas), world = createWorld(render.scene);
 
-const man = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.32, 6, 14), new THREE.MeshStandardMaterial({ color: 0x4c5046, roughness: 0.8 }));
-man.castShadow = man.receiveShadow = true;
-render.scene.add(man);
-for (const c of world.coverSpots) {
-  const box = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.h, 0.5), new THREE.MeshStandardMaterial({ color: { wood: 0x4d4234, sandbag: 0x5b553f, concrete: 0x55554f }[c.material], roughness: 0.9 }));
-  box.position.set(c.x, world.groundY(c.x) + c.h / 2, 0);
-  box.castShadow = box.receiveShadow = true;
-  render.scene.add(box);
+const colors = { wood: 0x4d4234, sandbag: 0x5b553f, concrete: 0x55554f };
+const add = (geo, color, x, y, z) => {
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+  mesh.position.set(x, y, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  render.scene.add(mesh);
+  return mesh;
+};
+const man = add(new THREE.CapsuleGeometry(0.24, 1.32, 6, 14), 0x4c5046, 0, 0, 0);
+for (const c of world.coverSpots) add(new THREE.BoxGeometry(c.w, c.h, 0.4), colors[c.material], c.x, world.groundY(c.x, -0.9) + c.h / 2, -0.9);
+for (const [i, e] of world.enemySpots.entries()) {
+  const y = world.groundY(e.x, e.z);
+  if (e.material) add(new THREE.BoxGeometry(e.w, e.h, 0.4), colors[e.material], e.x, y + e.h / 2, e.z);
+  if (i % 3 === 0) add(new THREE.CapsuleGeometry(0.22, 1.36, 4, 8), 0x1c1e1a, e.x + 0.3, y + 0.9, e.z - 0.6);
 }
+const propSize = { barrel: [0.58, 0.88, 0.58], crate: [0.8, 0.5, 0.5], vehicle: [1.9, 1.7, 4.2] };
+for (const p of world.props) { const s = propSize[p.type]; add(new THREE.BoxGeometry(...s), 0x5a2a1c, p.x, world.groundY(p.x, p.z) + s[1] / 2, p.z).rotation.y = p.rot; }
 
-let x = Number(query.get('x') ?? 2), hurt = 0, fade = 0;
+// render.js'in kamerası değişse de sayfa çalışsın diye kamera burada elle konur.
+const views = { cover: [0, 2, 4, 55, -0.06], aim: [0.55, 1.7, 1.6, 42, -0.01], down: [0, 2, 4, 55, -0.45], air: [0, 16, 10, 60, -0.5] };
+let x = Number(query.get('x') ?? world.start), view = query.get('view') ?? 'cover', yaw = Number(query.get('yaw') ?? 0);
 const held = new Set(), at = new THREE.Vector3();
 const keys = {
-  KeyF: () => render.flash(at.set(x + 0.9, man.position.y + 0.55, 0), 0xffb060, 50, 0.09),
-  KeyE: () => { render.flash(at.set(x + 4, 0.8, 0), 0xff7a2c, 600, 0.7); render.shake(0.8); },
+  Digit1: () => { view = 'cover'; }, Digit2: () => { view = 'aim'; }, Digit3: () => { view = 'down'; }, Digit4: () => { view = 'air'; },
+  KeyF: () => render.flash(at.set(x + 0.4, 1.5, -1.2), 0xffb060, 50, 0.09),
+  KeyE: () => { render.flash(at.set(x + 3, 0.8, -8), 0xff7a2c, 600, 0.7); render.shake(0.8); },
   KeyG: () => render.flare(x + 3),
-  KeyK: () => render.shake(0.6),
-  KeyH: () => render.setHurt(hurt = (hurt + 0.5) % 1.5),
-  KeyB: () => render.setFade(fade = 1 - fade),
 };
 addEventListener('keydown', (e) => { held.add(e.code); if (!e.repeat) keys[e.code]?.(); });
 addEventListener('keyup', (e) => held.delete(e.code));
 addEventListener('resize', render.resize);
-canvas.addEventListener('pointermove', (e) => render.toPlane(e.clientX, e.clientY, at));
 
 let last = performance.now(), frames = 0, since = last;
 function frame(now) {
-  const dt = Math.min((now - last) / 1000, 1 / 30), t = now / 1000;
+  const dt = Math.min((now - last) / 1000, 1 / 30), t = now / 1000, move = (a, b) => (held.has(a) ? 1 : 0) - (held.has(b) ? 1 : 0);
   last = now;
-  x += ((held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0)) * 6 * dt;
+  x += move('KeyD', 'KeyA') * 6 * dt;
+  yaw += move('ArrowRight', 'ArrowLeft') * dt;
   man.position.set(x, world.groundY(x) + 0.9, 0);
   world.update(dt, t, x);
-  render.update(dt, t, x + 2.5);
+  render.setView?.({ x, mode: view === 'aim' ? 'aim' : 'cover', yaw, pitch: 0 });
+  render.update(dt, t, x);
+  const [dx, y, z, fov, pitch] = views[view], camera = render.camera;
+  camera.position.set(x + dx, world.groundY(x) + y, z);
+  camera.rotation.set(pitch, -yaw, 0, 'YXZ');
+  camera.fov = fov;
+  camera.updateProjectionMatrix();
   render.render();
   frames++;
   if (now - since > 500) {
     const { calls, triangles } = render.renderer.info.render;
-    info.textContent = `x ${x.toFixed(1)}  ${Math.round(frames * 1000 / (now - since))} fps  ${calls} çizim  ${triangles} üçgen\n←→ yürü  F namlu  E patlama  G fişek  K sarsıntı  H yara  B karart`;
+    info.textContent = `x ${x.toFixed(1)}  ${Math.round(frames * 1000 / (now - since))} fps  ${calls} çizim  ${triangles} üçgen\nA/D yürü  ←→ bak  1 siper  2 omuz  3 zemin  4 hava  F namlu  E patlama  G fişek`;
     frames = 0; since = now;
   }
 }
 info.hidden = query.get('hud') === '0';
+
+/** Sözleşme denetimi: şerit eğimi ve her siperden ±12 m'deki düşman yerlerinin üstüne açık görüş. */
+function check() {
+  const { groundY, coverSpots, enemySpots } = world;
+  let slope = 0, blocked = [], tested = 0;
+  for (let i = 0; i < 160; i += 0.05) slope = Math.max(slope, Math.abs(groundY(i + 0.05) - groundY(i)) / 0.05);
+  const solid = [], ray = new THREE.Raycaster(), eye = new THREE.Vector3(), top = new THREE.Vector3();
+  render.scene.getObjectByName('trench').traverse((o) => { if (o.isMesh) solid.push(o); });
+  render.scene.updateMatrixWorld(true);
+  for (const c of coverSpots) for (const e of enemySpots) {
+    if (Math.abs(e.x - c.x) > 12) continue;
+    tested++;
+    eye.set(c.x, groundY(c.x) + 1.5, 0);
+    top.set(e.x, groundY(e.x, e.z) + e.h, e.z);
+    ray.far = eye.distanceTo(top) - 0.1;
+    ray.set(eye, top.sub(eye).normalize());
+    const hit = ray.intersectObjects(solid, false)[0];
+    if (hit) blocked.push(`${c.x}→${e.x.toFixed(1)},${e.z.toFixed(0)} @${hit.point.z.toFixed(1)}`);
+  }
+  // Kalıcı engeller: önde 1 m'yi, kameranın yerinde 0.4 m'yi geçen bir şey var mı?
+  const tall = [], down = new THREE.Vector3(0, -1, 0);
+  ray.far = Infinity;
+  for (let i = 5; i < 155; i += 0.5) for (const z of [-2.8, -2.3, -1.8, -1.3, 0, 1, 2, 3, 4, 5]) {
+    ray.set(eye.set(i, 30, z), down);
+    const h = 30 - (ray.intersectObjects(solid, false)[0]?.distance ?? 30) - groundY(i);
+    if (h > (z < 0 ? 1 : 0.4)) tall.push(`${i},${z}: ${h.toFixed(2)}`);
+  }
+  return { slope: +slope.toFixed(3), tested, blocked, tall, enemies: enemySpots.length, props: world.props.map((p) => p.type).join() };
+}
 render.renderer.setAnimationLoop(frame);
-window.__dev = { render, world, keys, setX: (v) => { x = v; } };
+window.__dev = { render, world, keys, check, stop: () => render.renderer.setAnimationLoop(null) };
 </script>
 </html>

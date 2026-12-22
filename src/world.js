@@ -1,83 +1,116 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { grimy, mudMaterial } from './shaders.js';
+import { grimy, mudMaterial, noiseTexture } from './shaders.js';
 
-const LENGTH = 160, X0 = -36, X1 = 196;
-const CHUNK = 19.4; // görünmeyen parçalar çizilmesin diye her şey x'te dilimlenir
-const CHUNKS = Math.ceil((X1 - X0) / CHUNK);
-const WALL_Z = -2.0;
+const LENGTH = 160, START = 80, X0 = -48, X1 = 208;
+const NEAR_CHUNK = 26, FAR_CHUNK = 64; // görünmeyen parçalar çizilmesin diye her şey x'te dilimlenir
+const FAR_Z = -11; // bunun ötesi gölge atmaz ve sade geometri kullanır
+const TRENCH_Z = -47; // karşı siper hattı
+const EYE_Y = 1.5, FIELD = 12; // görüş hattı denetimi: göz yüksekliği ve yandaki en uzak hedef
 const TAU = Math.PI * 2;
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
 
-const ROOFS = [{ x0: 31.5, x1: 38 }, { x0: 77, x1: 85.5 }, { x0: 122.5, x1: 129 }];
-
-const COVERS = [
-  [5, 1.3, 1.15, 'sandbag'], [14, 1.1, 1.2, 'wood'], [22.5, 1.5, 1.1, 'sandbag'], [30, 1.2, 1.25, 'concrete'],
-  [38.8, 1.2, 1.15, 'wood'], [49, 1.6, 1.1, 'sandbag'], [57, 1.0, 1.25, 'wood'], [66.5, 1.4, 1.15, 'concrete'],
-  [75.5, 1.3, 1.1, 'sandbag'], [86.5, 1.2, 1.2, 'wood'], [97.5, 1.7, 1.1, 'sandbag'], [105.5, 1.1, 1.2, 'wood'],
-  [113, 1.4, 1.2, 'concrete'], [121, 1.3, 1.15, 'sandbag'], [130.5, 1.2, 1.2, 'wood'], [141.5, 1.6, 1.15, 'sandbag'],
-  [150, 1.3, 1.25, 'concrete'],
-];
-
-// x, z, yarıçap
-const CRATERS = [
-  [2, -7, 2.6], [11, -13, 4], [19, -5.6, 1.7], [27, -10, 3], [44, -6.2, 2.4], [52, -15, 5], [61, -8, 2.8], [70, -5.4, 1.6],
-  [73, -19, 5.5], [92, -6.6, 2.7], [101, -12, 4.2], [109, -5.8, 1.9], [117, -9, 3], [134, -7, 2.8], [145, -14, 5], [155, -6, 2.2],
-];
-
-// Siper duvarı kesitleri: bitiş x'i, tür, duvar yüksekliği. Uzunluklar bilerek düzensiz.
-const WALLS = [
-  [-22, 'mud', 0.9], [-9, 'plank', 1.15], [1, 'plank', 1.3], [9.5, 'bags', 1.2], [16, 'plank', 1.05], [20.5, 'broken', 0.3], [27, 'mud', 0.95],
-  [31.5, 'iron', 1.35], [38, 'dugout', 2.3], [43, 'bags', 1.15], [48.5, 'broken', 0.35], [59, 'plank', 1.25], [64, 'mud', 0.8],
-  [71, 'iron', 1.2], [77, 'bags', 1.35], [85.5, 'dugout', 2.3], [90, 'mud', 1.0], [98, 'broken', 0.25], [107, 'plank', 1.35],
-  [111, 'iron', 1.05], [118, 'mud', 0.75], [122.5, 'plank', 1.25], [129, 'dugout', 2.3], [137, 'bags', 1.05], [142, 'broken', 0.4],
-  [153, 'plank', 1.2], [161, 'iron', 1.3], [173, 'mud', 0.9], [X1, 'plank', 1.1],
-].map(([end, type, h], i, all) => ({ x0: i ? all[i - 1][0] : X0, x1: end, type, h }));
-
-// Dünya her açılışta aynı: oyuncu yeri tanır, son ölen askerin metresi anlamlı kalır.
+// Dünya her açılışta aynı: oyuncu yeri tanır.
 let state = 20;
 const rnd = () => { state = (state + 0x6d2b79f5) | 0; let t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const range = (a, b) => a + (b - a) * rnd();
 const jit = (a) => (rnd() - 0.5) * 2 * a;
 
-function groundY(x) { // en büyük eğim ~0.12
-  return 0.16 * Math.sin(x * 0.21) + 0.09 * Math.sin(x * 0.53 + 1) + 0.028 * Math.sin(x * 1.3 + 2);
+const COVERS = [
+  [16.5, 2.0, 1.2, 'sandbag'], [24.5, 1.7, 1.2, 'wood'], [32, 2.2, 1.15, 'sandbag'], [40.5, 1.6, 1.25, 'concrete'],
+  [48, 2.1, 1.2, 'sandbag'], [56.5, 1.8, 1.2, 'wood'], [64, 2.3, 1.15, 'sandbag'], [72, 1.7, 1.2, 'wood'],
+  [80, 2.4, 1.2, 'sandbag'], [88.5, 1.7, 1.25, 'concrete'], [96, 2.0, 1.2, 'sandbag'], [103.5, 1.8, 1.2, 'wood'],
+  [112, 2.2, 1.15, 'sandbag'], [120, 1.7, 1.25, 'concrete'], [127.5, 2.1, 1.2, 'sandbag'], [136, 1.8, 1.2, 'wood'], [143.5, 2.2, 1.2, 'sandbag'],
+];
+
+// Düşman yerleri dört sırada; sıra başına ~8 m aralık, 10 m'ye toplam ~5 yer düşer.
+const ENEMIES = [];
+for (const [z, first] of [[-12, 6], [-20, 2], [-30, 8], [-42, 4]]) {
+  for (let x = first; x < 158; x += range(7, 9)) {
+    const material = [null, 'sandbag', 'wood', 'sandbag', 'concrete', 'sandbag', 'wood', null][Math.floor(rnd() * 8)];
+    // Krater: h, çukurun dibinden kenarın biraz üstüne kadar
+    ENEMIES.push({ x: x + jit(0.6), z: z + jit(1.4), w: material ? range(1.4, 2.2) : 2.2, h: material ? range(0.95, 1.15) : 0.95, material });
+  }
+}
+
+// x, z, yarıçap, derinlik
+const CRATERS = ENEMIES.filter((e) => !e.material).map((e) => [e.x, e.z, 1.7, 0.42]);
+for (let tries = 0; tries < 900 && CRATERS.length < 74; tries++) {
+  const z = -4.6 - 39 * rnd() ** 0.8, r = range(0.7, 1.3) + (rnd() < 0.35 ? range(0.6, 1.9) : 0), x = range(-25, 185);
+  if (z + r * 1.5 > -3.2) continue;
+  if (ENEMIES.some((e) => Math.hypot(e.x - x, e.z - z) < r * 1.5 + e.w / 2 + 0.3)) continue;
+  if (CRATERS.some(([cx, cz, cr]) => Math.hypot(cx - x, cz - z) < (r + cr) * 0.95)) continue;
+  CRATERS.push([x, z, r, r * range(0.26, 0.34)]);
 }
 
 function lumps(x, z) {
   return Math.sin(x * 0.83 + z * 0.41) * Math.sin(z * 0.97 - x * 0.27) * 0.5
-    + Math.sin(x * 1.9 - z * 1.3 + 2) * 0.25 + Math.sin(x * 0.31 + 4) * Math.sin(z * 0.23 + 1) * 0.7;
+    + Math.sin(x * 1.9 - z * 1.3 + 2) * 0.2 + Math.sin(x * 0.31 + 4) * Math.sin(z * 0.23 + 1) * 0.7;
 }
 
-const wallAt = (x) => WALLS.find((w) => x < w.x1) ?? WALLS.at(-1);
-
-function wallHeight(x) {
-  const w = wallAt(x), i = WALLS.indexOf(w), k = 0.6;
-  const prev = WALLS[i - 1]?.h ?? w.h, next = WALLS[i + 1]?.h ?? w.h;
-  const own = w.h + 0.09 * Math.sin(x * 1.7) + 0.05 * Math.sin(x * 4.1);
-  if (x - w.x0 < k) return lerp((prev + w.h) / 2, own, smoothstep(x - w.x0, 0, k));
-  if (w.x1 - x < k) return lerp((next + w.h) / 2, own, smoothstep(w.x1 - x, 0, k));
-  return own;
+/** Şeridin önündeki alçak toprak set; siperlerin önünde iyice alçalır ki delikten de görünsün. */
+function bank(x) {
+  let near = 1;
+  for (const [cx, w] of COVERS) near = Math.min(near, smoothstep(Math.abs(x - cx), w / 2, w / 2 + 1.3));
+  return 0.14 + near * (0.2 + 0.09 * Math.sin(x * 0.9) + 0.05 * Math.sin(x * 2.3));
 }
 
-function landY(x, z) {
-  const g = groundY(x);
-  if (z > -1.4) {
-    const front = smoothstep(z, 1.1, 3);
-    return g + front * (lumps(x, z) * 0.16 - 0.1) - smoothstep(z, 4, 14) * 0.5;
-  }
-  const broken = wallAt(x).type === 'broken';
-  const rise = smoothstep(-z, broken ? 1.4 : -WALL_Z, broken ? 3.9 : -WALL_Z + 0.28);
-  const far = smoothstep(-z, 2.6, 6);
-  let h = g + wallHeight(x) * rise + far * (lumps(x, z) * 0.42 + smoothstep(-z, 6, 70) * 1.3);
-  // Sığınağın toprağı arkaya doğru iner
-  if (h > g + 1.3) h -= (h - g - 1.2) * smoothstep(-z, 3.5, 8);
-  for (const [cx, cz, r] of CRATERS) {
-    const d = Math.hypot(x - cx, z - cz) / r;
-    if (d < 1.7) h += r * (0.16 * Math.exp(-((d - 1) ** 2) * 14) - 0.30 * smoothstep(1 - d, 0, 0.9)) * smoothstep(-z, 2.6, 4);
+function groundY(x, z = 0) { // şeritte x boyunca en büyük eğim ~0.12
+  const far = smoothstep(-z, 3, 9);
+  let h = (0.16 * Math.sin(x * 0.21) + 0.09 * Math.sin(x * 0.53 + 1) + 0.028 * Math.sin(x * 1.3 + 2)) * (1 - 0.5 * far);
+  if (z > -0.5) return h - 0.055 * Math.exp(-(((z - 0.95) / 0.22) ** 2)) + 0.07 * smoothstep(z, 1.2, 3.5) * lumps(x, z * 1.4);
+  h += bank(x) * Math.exp(-(((z + 2.35) / 0.5) ** 2));
+  h += far * lumps(x, z) * 0.2;
+  // Arazi karşıya doğru yükselir: 40 m'deki asker ufka sıkışmaz, zemin tepsi gibi görünür.
+  if (z < -8) h += 1.9 * (Math.min(-z - 8, 60) / 38) ** 1.25;
+  h += 0.75 * Math.exp(-(((z - TRENCH_Z) / 1.3) ** 2)) * (0.75 + 0.25 * Math.sin(x * 0.6) * Math.sin(x * 0.23 + 1));
+  for (const [cx, cz, r, depth] of CRATERS) {
+    const dx = x - cx, dz = z - cz;
+    if (Math.abs(dx) > r * 1.7 || Math.abs(dz) > r * 1.7) continue;
+    const d = Math.hypot(dx, dz) / r;
+    h += 0.10 * Math.min(r, 1.6) * Math.exp(-((d - 1.05) ** 2) * 16) - depth * smoothstep(1 - d, 0, 0.85);
   }
   return h;
 }
+
+// Her siperden görülmesi gereken hedeflere giden doğrular; sabit engeller bunların dışına yerleştirilir.
+const SIGHTS = COVERS.flatMap(([x]) => ENEMIES.filter((e) => Math.abs(e.x - x) <= FIELD)
+  .map((e) => ({ x, y: groundY(x) + EYE_Y, tx: e.x, ty: groundY(e.x, e.z) + e.h, tz: e.z })));
+
+/** (x, z)'ye yarıçapı ve boyu verilen bir cisim konsa hiçbir görüş hattını kesmez ve hiçbir yere değmez mi? */
+function isFree(x, z, radius, height) {
+  const top = groundY(x, z) + height;
+  return !ENEMIES.some((e) => Math.hypot(e.x - x, e.z - z) < radius + e.w / 2 + 0.3)
+    && !SIGHTS.some((s) => {
+      const near = Math.min(1, (z + radius) / s.tz), far = (z - radius) / s.tz;
+      if (near >= 1 && z + radius < s.tz) return false;
+      for (const k of [near, z / s.tz, Math.min(far, 1)]) if (k > 0 && k <= 1 && Math.abs(lerp(s.x, s.tx, k) - x) < radius + 0.25 && lerp(s.y, s.ty, k) < top) return true;
+      return false;
+    });
+}
+
+const TAKEN = [];
+/** Verilen aralıkta boş bir yer arayıp ayırır; bulamazsa null. */
+function claim(x0, x1, z0, z1, radius, height) {
+  for (let i = 0; i < 250; i++) {
+    const x = range(x0, x1), z = range(z0, z1);
+    if (isFree(x, z, radius, height) && !TAKEN.some((t) => Math.hypot(t.x - x, t.z - z) < radius + t.radius)
+      && !CRATERS.some(([cx, cz, r]) => Math.hypot(cx - x, cz - z) < r * 0.9 + radius * 0.5)) { TAKEN.push({ x, z, radius }); return { x, z }; }
+  }
+  return null;
+}
+
+
+const PROPS = [];
+for (const [type, count, z0, z1, radius, height] of [['vehicle', 4, -38, -16, 2.2, 1.9], ['barrel', 13, -43, -10, 0.5, 0.95], ['crate', 9, -43, -10, 0.55, 0.6]]) {
+  for (let i = 0; i < count; i++) {
+    const spot = claim(10 + i * 142 / count, 10 + (i + 1) * 142 / count, z0, z1, radius, height);
+    if (spot) PROPS.push({ type, x: spot.x, z: spot.z, rot: rnd() * TAU });
+  }
+}
+
+const CORPSES = [[21, 1.7, 0.4], [60.4, 2.1, 2.7], [84.2, 1.9, 3.4], [116, 1.8, 5.6]].map(([x, z, rot]) => ({ x, z, rot }));
+for (let i = 0; i < 9; i++) CORPSES.push({ x: 12 + i * 16 + jit(5), z: range(-34, -4.5), rot: rnd() * TAU });
 
 // --- dokular ---
 function canvasTexture(w, h, draw) {
@@ -141,8 +174,8 @@ function roughBox(amount, sx = 1) {
   return geo;
 }
 
-function bagGeometry() {
-  const geo = new THREE.SphereGeometry(1, 10, 6), p = geo.attributes.position;
+function bagGeometry(around, rows) {
+  const geo = new THREE.SphereGeometry(1, around, rows), p = geo.attributes.position;
   const pow = (n, e) => Math.sign(n) * Math.abs(n) ** e;
   for (let i = 0; i < p.count; i++) {
     const x = pow(p.getX(i), 0.42), y = pow(p.getY(i), 0.6), z = pow(p.getZ(i), 0.5);
@@ -154,7 +187,7 @@ function bagGeometry() {
 }
 
 function rockGeometry() {
-  const geo = new THREE.IcosahedronGeometry(0.5, 1), p = geo.attributes.position, d = new THREE.Vector3();
+  const geo = new THREE.IcosahedronGeometry(0.5, 0), p = geo.attributes.position, d = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     d.fromBufferAttribute(p, i);
     d.multiplyScalar(1 + 0.3 * Math.sin(d.x * 9 + 1) * Math.sin(d.y * 11) + 0.2 * Math.sin(d.z * 13));
@@ -172,7 +205,7 @@ function ironGeometry() {
 }
 
 /** Yanmış ağaç: dalları kırık, tepesi kopuk. Boyu yaklaşık 1; yerleştirirken ölçeklenir. */
-function treeGeometry(lean, spread) {
+function treeGeometry(lean, spread, depth = 4) {
   const parts = [], up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), m = new THREE.Matrix4(), one = new THREE.Vector3(1, 1, 1);
   const grow = (from, dir, len, radius, depth) => {
     const to = from.clone().addScaledVector(dir, len), tip = radius * (depth ? 0.66 : 0.15);
@@ -186,7 +219,7 @@ function treeGeometry(lean, spread) {
       grow(i ? from.clone().lerp(to, range(0.55, 0.95)) : to, next, len * range(0.55, 0.85), tip * (i ? 0.6 : 0.95), depth - 1);
     }
   };
-  grow(new THREE.Vector3(0, -0.04, 0), new THREE.Vector3(lean, 1, 0).normalize(), 0.36, 0.032, 4);
+  grow(new THREE.Vector3(0, -0.04, 0), new THREE.Vector3(lean, 1, 0).normalize(), 0.36, 0.032, depth);
   return mergeGeometries(parts);
 }
 
@@ -213,8 +246,27 @@ function ruinGeometry(w, h, depth, floors) {
   return mergeGeometries([front, side.toNonIndexed(), stub.toNonIndexed()]).translate(-w / 2, 0, 0);
 }
 
+/** Yanıp kömürleşmiş kamyon: kasa kaburgaları, çökük kabin, jantlar. Uzunluğu z boyunca ~5 m. */
+function wreckGeometry() {
+  const parts = [], box = (w, h, d, x, y, z, rx = 0, rz = 0) => parts.push(new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateZ(rz).translate(x, y, z).toNonIndexed());
+  for (const x of [-0.45, 0.45]) box(0.12, 0.2, 5, x, 0.62, 0);
+  box(1.9, 0.08, 2.9, 0, 0.78, -0.95, 0.02, 0.04);
+  for (let i = 0; i < 4; i++) parts.push(new THREE.TorusGeometry(0.92, 0.035, 4, 9, Math.PI * (i === 1 ? 0.55 : 1)).translate(0, 0.95, -2.2 + i * 0.85).toNonIndexed());
+  for (const x of [-0.93, 0.93]) box(0.05, 0.35, 2.8, x, 1.0, -0.95, 0, x * 0.12);
+  box(1.75, 0.75, 0.08, 0, 1.15, 0.55); // kabin arkası
+  for (const x of [-0.85, 0.85]) { box(0.08, 0.85, 0.08, x, 1.35, 1.35, -0.25); box(0.06, 0.6, 0.9, x, 0.95, 0.95, 0, x * 0.1); }
+  box(1.8, 0.06, 0.95, 0.05, 1.68, 0.95, 0.16, 0.07);
+  box(1.35, 0.5, 1.0, 0, 0.95, 1.95, 0.08);
+  box(1.8, 0.14, 0.12, 0.05, 0.55, 2.55, 0, 0.09);
+  for (const [x, z, y] of [[-0.88, 1.8, 0.36], [0.88, 1.8, 0.3], [-0.88, -1.5, 0.36], [0.88, -1.5, 0.36]]) parts.push(new THREE.CylinderGeometry(0.4, 0.4, 0.2, 12).rotateZ(Math.PI / 2 + (x > 0 ? 0.12 : 0)).translate(x, y, z).toNonIndexed());
+  return mergeGeometries(parts);
+}
+
 export function createWorld(scene) {
-  state = 20;
+  state = 77;
+  const root = new THREE.Group();
+  root.name = 'trench';
+  scene.add(root);
   const uTime = { value: 0 };
   const wood = grimy(new THREE.MeshStandardMaterial({ map: woodTexture(), color: 0x86765f, roughness: 0.82, vertexColors: true }), uTime);
   wood.bumpMap = wood.map; wood.bumpScale = 3;
@@ -223,96 +275,85 @@ export function createWorld(scene) {
   const iron = grimy(new THREE.MeshStandardMaterial({ color: 0x4a3a30, roughness: 0.6, metalness: 0.55, side: THREE.DoubleSide }), uTime);
   const char = grimy(new THREE.MeshStandardMaterial({ color: 0x16130f, roughness: 0.75 }), uTime);
   const stone = grimy(new THREE.MeshStandardMaterial({ color: 0x3c3a35, roughness: 0.85 }), uTime);
-  const mud = mudMaterial(uTime);
+  const dirt = grimy(new THREE.MeshStandardMaterial({ color: 0x2b241b, roughness: 0.6 }), uTime);
+  const ripple = noiseTexture.clone(); // aynı veri, ayrı kaydırma
+  ripple.repeat.set(2, 2);
+  const water = new THREE.MeshStandardMaterial({ color: 0x0b0d0b, roughness: 0.13, bumpMap: ripple, bumpScale: 0.6 });
 
   // Tekrarlanan parçalar: tür başına matris toplanır, sonunda dilimlenmiş InstancedMesh'e döner.
   const KINDS = {
     plank: { geo: shadeUnder(roughBox(0.05, 2), 0.4), mat: wood, cast: true },
-    log: { geo: shadeUnder(new THREE.CylinderGeometry(0.5, 0.56, 1, 9), 0.6), mat: wood, cast: true },
-    bag: { geo: shadeUnder(bagGeometry(), 0.12), mat: burlap, cast: true },
-    sheet: { geo: ironGeometry(), mat: iron, cast: true },
-    drum: { geo: new THREE.CylinderGeometry(0.5, 0.5, 1, 16), mat: iron, cast: true },
-    rock: { geo: rockGeometry(), mat: stone, cast: false },
-    clod: { geo: rockGeometry(), mat: grimy(new THREE.MeshStandardMaterial({ color: 0x2b241b, roughness: 0.6 }), uTime), cast: false },
-    treeA: { geo: treeGeometry(0.12, 0.95), mat: char, cast: false },
-    treeB: { geo: treeGeometry(-0.22, 0.75), mat: char, cast: false },
-    treeC: { geo: treeGeometry(0.05, 1.3), mat: char, cast: false },
+    log: { geo: shadeUnder(new THREE.CylinderGeometry(0.5, 0.56, 1, 8), 0.6), far: shadeUnder(new THREE.CylinderGeometry(0.5, 0.56, 1, 5, 1, true), 0.6), mat: wood, cast: true },
+    bag: { geo: shadeUnder(bagGeometry(10, 6), 0.12), far: shadeUnder(bagGeometry(7, 4), 0.12), mat: burlap, cast: true },
+    sheet: { geo: ironGeometry(), mat: iron },
+    clod: { geo: rockGeometry(), mat: dirt },
+    pool: { geo: new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2), mat: water },
+    wreck: { geo: wreckGeometry(), mat: char },
+    treeA: { geo: treeGeometry(0.12, 0.95), mat: char },
+    treeB: { geo: treeGeometry(-0.22, 0.75), mat: char },
+    treeC: { geo: treeGeometry(0.05, 1.3), mat: char },
+    treeFar: { geo: treeGeometry(0.1, 1, 3), mat: char },
   };
-  const items = Object.fromEntries(Object.keys(KINDS).map((k) => [k, []]));
+  const batches = new Map();
   const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), euler = new THREE.Euler(), size = new THREE.Vector3();
   const put = (kind, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0, shade = range(0.6, 1.15)) => {
     const matrix = new THREE.Matrix4().compose(pos.set(x, y, z), quat.setFromEuler(euler.set(rx, ry, rz)), size.set(sx, sy, sz));
-    items[kind].push({ x, matrix, shade });
+    const far = z < FAR_Z, id = `${kind} ${far ? 'far' : 'near'} ${Math.floor((x - X0) / (far ? FAR_CHUNK : NEAR_CHUNK))}`;
+    if (!batches.has(id)) batches.set(id, { kind: KINDS[kind], far, list: [] });
+    batches.get(id).list.push({ matrix, shade });
   };
   const wire = []; // tel ve kablolar: çizgi parçaları
 
-  buildGround(scene, mud);
-  for (const w of WALLS) buildWall(w, put);
-  for (const r of ROOFS) buildRoof(r, put, wire);
+  buildGround(root, mudMaterial(uTime));
   buildLane(put);
-  buildNoMansLand(put, wire);
-  buildForeground(put, wire);
-  buildRuins(scene, stone);
+  buildBank(put, wire);
+  buildField(put, wire);
+  buildEnemyLine(put, wire);
+  buildRuins(root, stone);
 
   const tint = new THREE.Color();
-  for (const [kind, { geo, mat, cast }] of Object.entries(KINDS)) {
-    for (let c = 0; c < CHUNKS; c++) {
-      const own = items[kind].filter((it) => Math.min(CHUNKS - 1, Math.floor((it.x - X0) / CHUNK)) === c);
-      if (!own.length) continue;
-      const mesh = new THREE.InstancedMesh(geo, mat, own.length);
-      own.forEach((it, i) => { mesh.setMatrixAt(i, it.matrix); mesh.setColorAt(i, tint.setScalar(it.shade)); });
-      mesh.computeBoundingSphere();
-      mesh.castShadow = cast;
-      mesh.receiveShadow = !kind.startsWith('tree');
-      scene.add(mesh);
-    }
+  for (const { kind, far, list } of batches.values()) {
+    const mesh = new THREE.InstancedMesh((far && kind.far) || kind.geo, kind.mat, list.length);
+    list.forEach((it, i) => { mesh.setMatrixAt(i, it.matrix); mesh.setColorAt(i, tint.setScalar(it.shade)); });
+    mesh.computeBoundingSphere();
+    mesh.castShadow = !far && !!kind.cast;
+    mesh.receiveShadow = !far;
+    root.add(mesh);
   }
   const wireGeo = new THREE.BufferGeometry();
   wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3));
-  const wires = new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x0b0c0b }));
-  scene.add(wires);
-
-  // Tek gaz lambası ışığı vardır, en yakın sığınağa taşınır.
-  const lamp = new THREE.PointLight(0xff9a45, 0, 9, 2);
-  const flame = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6).scale(1, 1.5, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 1.9, 0.5) }));
-  scene.add(lamp, flame);
-
-  const corpseSpots = [];
-  for (const [x, z, rot] of [[18.2, -1.15, 0.4], [26.4, 1.25, 2.7], [46.2, -1.2, 3.4], [53.5, 1.3, 0.2], [71.2, -1.1, 5.6],
-    [93.4, 1.2, 1.9], [95.1, -1.25, 3.0], [109.5, 1.3, 4.5], [117.3, -1.1, 0.9], [138.2, 1.25, 2.2], [146.4, -1.2, 5.9]]) corpseSpots.push({ x, z, rot });
-
-  function update(dt, t, focusX) {
-    uTime.value = t % 3600;
-    let near = ROOFS[0];
-    for (const r of ROOFS) if (Math.abs(r.x0 + r.x1 - 2 * focusX) < Math.abs(near.x0 + near.x1 - 2 * focusX)) near = r;
-    const x = near.x0 + (near.x1 - near.x0) * 0.42, sway = Math.sin(t * 1.4) * 0.03;
-    flame.position.set(x + sway, groundY(x) + 1.86, -1.5);
-    lamp.position.set(x + sway, groundY(x) + 1.82, -1.25);
-    lamp.intensity = 3.4 + 0.5 * Math.sin(t * 9) * Math.sin(t * 5.3) + 0.3 * Math.sin(t * 23);
-  }
-  update(0, 0, 0);
+  root.add(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x0b0c0b })));
 
   return {
+    id: 'trench',
+    name: 'Siper hattı',
     length: LENGTH,
+    start: START,
     groundY,
     coverSpots: COVERS.map(([x, w, h, material]) => ({ x, w, h, material })),
-    roofs: ROOFS.map((r) => ({ ...r })),
-    corpseSpots,
-    update,
+    enemySpots: ENEMIES.map((e) => ({ ...e })),
+    props: PROPS.map((p) => ({ ...p })),
+    corpseSpots: CORPSES.map((c) => ({ ...c })),
+    update(dt, t) {
+      uTime.value = t % 3600;
+      ripple.offset.set(t * 0.013 % 1, t * 0.021 % 1);
+    },
+    setVisible(on) { root.visible = on; },
   };
 }
 
-function buildGround(scene, material) {
-  const zs = [18, 13, 10, 8, 6.5, 5.2, 4.2, 3.4, 2.7, 2.1, 1.6, 1.1, 0.7, 0.35, 0, -0.35, -0.7, -1.1, -1.4, -1.75, -2, -2.07, -2.14, -2.21, -2.28,
-    -2.5, -2.9, -3.4, -4, -4.6, -5.3, -6, -6.8, -7.7, -8.7, -10, -11.5, -13, -15, -17.5, -20.5, -24, -29, -36, -46, -60, -80, -110];
-  const SEG = 42, step = CHUNK / SEG;
-  for (let c = 0; c < CHUNKS; c++) {
-    const position = [], normal = [], index = [], n = new THREE.Vector3();
+function buildGround(root, material) {
+  const zs = [10, 7.5, 6, 5, 4.2, 3.5, 2.9, 2.4, 2, 1.65, 1.35, 1.15, 0.95, 0.75, 0.5, 0.2, -0.2, -0.7, -1.1, -1.4, -1.65, -1.9, -2.15, -2.4, -2.65, -2.95, -3.3, -3.8];
+  while (zs.at(-1) > -48) zs.push(zs.at(-1) - clamp(-zs.at(-1) * 0.075, 0.42, 1.5));
+  zs.push(-50, -53, -57, -62, -70, -82, -110);
+  const SEG = 30, W = 19.7, step = W / SEG, count = Math.ceil((X1 - X0) / W), n = new THREE.Vector3();
+  for (let c = 0; c < count; c++) {
+    const position = [], normal = [], index = [];
     zs.forEach((z, j) => {
       for (let i = 0; i <= SEG; i++) {
-        const x = X0 + c * CHUNK + i * step, y = landY(x, z), e = 0.06;
-        position.push(x, y, z);
-        n.set(landY(x - e, z) - landY(x + e, z), 2 * e, landY(x, z - e) - landY(x, z + e)).normalize();
+        const x = X0 + c * W + i * step, e = 0.08;
+        position.push(x, groundY(x, z), z);
+        n.set(groundY(x - e, z) - groundY(x + e, z), 2 * e, groundY(x, z - e) - groundY(x, z + e)).normalize();
         normal.push(n.x, n.y, n.z);
         if (j && i) { const b = j * (SEG + 1) + i, a = b - SEG - 1; index.push(a - 1, a, b, a - 1, b, b - 1); }
       }
@@ -323,207 +364,158 @@ function buildGround(scene, material) {
     geo.setIndex(index);
     const mesh = new THREE.Mesh(geo, material);
     mesh.receiveShadow = true;
-    scene.add(mesh);
+    root.add(mesh);
   }
 }
 
 /** Yatık çuval sırası; eksikler ve kaymalarla. */
-function bagRow(put, x0, x1, y, z, missing = 0) {
+function bagRow(put, x0, x1, lift, z, missing = 0, scale = 1) {
   for (let x = x0 + range(0, 0.2); x < x1 - 0.2;) {
-    const len = range(0.48, 0.62);
-    if (rnd() >= missing) put('bag', x + len / 2, y + jit(0.015), z + jit(0.05), len * 1.09, range(0.215, 0.255), range(0.34, 0.42), jit(0.08), jit(0.14), jit(0.07));
+    const len = range(0.48, 0.62) * scale, mid = x + len / 2;
+    if (rnd() >= missing) put('bag', mid, groundY(mid, z) + lift + jit(0.015), z + jit(0.05), len * 1.09, range(0.215, 0.255) * scale, range(0.34, 0.42) * scale, jit(0.08), jit(0.14), jit(0.07));
     x += len;
   }
 }
 
-function buildWall({ x0, x1, type, h }, put) {
-  const mid = (x0 + x1) / 2;
-  if (type === 'plank') {
-    for (let x = x0 + 0.3; x < x1; x += range(1.3, 1.9)) put('log', x, groundY(x) + h * 0.5 + 0.05, WALL_Z + 0.12, 0.11, h + range(0.15, 0.55), 0.11, jit(0.05), rnd() * 3, jit(0.05));
-    for (let y = 0.1; y < h - 0.02; y += 0.205) {
-      for (let x = x0; x < x1 - 0.5;) {
-        const len = Math.min(range(1.6, 3.4), x1 - x);
-        if (rnd() > 0.09) put('plank', x + len / 2, groundY(x + len / 2) + y, WALL_Z + range(0, 0.04), len, 0.19, 0.035, jit(0.06), jit(0.012), jit(0.018));
-        x += len;
-      }
-    }
-    // Siperliğin çuvalları düzensiz kümeler hâlinde
-    for (let x = x0 + rnd(); x < x1 - 1;) {
-      const len = Math.min(range(1.2, 3.6), x1 - x), rows = 1 + Math.floor(rnd() * 2.6);
-      for (let r = 0; r < rows; r++) bagRow(put, x + r * 0.27, x + len - r * 0.27, groundY(x + len / 2) + h + 0.1 + r * 0.19, WALL_Z - 0.3, 0.05);
-      x += len + range(0.3, 1.8);
-    }
-  } else if (type === 'bags') {
-    for (let y = 0.1, r = 0; y < h + 0.25; y += 0.19, r++) {
-      const cut = r > 4 ? range(0, 1.6) : 0;
-      bagRow(put, x0 + cut + (r % 2) * 0.27, x1 - cut, groundY(mid) + y, WALL_Z + 0.14 - r * 0.035, r > 4 ? 0.2 : 0.02);
-    }
-  } else if (type === 'iron') {
-    for (let x = x0 + 0.45; x < x1 - 0.2; x += range(0.75, 0.95)) put('sheet', x, groundY(x) + h * 0.5 + jit(0.06), WALL_Z + range(0.02, 0.1), 0.98, h + 0.25, 1, -0.05 + jit(0.05), jit(0.08), jit(0.07));
-    for (let x = x0 + 0.6; x < x1; x += range(1.8, 2.6)) put('log', x, groundY(x) + h * 0.55, WALL_Z + 0.2, 0.1, h + 0.5, 0.1, jit(0.06), 0, jit(0.07));
-    bagRow(put, x0 + range(0.3, 1.5), x1 - range(0.4, 2), groundY(mid) + h + 0.16, WALL_Z - 0.28, 0.12);
-  } else if (type === 'mud') {
-    for (let x = x0 + 0.5; x < x1; x += range(0.9, 2.4)) put('log', x, groundY(x) + h * 0.45, WALL_Z + 0.1, range(0.05, 0.09), h * range(0.9, 1.5), 0.07, jit(0.14), 0, jit(0.22));
-    for (let i = 0; i < (x1 - x0) * 2; i++) { const x = range(x0, x1); put('clod', x, groundY(x) + 0.03, range(-1.95, -1.4), range(0.1, 0.35), range(0.08, 0.2), range(0.1, 0.3), rnd(), rnd() * 3); }
-    bagRow(put, mid - range(0.8, 2), mid + range(0.5, 2), groundY(mid) + h + 0.08, WALL_Z - 0.35, 0.1);
-  } else if (type === 'broken') {
-    // Çökmüş kesit: dağılmış çuval, kırık tahta, toprak
-    for (let i = 0; i < (x1 - x0) * 2.4; i++) {
-      const x = range(x0, x1), z = range(-3.4, -1.35), y = landY(x, z);
-      const pick = rnd();
-      if (pick < 0.34) put('bag', x, y + 0.06, z, 0.55, 0.18, 0.36, jit(0.4), rnd() * 3, jit(0.4));
-      else if (pick < 0.55) put('plank', x, y + range(0.05, 0.3), z, range(0.5, 1.7), 0.17, 0.035, jit(0.7), rnd() * 3, jit(0.7));
-      else put('clod', x, y + 0.03, z, range(0.15, 0.5), range(0.12, 0.3), range(0.15, 0.4), rnd(), rnd() * 3);
-    }
-    for (const x of [x0 + 0.4, x1 - 0.4]) put('log', x, groundY(x) + 0.5, WALL_Z, 0.12, 1.4, 0.12, jit(0.3), 0, x < mid ? 0.35 : -0.3);
-  }
-}
-
-function buildRoof({ x0, x1 }, put, wire) {
-  const mid = (x0 + x1) / 2, g = groundY(mid), y = g + 2.36, len = x1 - x0;
-  for (let h = 0.1; h < 2.3; h += 0.2) for (let x = x0; x < x1 - 0.3;) {
-    const l = Math.min(range(1.8, 3.2), x1 - x);
-    put('plank', x + l / 2, g + h, WALL_Z + range(0, 0.03), l, 0.19, 0.035, jit(0.04), 0, jit(0.01));
-    x += l;
-  }
-  const posts = [x0 + 0.12, mid + jit(0.5), x1 - 0.12];
-  for (const x of posts) put('log', x, groundY(x) + 1.13, -1.72, 0.17, 2.4, 0.17, 0, rnd() * 3, jit(0.02));
-  // Ön direkler yalnızca iki uçta: şeridi kapatmaz
-  for (const x of [posts[0], posts[2]]) put('log', x, groundY(x) + 1.13, 1.28, 0.16, 2.4, 0.16, 0, rnd() * 3, jit(0.03));
-  for (const z of [-1.72, 1.28]) put('log', mid, y - 0.09, z, 0.19, len + 0.5, 0.19, 0, 0, Math.PI / 2 + 0.008);
-  for (let x = x0 + 0.1; x < x1; x += 0.43) put('log', x + jit(0.05), y + 0.08, -0.25, range(0.14, 0.19), 3.6 + jit(0.12), 0.16, Math.PI / 2, 0, 0);
-  put('plank', mid, y + 0.2, -0.3, len + 0.3, 0.06, 3.5, 0, 0, 0, 0.6);
-  bagRow(put, x0 - 0.2, x1 + 0.2, y + 0.32, 1.25, 0.03);
-  bagRow(put, x0 + 0.1, x1 - 0.1, y + 0.5, 1.1, 0.12);
-  bagRow(put, x0 + range(0.6, 1.6), x1 - range(0.8, 2.2), y + 0.68, 0.95, 0.15);
-  for (let x = x0 + 0.3; x < x1; x += 0.5) put('clod', x, y + 0.42, range(-0.7, 0.4), range(0.8, 1.2), range(0.4, 0.75), 1.5, 0, rnd() * 3);
-  // İçerisi: ranza, sandık, lambanın teli
-  put('plank', x1 - 1.35, g + 0.55, -1.6, 1.9, 0.05, 0.62); put('plank', x1 - 1.35, g + 1.3, -1.6, 1.9, 0.05, 0.62);
-  for (const dx of [-2.25, -0.45]) put('plank', x1 + dx, g + 0.75, -1.32, 0.07, 1.5, 0.07);
-  put('bag', x1 - 1.4, g + 0.66, -1.6, 1.5, 0.16, 0.5, 0, 0, 0, 0.5);
-  crate(put, x0 + 1.15, g, -1.5, 0.75, 0.4);
-  const lx = x0 + len * 0.42;
-  wire.push(lx, g + 1.9, -1.5, lx, y, -1.5);
-  put('drum', lx, groundY(lx) + 1.95, -1.5, 0.12, 0.03, 0.12);
-}
-
-function crate(put, x, y, z, w, h) {
-  const ry = jit(0.3), c = Math.cos(ry), s = Math.sin(ry), shade = range(0.7, 1.1);
-  put('plank', x, y + h / 2, z, w, h, 0.42, 0, ry, 0, shade * 0.75);
-  for (const side of [-0.38, 0.38]) put('plank', x + (side * w) * c + 0.22 * s, y + h / 2, z - side * w * s + 0.22 * c, 0.07, h * 1.04, 0.03, 0, ry, 0, shade);
-}
-
+/** Yürüme şeridi ve kameranın altındaki zemin: her şey yassı, kamerayı kapatmaz. */
 function buildLane(put) {
-  // Tahta ızgara yol: yer yer batık, yer yer yok. Üstü groundY ile aynı hizada.
-  for (const [a, b] of [[-14, -3], [1, 8], [15, 19], [28, 44], [55, 63], [76, 91], [99, 108], [119, 136], [146, 158]]) {
+  for (const [a, b] of [[-4, 9], [13, 28], [31, 45], [47.5, 53], [59, 77], [79, 92], [95, 108], [113, 124], [126, 147], [151, 164]]) {
     for (let x = a; x < b; x += 0.215) {
       if (rnd() < 0.13) continue;
-      put('plank', x, groundY(x) - rnd() * 0.014, 0.05 + jit(0.05), range(0.13, 0.17), 0.04, range(1.0, 1.2), jit(0.02), jit(0.07), jit(0.05));
+      put('plank', x, groundY(x) - rnd() * 0.014, 0.1 + jit(0.06), range(0.13, 0.17), 0.04, range(1.0, 1.25), jit(0.02), jit(0.07), jit(0.05));
     }
   }
-  for (const [x, z] of [[3.4, -1.5], [12, -1.45], [25, -1.5], [51, -1.45], [68, -1.5], [103, -1.5], [115.5, -1.45], [148, -1.5]]) {
-    crate(put, x, groundY(x), z, range(0.6, 0.9), range(0.3, 0.42));
-    if (rnd() < 0.6) crate(put, x + jit(0.12), groundY(x) + 0.36, z, 0.55, 0.28);
+  for (let i = 0; i < 520; i++) { // ezik toprak ve taş
+    const x = range(-6, 166), z = rnd() < 0.5 ? range(0.7, 4.5) : range(-1.6, -0.5), s = 0.04 + 0.16 * rnd() ** 3;
+    put('clod', x, groundY(x, z) + s * 0.1, z, s * 1.4, s * 0.7, s * 1.2, rnd(), rnd() * 3);
   }
-  for (const [x, lying] of [[29.2, 0], [65.2, 1], [88, 0], [110, 1], [139.5, 0]])
-    put('drum', x, groundY(x) + (lying ? 0.27 : 0.42), -1.45, 0.56, 0.86, 0.56, lying ? Math.PI / 2 : jit(0.05), 0, lying ? 1.2 : jit(0.06));
-  // Merdivenler
-  for (const x of [10.6, 56.5, 100.5, 151]) {
-    const g = groundY(x), lean = -0.3;
-    for (const dx of [-0.2, 0.2]) put('plank', x + dx, g + 0.95, -1.68, 0.06, 2.05, 0.06, lean, 0, 0.03);
-    for (let i = 0; i < 6; i++) { const y = 0.25 + i * 0.3; put('plank', x, g + y, -1.68 + (y - 0.95) * lean + 0.02, 0.44, 0.045, 0.045, 0, 0, jit(0.05)); }
+  for (let x = 2; x < 160; x += range(4, 9)) { // yarı gömülü tahta ve boş çuval
+    const z = range(1.1, 3.4), y = groundY(x, z);
+    if (rnd() < 0.6) put('plank', x, y + 0.015, z, range(0.6, 1.6), 0.16, 0.035, Math.PI / 2 + jit(0.06), 0, rnd() * 3);
+    else put('bag', x, y + 0.03, z, 0.62, 0.11, 0.42, jit(0.1), rnd() * 3, jit(0.1));
+  }
+}
+
+/** Şeridin önündeki alçak set: yer yer tahta kaplama, çuval, kısa kazık. En çok ~0.85 m. */
+function buildBank(put, wire) {
+  for (let i = 0; i <= COVERS.length; i++) {
+    const a = i ? COVERS[i - 1][0] + 1.7 : 4, b = i < COVERS.length ? COVERS[i][0] - 1.7 : 156, kind = i % 4;
+    if (kind !== 2) {
+      for (let row = 0; row < 2; row++) for (let x = a; x < b - 0.5;) {
+        const len = Math.min(range(1.1, 2.6), b - x);
+        if (rnd() > 0.18) put('plank', x + len / 2, groundY(x + len / 2, -1.8) + 0.02 + row * 0.19, -1.78 + jit(0.03), len, 0.18, 0.035, jit(0.1), jit(0.02), jit(0.03));
+        x += len;
+      }
+      for (let x = a + 0.2; x < b; x += range(1.2, 2)) put('log', x, groundY(x, -1.7) + 0.2, -1.7, 0.09, range(0.65, 0.9), 0.09, jit(0.12), rnd() * 3, jit(0.12));
+    }
+    if (kind !== 1) {
+      const x0 = a + range(0, 1), x1 = b - range(0, 1);
+      bagRow(put, x0, x1, 0.05, -2.25, 0.04);
+      if (kind === 0) bagRow(put, x0 + 0.5, x1 - 0.9, 0.23, -2.3, 0.08);
+    } else for (let k = 0; k < 7; k++) {
+      const x = range(a, b), z = range(-2.8, -1.6);
+      put('bag', x, groundY(x, z) + 0.06, z, 0.56, 0.18, 0.36, jit(0.3), rnd() * 3, jit(0.3));
+    }
   }
 }
 
 /** Dikenli tel: gevşek helezon + dikenler. */
 function wireCoil(wire, x0, x1, z, radius) {
   let prev = null;
-  for (let a = 0; ; a += TAU / 11) {
-    const x = x0 + a * 0.052 + 0.07 * Math.sin(a * 0.37);
+  for (let a = 0; ; a += TAU / 9) {
+    const x = x0 + a * 0.066 + 0.07 * Math.sin(a * 0.37);
     if (x > x1) return;
-    const r = radius * (0.86 + 0.16 * Math.sin(a * 0.23)), base = landY(x, z);
-    const p = [x + Math.cos(a) * 0.18, base + radius * 0.8 + Math.sin(a) * r, z + Math.cos(a) * r];
+    const r = radius * (0.86 + 0.16 * Math.sin(a * 0.23));
+    const p = [x + Math.cos(a) * 0.18, groundY(x, z) + radius * 0.8 + Math.sin(a) * r, z + Math.cos(a) * r];
     if (prev) wire.push(...prev, ...p);
-    if (rnd() < 0.3) wire.push(p[0] - 0.035, p[1] - 0.03, p[2], p[0] + 0.035, p[1] + 0.03, p[2]);
+    if (z > -14 && rnd() < 0.35) wire.push(p[0] - 0.03, p[1] - 0.025, p[2], p[0] + 0.03, p[1] + 0.025, p[2]);
     prev = p;
   }
 }
 
 function sagging(wire, a, b, sag) {
-  for (let i = 0; i < 14; i++) for (const k of [i / 14, (i + 1) / 14])
+  for (let i = 0; i < 12; i++) for (const k of [i / 12, (i + 1) / 12])
     wire.push(lerp(a[0], b[0], k), lerp(a[1], b[1], k) - sag * 4 * k * (1 - k), lerp(a[2], b[2], k));
 }
 
-function buildNoMansLand(put, wire) {
-  for (const [a, b, z, r] of [[-20, -4, -4.4, 0.42], [2, 17, -4.2, 0.4], [23, 31, -4.6, 0.45], [40, 58, -4.3, 0.38], [62, 76, -4.9, 0.46],
-    [88, 104, -4.2, 0.42], [108, 121, -4.6, 0.4], [131, 152, -4.3, 0.44], [30, 70, -9.5, 0.5], [90, 135, -10.5, 0.5]]) {
-    wireCoil(wire, a, b, z, r);
-    let last = null;
-    for (let x = a; x < b; x += range(2.2, 3.6)) {
-      const y = landY(x, z), top = range(0.85, 1.25), tilt = jit(0.2);
-      put('log', x, y + top / 2 - 0.1, z, 0.07, top + 0.2, 0.07, jit(0.15), 0, tilt);
-      const p = [x - Math.sin(tilt) * top, y + top - 0.12, z];
-      if (last) sagging(wire, last, p, range(0.05, 0.25));
-      last = p;
+/** Boş arazi: su dolu çukurlar, tel, kırık ağaç, enkaz. Sabit cisimler görüş hatlarının dışına konur. */
+function buildField(put, wire) {
+  for (const [x, z, r, depth] of CRATERS) {
+    if (r > 1.25 && r !== 1.7) put('pool', x, groundY(x, z) + depth * 0.45, z, r * 0.8, 1, r * 0.8, 0, rnd() * TAU, 0, 1);
+    for (let i = 0; i < 4 + r * 3; i++) {
+      const a = rnd() * TAU, d = r * range(0.85, 1.6), cx = x + Math.cos(a) * d, cz = z + Math.sin(a) * d, s = range(0.08, 0.3);
+      put('clod', cx, groundY(cx, cz) + s * 0.1, cz, s * 1.2, s * 0.7, s, rnd(), rnd() * 3);
     }
   }
-  // Çapraz engeller
-  for (const [x, z] of [[8, -6.5], [36, -7], [47, -5], [83, -7.5], [106, -6.6], [127, -8], [140, -5.4]]) for (const [rx, rz] of [[0.75, 0.3], [-0.75, 0.3], [0.1, 1.35]])
-    put('log', x, landY(x, z) + 0.55, z, 0.11, 1.9, 0.11, rx, 0, rz, 0.5);
+  // Tel sıraları kesik kesik: görüşü kapatmaz, araziye derinlik verir
+  for (const [z, r] of [[-6.4, 0.24], [-15.8, 0.3], [-25.5, 0.32], [-36, 0.34]]) {
+    for (let x = range(-20, -10); x < 180;) {
+      const end = x + range(7, 18), zz = z + jit(0.9);
+      wireCoil(wire, x, end, zz, r);
+      let last = null;
+      for (let px = x; px < end; px += range(2.4, 3.8)) {
+        const top = range(0.55, 0.85), tilt = jit(0.25), y = groundY(px, zz);
+        if (!isFree(px, zz, 0.05, top + 0.1)) continue;
+        put('log', px, y + top / 2 - 0.1, zz, 0.06, top + 0.2, 0.06, jit(0.15), 0, tilt, 0.6);
+        const p = [px - Math.sin(tilt) * top, y + top - 0.1, zz];
+        if (last) sagging(wire, last, p, range(0.05, 0.2));
+        last = p;
+      }
+      x = end + range(2, 6);
+    }
+  }
+  for (let i = 0; i < 6; i++) { // eski enkazlar (patlamaz; patlayan araçlar props'ta)
+    const spot = claim(-5 + i * 28, 23 + i * 28, -40, -15, 1.9, 1.75);
+    if (spot) put('wreck', spot.x, groundY(spot.x, spot.z) - 0.12, spot.z, 1, 1, 1, jit(0.08), rnd() * TAU, jit(0.12), 1);
+  }
+  for (let i = 0; i < 34; i++) { // kırık gövdeler: ince, tepesiz
+    const x0 = -24 + i * 6, spot = claim(x0, x0 + 7, -43, -9, 0.22, 6);
+    if (!spot) continue;
+    const { x, z } = spot, h = range(0.9, 4.2), lean = jit(0.16);
+    if (rnd() < 0.55) {
+      put('log', x, groundY(x, z) + h / 2 - 0.15, z, range(0.2, 0.32), h, range(0.2, 0.32), jit(0.1), rnd() * 3, lean, 0.22);
+      put('log', x + jit(1.2), groundY(x, z) + 0.12, z + jit(0.8), 0.17, range(1.4, 3), 0.17, Math.PI / 2 + jit(0.06), 0, rnd() * 3, 0.22);
+    } else { const s = range(3.2, 5.5); put(['treeA', 'treeB', 'treeC'][i % 3], x, groundY(x, z), z, s, s, s, 0, rnd() * TAU, lean, 1); }
+  }
+  for (let i = 0; i < 260; i++) {
+    const x = range(-20, 180), z = range(-44, -3.4), s = 0.06 + 0.3 * rnd() ** 3;
+    put('clod', x, groundY(x, z) + s * 0.1, z, s * 1.5, s * 0.7, s, rnd(), rnd() * 3);
+  }
+}
 
-  // Ağaçlar kümeler hâlinde, araları boş
-  for (const [cx, cz, n] of [[-8, -12, 3], [7, -18, 4], [16, -8.5, 1], [25, -24, 6], [41, -11, 2], [58, -20, 5], [67, -9, 1], [79, -27, 7], [95, -14, 3],
-    [104, -8.5, 1], [116, -22, 6], [132, -12, 2], [143, -26, 6], [152, -10, 2], [168, -18, 5], [184, -13, 3]]) {
-    for (let i = 0; i < n; i++) {
-      const x = cx + jit(n * 1.5), z = cz + jit(n * 0.9), s = range(4.5, 8.5) * (rnd() < 0.2 ? 0.55 : 1);
-      put(['treeA', 'treeB', 'treeC'][Math.floor(rnd() * 3)], x, landY(x, z), z, s * range(0.85, 1.2), s, s, 0, rnd() * TAU, jit(0.12), 1);
-    }
+/** ~47 m'deki karşı siper hattı ve gerisi. */
+function buildEnemyLine(put, wire) {
+  const z = TRENCH_Z;
+  for (let x = -30; x < 190;) {
+    const len = range(4, 11), end = x + len, pick = rnd();
+    if (pick < 0.5) for (let r = 0; r < 2 + (rnd() < 0.5); r++) bagRow(put, x + r * 0.4, end - r * 0.6, 0.12 + r * 0.24, z + 0.1, 0.06, 1.35);
+    else if (pick < 0.7) for (let sx = x + 0.5; sx < end; sx += range(0.8, 1.1)) put('sheet', sx, groundY(sx, z) + 0.35, z + 0.3, 1, range(0.8, 1.2), 1, jit(0.12), jit(0.1), jit(0.14));
+    else if (pick < 0.88) for (let row = 0; row < 3; row++) put('plank', x + len / 2, groundY(x + len / 2, z) + 0.1 + row * 0.21, z + 0.35, len, 0.19, 0.05, 0, 0, jit(0.02));
+    for (let px = x; px < end; px += range(2, 4)) put('log', px, groundY(px, z) + 0.45, z + 0.4, 0.11, range(1, 1.6), 0.11, jit(0.1), 0, jit(0.15), 0.5);
+    x = end + range(0.3, 2.2);
   }
-  // Telgraf direkleri, bir kısmı devrik
+  for (let i = 0; i < 46; i++) { // arkada seyrek yanık orman
+    const x = -45 + i * 5.4 + jit(3), tz = range(-68, -50), s = range(5, 9.5);
+    put('treeFar', x, groundY(x, tz), tz, s * range(0.85, 1.2), s, s, 0, rnd() * TAU, jit(0.12), 1);
+  }
   let last = null;
-  for (const [x, tilt] of [[-18, 0.05], [-1, -0.08], [17, 0.04], [35, 0.3], [54, -0.05], [72, 0.07], [90, -0.42], [108, 0.04], [126, -0.06], [144, 0.12], [163, -0.04], [181, 0.05]]) {
-    const z = -16, y = landY(x, z), h = 7;
-    put('log', x - Math.sin(tilt) * h / 2, y + Math.cos(tilt) * h / 2, z, 0.2, h, 0.2, 0, 0, tilt, 0.35);
-    const tx = x - Math.sin(tilt) * h * 0.92, ty = y + Math.cos(tilt) * h * 0.92;
-    put('plank', tx, ty, z, 1.7, 0.12, 0.12, 0, 0.25, tilt, 0.35);
-    for (const dx of [-0.7, 0.7]) {
-      const p = [tx + dx, ty + 0.08, z + dx * 0.2];
-      if (last && Math.abs(tilt) < 0.2 && rnd() < 0.8) sagging(wire, [last[0] + dx, last[1], z], p, range(0.7, 1.6));
-    }
-    last = Math.abs(tilt) < 0.2 ? [tx, ty + 0.08] : null;
-  }
-  for (const [cx, cz, r] of CRATERS) for (let i = 0; i < 9; i++) {
-    const a = rnd() * TAU, d = r * range(0.8, 1.7), x = cx + Math.cos(a) * d, z = Math.min(-3.2, cz + Math.sin(a) * d), s = range(0.15, 0.55);
-    put('clod', x, landY(x, z) + s * 0.15, z, s, s * 0.7, s, rnd(), rnd() * 3);
+  for (let x = -40; x < 200; x += range(15, 20)) { // telgraf direkleri, bir kısmı devrik
+    const pz = -54, h = 7.5, tilt = rnd() < 0.25 ? jit(0.45) : jit(0.07), y = groundY(x, pz), tx = x - Math.sin(tilt) * h * 0.92, ty = y + Math.cos(tilt) * h * 0.92;
+    put('log', x - Math.sin(tilt) * h / 2, y + Math.cos(tilt) * h / 2, pz, 0.2, h, 0.2, 0, 0, tilt, 0.35);
+    put('plank', tx, ty, pz, 1.7, 0.13, 0.13, 0, 0.25, tilt, 0.35);
+    const upright = Math.abs(tilt) < 0.1;
+    if (last && upright) for (const dx of [-0.7, 0.7]) sagging(wire, [last[0] + dx, last[1], pz], [tx + dx, ty, pz], range(0.7, 1.6));
+    last = upright ? [tx, ty] : null;
   }
 }
 
-/** Kameraya yakın koyu silüetler. Alçak kütleler şeridin altında kalır, dikeyler incedir ve seyrektir. */
-function buildForeground(put, wire) {
-  for (const [x, z, h, tilt] of [[-6, 4.6, 1.9, 0.12], [10.2, 5, 2.3, -0.16], [18.5, 4.4, 1.5, 0.3], [35.2, 5.3, 1.1, -0.1], [44.8, 4.8, 2.5, 0.09], [61.5, 5, 1.8, -0.22],
-    [73, 4.6, 2.2, 0.14], [91.6, 5.2, 2.6, -0.07], [102, 4.5, 1.6, 0.26], [117.5, 5, 2.3, -0.13], [134, 4.7, 2, 0.18], [146.3, 5.1, 2.5, -0.09], [157, 4.6, 1.7, 0.2]]) {
-    const y = landY(x, z);
-    put('log', x, y + h / 2 - 0.2, z, 0.085, h + 0.4, 0.085, jit(0.1), rnd() * 3, tilt, 0.12);
-    const top = [x - Math.sin(tilt) * h * 0.85, y + h * 0.85, z], end = x + (rnd() < 0.5 ? -1 : 1) * range(1.8, 3);
-    sagging(wire, top, [end, landY(end, z) + 0.15, z + 0.3], 0.18);
-    if (rnd() < 0.6) wireCoil(wire, x - range(1, 2.5), x + range(1, 2.5), z, 0.27);
-  }
-  for (const [x, z, n] of [[1, 5.2, 4], [15.5, 4.8, 3], [27, 5.6, 5], [41, 5, 3], [55, 5.4, 5], [68, 4.9, 4], [80.5, 5.5, 5], [97, 5.2, 4], [112, 5, 5], [125, 5.6, 4], [141, 5.2, 5], [153, 5, 3]]) {
-    for (let r = 0; r < 2; r++) bagRow((kind, ...a) => { a[9] = 0.16; put(kind, ...a); }, x + r * 0.35, x + (n - r) * 0.55, landY(x, z) + 0.08 + r * 0.18, z, 0.15);
-  }
-  for (const [x, z] of [[6.5, 4.4], [22, 5], [49.5, 5.3], [64.5, 4.6], [87.5, 5], [106.5, 5.4], [130, 4.8]]) for (let i = 0; i < 4; i++)
-    put('plank', x + jit(0.7), landY(x, z) + range(0.05, 0.3), z + jit(0.5), range(0.7, 1.7), 0.16, 0.04, jit(0.4), jit(1), jit(0.4), 0.16);
-}
-
-function buildRuins(scene, material) {
+function buildRuins(root, material) {
   const parts = [];
-  // x, z, genişlik, yükseklik, kat
-  for (const [x, z, w, h, floors, ry] of [[-14, -46, 11, 9, 3, 0.15], [6, -58, 16, 13, 4, -0.1], [21, -38, 8, 6, 2, 0.2], [39, -66, 20, 17, 5, 0.08], [57, -44, 9, 10, 3, -0.2],
-    [70, -34, 7, 5, 1, 0.3], [84, -60, 15, 12, 4, 0], [103, -42, 11, 8, 2, 0.15], [114, -68, 9, 21, 6, 0.05], [128, -36, 8, 7, 2, -0.25], [147, -56, 18, 14, 4, 0.1], [166, -44, 10, 9, 3, -0.1], [184, -60, 17, 13, 4, 0.1]]) {
-    parts.push(ruinGeometry(w, h, w * 0.5, floors).rotateY(ry).translate(x, landY(x, z), z));
-  }
-  // Fabrika bacaları: biri sağlam, biri yarım
-  for (const [x, z, h, r] of [[30, -72, 26, 1.5], [96, -76, 15, 1.7], [155, -78, 29, 1.6]])
-    parts.push(new THREE.CylinderGeometry(r * 0.68, r, h, 12, 1).toNonIndexed().translate(x, h / 2, z));
-  scene.add(new THREE.Mesh(mergeGeometries(parts), material));
+  // x, z, genişlik, yükseklik, kat, dönüş
+  for (const [x, z, w, h, floors, ry] of [[-36, -70, 14, 10, 3, 0.1], [-14, -64, 11, 9, 3, 0.15], [6, -76, 16, 14, 4, -0.1], [24, -60, 8, 6, 2, 0.2], [39, -82, 20, 18, 5, 0.08], [57, -62, 9, 10, 3, -0.2],
+    [71, -58, 7, 5, 1, 0.3], [84, -78, 15, 13, 4, 0], [103, -61, 11, 8, 2, 0.15], [114, -84, 9, 22, 6, 0.05], [129, -59, 8, 7, 2, -0.25], [147, -74, 18, 15, 4, 0.1], [166, -63, 10, 9, 3, -0.1], [186, -78, 17, 13, 4, 0.1], [206, -66, 12, 9, 3, 0]])
+    parts.push(ruinGeometry(w, h, w * 0.5, floors).rotateY(ry).translate(x, groundY(x, z), z));
+  for (const [x, z, h, r] of [[30, -88, 27, 1.5], [96, -90, 16, 1.7], [155, -92, 30, 1.6]])
+    parts.push(new THREE.CylinderGeometry(r * 0.68, r, h, 12, 1).toNonIndexed().translate(x, h / 2 + 2, z));
+  root.add(new THREE.Mesh(mergeGeometries(parts), material));
 }
