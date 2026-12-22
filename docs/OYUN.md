@@ -15,14 +15,21 @@ Bir el 3-5 dakika. Aç, oyna, öl, tekrar bas. Hikâye, menü, yönetim yok. Ton
 - **Patlayanlar:** yakıt varili, mühimmat sandığı, araç. Yakındakileri zincirleme patlatır.
 - **İki silah:** asker aynı anda en çok 2 silah taşır (PUBG gibi). Eldeki elinde, öteki sırtında **görünür**. Değiştirince yalnızca bu ikisi arasında geçer (~0.6 sn: eldeki sırta, sırttaki ele).
 - Başlangıç: M416, ikinci yer boş. Silahlar siperlerin yanında ara sıra çıkar, ilki ilk dalgada. Boş yer varsa oraya girer; yoksa **eldekiyle** yer değiştirir, bırakılan yere düşer ve geri alınabilir. Her silah kendi mermisini taşır; eldekinin bütün mermisi bitince ötekine kendiliğinden geçilir.
-- **Silahlar:** M416 (dengeli), AUG (daha isabetli, 1.5x optik, biraz yavaş), sniper (sürgülü, dürbünlü, gövdeye tek atış, atışlar arası ~1.3 sn), makineli, pompalı, RPG (az mermi, alan hasarı). Mermi paketi eldeki ve sırttaki silahı doldurur.
+- **Silahlar:** M416 (dengeli), AUG (daha isabetli, tümleşik 1.5x, biraz yavaş), sniper (sürgülü, dürbünlü, gövdeye tek atış, atışlar arası ~1.3 sn), makineli, pompalı, RPG (az mermi, alan hasarı). Mermi paketi eldeki ve sırttaki silahı doldurur.
+- **Nişangâhlar:** yerden bulunur, eldeki silaha takılır, silahta görünür ve silahla birlikte gider. Öncekinin yerine geçer; eskisi yere düşer.
+  - **Lazer (red dot, 1x):** ince yuvarlak çerçeve, tek kırmızı nokta. En hızlı açılır.
+  - **Holo (1x):** köşeli geniş cam, kırmızı halka + nokta.
+  - **2x:** kısa tüp, kalın kenar, ince artı ve nokta.
+  - **3x:** uzun prizmatik tüp, ok ucu + mesafe çizgileri.
+  - Sniper kendi 4x dürbünüyle gelir. Uyum: M416, AUG, makineli, sniper hepsini alır; pompalı yalnızca lazer ve holo; RPG almaz. Takılı değilse gez-arpacık (AUG'un tümleşik 1.5x'i).
+- **İki nişan biçimi (PUBG gibi):** sağ tuş **basılı** = omuzdan; sağ tuşa **kısa bas** = nişangâhın içinden (gözden) bakış, tekrar basınca çömelir. Telefonda ayrı nişangâh düğmesi.
 - **Dost birlik:** cephemizde yan siperlerde 2-3 asker bizimle savaşır: siper alır, ateş eder, bastırılır, siperi eriyince yer değiştirir, vurulunca ölür ve cesedi kalır. Düşman ateşi onlarla oyuncu arasında bölünür. Skoru onlar taşımaz: isabetleri zayıf, asıl işi oyuncu yapar. Ölenin yerine en erken 2 dalga sonra yenisi koşarak gelir. Oyuncunun boş siperi kalmalı: dostun tuttuğu siper atlanır.
 - Kan, uzuv kopması (patlama ya da aynı uzva üst üste isabet), yerde kalan cesetler, sürünen yaralı.
 - Ölünce: "Danilo, 23. Fırıncıydı. / 6. dalgaya kadar dayandı." En iyi dalga küçük yazar (localStorage). Tek dokunuşla 1 sn içinde yeniden başlar.
 - Her elde harita, vakit ve hava rastgele.
 
 ## Kontrol
-- PC (pointer lock): fare nişan, sağ tuş basılı kalk, sol tuş ateş, A/D siper değiştir, R şarjör/tutukluk, F turnike, E silah al, **1 / 2 ya da tekerlek** silah değiştir.
+- PC (pointer lock): fare nişan, sağ tuş basılı kalk, sol tuş ateş, A/D siper değiştir, R şarjör/tutukluk, F turnike, E silah ya da nişangâh al, **1 / 2 ya da tekerlek** silah değiştir.
 - Telefon: sağ yarı basılı = kalk, sürükle = nişan; sol yarı basılı = ateş; sol yarıda yana kaydır = siper değiştir; gerektiğinde beliren küçük düğmeler (şarjör, turnike, al) ve hep görünen silah değiştirme düğmesi.
 
 ## Sıra

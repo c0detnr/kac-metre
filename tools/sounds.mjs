@@ -93,6 +93,7 @@ const S = {
   shot_sniper_2: [3, 0, 'brief silence, then one single bolt action sniper rifle gunshot, close, massive blast, long distant echo, just one shot, no music', 0.6],
   bolt: [1.2, 0, 'bolt action sniper rifle bolt opened, pulled back, casing ejected, pushed forward and closed, close foley, no gunshot, no music', 0.6],
   swap: [0.9, 0, 'soldier slinging one rifle on his back and grabbing another, strap and gear rattle, cloth, close foley, no gunshot, no music', 0.6],
+  attach: [0.7, 0, 'optic sight clicked and locked onto metal rifle rail, two short crisp clicks, close foley, no gunshot, no music', 0.6],
   jam: [0.8, 0, 'rifle malfunction, dull metallic click and bolt stuck, close foley, no gunshot, no music', 0.6],
   clear_jam: [1.2, 0, 'charging handle racked back and released twice on assault rifle, stuck cartridge ejected, close foley, no gunshot, no music', 0.6],
   tourniquet: [2.2, 0, 'field bandage and tourniquet strap pulled tight, velcro rip, cloth, strained quiet breath, close foley, no music', 0.5],
