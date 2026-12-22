@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deneme: konvoy</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+<canvas></canvas>
+<script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+// ?map=convoy|forest&x=64&mode=cover|aim&yaw=0&time=night&weather=rain&still=1 (still: 40 kare sonra durur)
+import * as THREE from 'three';
+import { createRender } from '../src/render.js';
+import { createCovers } from '../src/covers.js';
+import { createProps } from '../src/props.js';
+import { createSoldier } from '../src/soldier.js';
+
+const canvas = document.querySelector('canvas'), query = new URLSearchParams(location.search);
+const view = { x: Number(query.get('x') ?? 64), mode: query.get('mode') ?? 'cover', yaw: Number(query.get('yaw') ?? 0), pitch: Number(query.get('pitch') ?? 0) };
+const rig = createRender(canvas);
+const map = query.get('map') === 'forest' ? (await import('../src/forest.js')).createForest(rig.scene) : (await import('../src/convoy.js')).createConvoy(rig.scene);
+const { groundY } = map;
+view.y = groundY(view.x);
+rig.setMood({ time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'rain' });
+rig.resize();
+addEventListener('resize', rig.resize);
+
+const covers = createCovers(rig.scene, {}), props = createProps(rig.scene, { groundY });
+for (const c of map.coverSpots) if (Math.abs(c.x - view.x) < 30) covers.add({ ...c, y: groundY(c.x, -0.9) - 0.03, z: -0.9 });
+for (const s of map.enemySpots) if (s.material && Math.abs(s.x - view.x) < 45) covers.add({ ...s, y: groundY(s.x, s.z) - 0.05, coarse: true });
+for (const p of map.props) props.add(p);
+const man = createSoldier({ side: 'player', seed: 7, groundY });
+man.group.position.set(view.x, view.y, 0);
+man.setFacing(Math.PI / 2, true);
+man.setState(view.mode === 'aim' ? 'aim' : 'crouch');
+if (view.mode === 'aim') man.aimAt(new THREE.Vector3(view.x, 1, -30));
+rig.scene.add(man.group);
+const enemies = map.enemySpots.filter((s) => Math.abs(s.x - view.x) < -s.z * 0.5).slice(0, 5).map((s, i) => {
+  const e = createSoldier({ side: 'enemy', seed: 100 + i, groundY });
+  e.group.position.set(s.x, groundY(s.x, s.z - 0.75), s.z - 0.75);
+  e.setFacing(-Math.PI / 2, true); e.setState(s.material ? 'aim' : 'prone'); e.aimAt(new THREE.Vector3(view.x, 1.2, 0));
+  rig.scene.add(e.group);
+  return e;
+});
+
+const HALF = [3.1, 1.1]; // props.js araç kutusu
+function throughVehicle(ax, az, bx, bz, v) {
+  const c = Math.cos(v.rot), s = Math.sin(v.rot), px = ax - v.x, pz = az - v.z, dx = bx - ax, dz = bz - az;
+  let t0 = 0, t1 = 1;
+  [[px * c - pz * s, dx * c - dz * s], [px * s + pz * c, dx * s + dz * c]].forEach(([a, d], i) => { const p = (-HALF[i] - a) / d, q = (HALF[i] - a) / d; t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q)); });
+  return t0 <= t1;
+}
+const REACH = { vehicle: 2.6 * 1.9, crate: 2.2 * 1.9, barrel: 1.9 * 1.9 }; // game.js: BLASTS[...].size * 1.9
+/** Bu prop patlayınca tutuşan bütün prop'lar. */
+function ignite(first) {
+  const lit = new Set([first]);
+  for (const a of lit) for (const b of map.props) if (Math.hypot(a.x - b.x, a.z - b.z) < REACH[a.type]) lit.add(b);
+  return lit;
+}
+
+/** Sözleşme denetimi; bad boş olmalı. */
+function check() {
+  const bad = [], { coverSpots, enemySpots, obstacles } = map, need = (ok, text) => ok || bad.push(text), vehicles = map.props.filter((p) => p.type === 'vehicle');
+  need(coverSpots.length >= 16 && coverSpots.length <= 18, `siper sayısı ${coverSpots.length}`);
+  coverSpots.forEach((c, i) => {
+    need(c.w >= 1.6 && c.w <= 2.4 && c.h >= 1.15 && c.h <= 1.25, `siper ölçüsü ${c.x}`);
+    if (i) { const gap = c.x - coverSpots[i - 1].x; need(gap >= 7 && gap <= 9, `siper aralığı ${gap}`); }
+  });
+  need(coverSpots.some((c) => c.x === map.start), 'start siperde değil');
+  for (const s of enemySpots) need(s.z <= -10.5 && s.z >= -45, `düşman z ${s.z}`);
+  for (let x = 0; x < map.length - 10; x += 5) { const n = enemySpots.filter((s) => s.x >= x && s.x < x + 10).length; need(n >= 3 && n <= 8, `yoğunluk x=${x}: ${n}`); }
+  for (const o of obstacles) need(o.z < -3 || o.top - groundY(o.x, o.z) < 1 && o.z < -0.9, `şeritte engel ${o.x}`);
+  for (const p of map.props) { need(p.z < -3.3, `şeritte prop ${p.x}`); for (const s of enemySpots) need(Math.hypot(p.x - s.x, p.z - s.z) > 1.2, `prop düşman üstünde ${p.x}`); }
+  let lines = 0, screened = 0, fewest = 99;
+  for (const c of coverSpots) {
+    let seen = 0;
+    for (const s of enemySpots) {
+      if (Math.abs(c.x - s.x) > 15) continue;
+      lines++;
+      const y0 = groundY(c.x) + 1.5, y1 = groundY(s.x, s.z) + Math.min(s.h, 1.5), veiled = vehicles.some((v) => throughVehicle(c.x, 0, s.x, s.z, v));
+      screened += veiled;
+      if (!veiled && Math.abs(c.x - s.x) <= Math.min(13, -s.z * 0.7)) seen++; // infantry.js'in seçtiği açı
+      for (let i = 1; i < 300; i++) {
+        const k = i / 300, x = c.x + (s.x - c.x) * k, y = y0 + (y1 - y0) * k, z = s.z * k;
+        const hit = groundY(x, z) > y ? 'zemin' : obstacles.some((o) => o.top > y && Math.hypot(o.x - x, o.z - z) < o.r) ? 'engel' : null;
+        if (hit) { bad.push(`görüş ${c.x} → ${s.x.toFixed(1)},${s.z.toFixed(1)}: ${hit}`); break; }
+      }
+    }
+    fewest = Math.min(fewest, seen);
+    need(seen >= 6, `siper ${c.x} yalnızca ${seen} düşman yeri görüyor`);
+  }
+  // Zincir hangi ucundan başlarsa başlasın tamamı tutuşmalı
+  for (const chain of map.chains ?? []) for (const p of chain) need(chain.every((q) => ignite(p).has(q)), `zincir kopuk ${p.type} ${p.x.toFixed(1)},${p.z.toFixed(1)}`);
+  const count = (list, key) => list.reduce((o, v) => ({ ...o, [v[key]]: (o[v[key]] ?? 0) + 1 }), {});
+  return { bad, lines, screened, fewest, enemies: enemySpots.length, spots: count(enemySpots, 'material'), props: count(map.props, 'type'), chains: map.chains?.map((c) => c.length) };
+}
+/** Yalnızca haritanın bütçesi (gölge dâhil): x, yaw, çizim, üçgen. */
+function budget() {
+  const { info } = rig.renderer, out = [];
+  for (const x of [0, 32, 64, 96, 128]) for (const yaw of [0, 0.9, -0.9]) {
+    rig.setView({ ...view, x, yaw }); map.update(0, 1, x); for (let i = 0; i < 60; i++) rig.update(1 / 30, 1);
+    rig.render(); const a = [info.render.calls, info.render.triangles];
+    map.setVisible(false); rig.render(); map.setVisible(true);
+    out.push([x, yaw, a[0] - info.render.calls, a[1] - info.render.triangles]);
+  }
+  return out;
+}
+Object.assign(window, { rig, map, view, check, budget, props, covers, THREE });
+
+let last = performance.now(), frames = 0;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 30);
+  last = now;
+  map.update(dt, now / 1000, view.x);
+  covers.update(dt); props.update(dt); man.update(dt); for (const e of enemies) e.update(dt);
+  rig.setView(view); rig.update(dt, now / 1000); rig.render();
+  if (++frames === 40) window.ready = true;
+  if (!query.has('still') || frames < 40) requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</html>

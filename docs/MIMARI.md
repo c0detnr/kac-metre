@@ -28,7 +28,7 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 `{ list, add({ type, x, z, rot }) → prop, hitTest(from, to) → { prop, point, t } | null, explode(prop), drop({ weapon, x, z }) → pickup, take(pickup), pickups, update(dt), clear() }`
 - `type`: `'barrel' | 'crate' | 'vehicle'`. `explode` yanmış, parçalanmış hâle çevirir (`prop.dead = true`); patlama hasarını ve efekti oyun yapar. Pickup yerde/sandık üstünde okunur durur (hafif parıltı, neon değil). `weapon`: `'m416' | 'aug' | 'sniper' | 'mg' | 'shotgun' | 'launcher' | 'ammo'` (`launcher` = RPG) ya da nişangâh `'reddot' | 'holo' | 'x2' | 'x3'`; `drop` isteğe bağlı `optic` alır (silahın üstünde takılı).
 
-## Haritalar: src/world.js (siper hattı) `createWorld(scene)`, src/forest.js (orman) `createForest(scene)`
+## Haritalar: src/world.js (siper hattı) `createWorld(scene)`, src/forest.js (orman) `createForest(scene)`, src/convoy.js (konvoy) `createConvoy(scene)`
 `{ id, name, length, start, groundY(x, z = 0), coverSpots: [{x, w, h, material}], enemySpots: [{x, z, w, h, material}], props: [{type, x, z, rot}], corpseSpots: [{x, z, rot}], update(dt, t, focusX), setVisible(bool) }`
 - Oyun `start` x'inde başlar, iki yana `coverSpots` (7-9 m arayla, toplam ~17). Siperleri ve prop'ları harita çizmez, yalnızca yerlerini verir. Siper w 1.6-2.4, h 1.15-1.25.
 - Göz (x, 1.5, 0) ile her `enemySpot`'un üstü arasında kalıcı engel olmamalı. Şeritte z -0.9..-3 arasında 1 m'yi geçen sabit engel ve z 0..+5 arasında kamerayı kapatan hiçbir şey olmaz.
@@ -91,3 +91,4 @@ Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 ## Birleştirme notları: haritalar
 - `update` her karede `focusX` almalı; uzaktaki küçük ayrıntı onunla gizlenir. Orman zemini `shaders.js`'teki çamurun `puddle` ve `wetness` değişkenlerine bağlıdır, adlarını değiştirme.
 - Orman tek başına en çok 33 çizim, 106 bin üçgen. Her haritanın `dev/` sayfasında görüş hattını denetleyen `check()` vardır; yer değiştirince çalıştır.
+- Konvoy: beş patlama zinciri oyundaki tutuşma yarıçaplarına göre dizildi (araç 4,9 / sandık 4,2 / varil 3,6 m). Yarıçapı küçültürsen zincir kopar; `chains` alanıyla denetle.

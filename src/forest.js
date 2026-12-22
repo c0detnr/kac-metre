@@ -16,7 +16,7 @@ const START = 64;
 const PATHS = [{ x: 11, a: 4, p: 0.4 }, { x: 37, a: -5, p: 1.1 }, { x: 68, a: 5, p: 0.2 }, { x: 100, a: -4, p: 0.8 }, { x: 125, a: 5, p: 2 }];
 const CLEARINGS = [[22, -27, 8], [54, -36, 9], [84, -24, 7], [113, -33, 9]];
 // Araçlar patikada, burnu bize dönük: siperlerden dar görünür.
-const VEHICLES = [[1, -27, 1.35], [3, -33, 1.75]].map(([i, z, rot]) => ({ type: 'vehicle', x: pathX(PATHS[i], z), z, rot }));
+const VEHICLES = [[1, -27, -1.35], [3, -33, -1.75]].map(([i, z, rot]) => ({ type: 'vehicle', x: pathX(PATHS[i], z), z, rot }));
 const EMBERS = 6;
 
 function pathX(p, z) { return p.x + p.a * (Math.sin(-z * 0.075 + p.p) - Math.sin(p.p)); }
