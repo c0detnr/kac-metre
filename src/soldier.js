@@ -1,12 +1,12 @@
 // Asker: tek SkinnedMesh (gövde + tüfek), kodla poz, iki kemikli IK, parçacık tabanlı çöküş.
-// Tüm hesap "yerel" uzayda: asker +x'e bakar, ayak noktası orijin. Düşman x'te aynalanır.
+// Tüm hesap "yerel" uzayda: asker +x'e bakar, sağı +z, ayak noktası orijin. Dünya yönünü mesh.rotation.y verir.
 import * as THREE from 'three';
 import { Mesher, RIFLES, buildRifle, noise } from './rifle.js';
 
 // ---- Kemikler (düz hiyerarşi; hepsi mesh'in çocuğu) ----
 const BONES = ['pelvis', 'chest', 'neck', 'head',
   'upArmL', 'cutArmL', 'foreL', 'handL', 'upArmR', 'cutArmR', 'foreR', 'handR',
-  'thighL', 'cutLegL', 'shankL', 'footL', 'thighR', 'cutLegR', 'shankR', 'footR', 'gun', 'mag', 'oldMag'];
+  'thighL', 'cutLegL', 'shankL', 'footL', 'thighR', 'cutLegR', 'shankR', 'footR', 'gun', 'mag', 'oldMag', 'nade'];
 const B = Object.fromEntries(BONES.map((n, i) => [n, i]));
 const ARM = [B.upArmL, B.upArmR], LEG = [B.thighL, B.thighR];
 const LIMBS = ['armL', 'armR', 'legL', 'legR'];
@@ -14,7 +14,7 @@ const LIMBS = ['armL', 'armR', 'legL', 'legR'];
 const Y = { hip: 0.92, waist: 1.07, neck: 1.45, head: 1.64, sh: 1.42, el: 1.13, ha: 0.87, kn: 0.50, an: 0.09 };
 const SHZ = 0.185, HPZ = 0.095, L_UP = Y.sh - Y.el, L_FORE = Y.el - Y.ha, L_TH = Y.hip - Y.kn, L_SH = Y.kn - Y.an;
 const CUT_ARM = 0.16, CUT_LEG = 0.20; // eklemden kesiğe uzaklık
-const TOE = 0.16, ZB = -0.09; // ZB: gövde, silah z=0'a gelsin diye geride
+const TOE = 0.16, ZB = -0.05; // ZB: silah sağda, gövde hafif solda
 const BIND = BONES.map((n) => {
   const z = n.endsWith('L') ? -1 : 1;
   if (n === 'pelvis') return [0, Y.hip, 0];
@@ -79,9 +79,11 @@ const LOOK = {
 const MUD = new THREE.Color('#3a2f22');
 const FLESH = '#3d0f0c', CLOT = '#1c0706', BONE = '#8d8068';
 
-function getGeometry(side) {
-  if (geometries[side]) return geometries[side];
-  const m = new Mesher(), c = LOOK[side], pl = side === 'player';
+function getGeometry(side, weapon) {
+  const id = side + weapon;
+  if (geometries[id]) return geometries[id];
+  // Düşman en yakın 12 m'de görünür: ucuz geometri yeter
+  const m = new Mesher(side === 'player' ? 1 : 0.6), c = LOOK[side], pl = side === 'player';
   // Dizden aşağısı çamur
   const mud = (p, col) => { const k = THREE.MathUtils.clamp((0.62 - p.y) * 1.5 + noise(p.x * 18, p.y * 18, p.z * 18) * 0.5 - 0.25, 0, 0.8); col.lerp(MUD, k); };
   const chest = { bone: B.chest }, pel = { bone: B.pelvis };
@@ -196,7 +198,8 @@ function getGeometry(side) {
     // Eldivenli yumruk: avuç, kıvrık parmaklar, başparmak
     const g = { bone: a + 3, color: c.glove, rough: 0.9 };
     m.loft({ ...g, n: 8, rings: [[0.905, 0, z, 0.031, 0.030], [0.89, 0, z, 0.034, 0.032], [0.865, 0, z, 0.03, 0.027], [0.835, 0.002, z, 0.040, 0.025], [0.80, 0.003, z, 0.042, 0.025], [0.785, 0.003, z, 0.034, 0.02]] });
-    for (let f = 0; f < 4; f++) {
+    if (!pl) m.box(0.001, 0.795, z - sg * 0.02, 0.04, 0.022, 0.026, g);
+    else for (let f = 0; f < 4; f++) {
       const fx = 0.032 - f * 0.0205;
       m.box(fx, 0.79, z, 0.0092, 0.017, 0.024, { ...g, bevel: 0 });
       m.box(fx, 0.795, z - sg * 0.034, 0.0088, 0.021, 0.0125, { ...g, bevel: 0 });
@@ -222,14 +225,15 @@ function getGeometry(side) {
     m.loft({ ...bt, axis: 'x', bones: [l + 3], n: 8, sq: 2.4, rings: [[-0.085, 0.052, h, 0.026, 0.026], [-0.072, 0.052, h, 0.044, 0.038], [0, 0.062, h, 0.052, 0.043], [0.05, 0.058, h, 0.046, 0.045], [0.105, 0.047, h, 0.036, 0.049], [0.155, 0.043, h, 0.031, 0.044], [0.185, 0.037, h, 0.018, 0.026]] });
     m.prism([[-0.09, 0], [-0.02, 0], [-0.012, 0.009], [0.02, 0.009], [0.03, 0], [0.165, 0], [0.196, 0.012], [0.19, 0.026], [-0.092, 0.026]], h, 0.047, { ...bt, bone: l + 3, color: '#121110' });
   }
-  buildRifle(m, side, B.gun, [B.mag, B.oldMag]);
+  buildRifle(m, weapon, B.gun, [B.mag, B.oldMag]);
+  m.loft({ bone: B.nade, color: '#2f3328', rough: 0.6, n: 8, rings: [[-0.035, 0, 0, 0.015, 0.015], [-0.02, 0, 0, 0.028, 0.028], [0.015, 0, 0, 0.028, 0.028], [0.03, 0, 0, 0.012, 0.012], [0.05, 0, 0, 0.010, 0.010]] });
   // Kesik yüzeyleri yalnızca uzvu kopmuş askerde çizilir: aynı köşeler, iki ayrı dizin
   const whole = m.idx.length;
   for (const a of cuts) buildGore(...a);
   const cut = m.build(), intact = new THREE.BufferGeometry();
   for (const k in cut.attributes) intact.setAttribute(k, cut.attributes[k]);
   intact.setIndex(m.idx.slice(0, whole));
-  return (geometries[side] = { intact, cut });
+  return (geometries[id] = { intact, cut });
 }
 
 // ---- Duruşlar ----
@@ -237,14 +241,16 @@ function getGeometry(side) {
 // f?x,f?p ayak x ve burun aşağı açısı · bx,by dipçiğin omza göre yeri · ga,gr silah açısı ve yatışı
 // aw nişan ağırlığı · lw yere yapışık duruş · cw sürünme ağırlığı
 const POSES = {
-  crouch: { hx: -0.10, hy: 0.415, pp: 0.42, sp: 0.62, nk: 0.45, hd: 0.10, yaw: 0.38, hz: 0.0, fLx: 0.24, fLp: 0, fRx: -0.40, fRp: 1.05, sz: 0.05, bx: 0.05, by: -0.06, ga: -0.42, gr: 0, aw: 0, lw: 0, cw: 0 },
+  crouch: { hx: -0.24, hy: 0.415, pp: 0.40, sp: 0.55, nk: 0.50, hd: 0.12, yaw: 0.36, hz: 0.0, fLx: 0.10, fLp: 0, fRx: -0.54, fRp: 1.05, sz: 0.05, bx: 0.06, by: -0.25, ga: 0.80, gr: 0, aw: 0, lw: 0, cw: 0 },
+  crouchAim: { hx: -0.34, hy: 0.42, pp: 0.22, sp: 0.36, nk: 0.60, hd: 0.10, yaw: 0.50, hz: 0.06, fLx: 0.0, fLp: 0, fRx: -0.64, fRp: 1.05, sz: 0.05, bx: 0.075, by: 0.055, ga: 0, gr: 0, aw: 1, lw: 0, cw: 0 },
+  blind: { hx: 0.0, hy: 0.47, pp: 0.30, sp: 0.42, nk: 1.15, hd: 0.75, yaw: 0.62, hz: -0.03, fLx: 0.32, fLp: 0, fRx: -0.30, fRp: 1.0, sz: 0.05, bx: -0.02, by: 0.42, ga: -0.05, gr: 0, aw: 0.6, lw: 0, cw: 0 },
   aim: { hx: -0.05, hy: 0.862, pp: 0.08, sp: 0.24, nk: 0.60, hd: 0.10, yaw: 0.52, hz: 0.06, fLx: 0.21, fLp: 0, fRx: -0.26, fRp: 0.12, sz: 0.05, bx: 0.075, by: 0.055, ga: 0, gr: 0, aw: 1, lw: 0, cw: 0 },
   run: { hx: -0.04, hy: 0.80, pp: 0.42, sp: 0.66, nk: 0.55, hd: 0.18, yaw: 0.40, hz: 0, fLx: 0.15, fLp: 0, fRx: -0.25, fRp: 0.3, sz: 0, bx: 0.01, by: -0.12, ga: -0.36, gr: 0.15, aw: 0, lw: 0, cw: 0 },
   prone: { hx: -0.58, hy: 0.145, pp: 1.47, sp: 1.27, nk: 0.55, hd: 0.10, yaw: 0.42, hz: 0.06, fLx: -1.36, fLp: 2.65, fRx: -1.33, fRp: 2.75, sz: 0.13, bx: 0.05, by: 0.05, ga: 0.0, gr: 0, aw: 1, lw: 1, cw: 0 },
   crawl: { hx: -0.45, hy: 0.15, pp: 1.50, sp: 1.32, nk: 0.85, hd: 0.45, yaw: 0, hz: 0, fLx: -1.22, fLp: 2.7, fRx: -1.24, fRp: 2.8, sz: 0.07, bx: 0.3, by: -0.1, ga: 0.04, gr: 1.35, aw: 0, lw: 1, cw: 1 },
 };
 const KEYS = Object.keys(POSES.aim);
-const SPEED = { crouch: 8.5, aim: 10, run: 6.5, prone: 5.5, crawl: 6 }; // yay açısal hızı: ağır gövde
+const SPEED = { crouch: 8.5, crouchAim: 8.5, blind: 8, aim: 10, run: 6.5, prone: 5.5, crawl: 6 }; // yay açısal hızı: ağır gövde
 
 // ---- Parçacıklar ----
 const N = { waist: 0, hipL: 1, hipR: 2, shL: 3, shR: 4, head: 5, elL: 6, elR: 7, haL: 8, haR: 9, knL: 10, knR: 11, anL: 12, anR: 13, toL: 14, toR: 15, cAL: 16, cAR: 17, cLL: 18, cLR: 19, butt: 20, muz: 21, magp: 22 };
@@ -280,6 +286,7 @@ const _a = V(), _b = V(), _d = V(), _e = V(), _x = V(), _y = V(), _z = V(), _t =
 const H = V(), W = V(), NK = V(), cR = V(), cF = V(), cU = V(), pR = V(), pU = V(), pF = V(), wristT = V(), handDir = V(), gunP = V();
 const HT = [V(), V()], HD = [V(), V()];
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _eu = new THREE.Euler();
+const FACES = new Set(['aim', 'crouchAim', 'blind', 'prone']); // aimAt gövdeyi de döndürür
 const Zp = new THREE.Vector3(0, 0, 1), Xp = new THREE.Vector3(1, 0, 0), ONE = new THREE.Vector3(1, 1, 1), IDQ = new THREE.Quaternion();
 const { clamp, lerp } = THREE.MathUtils;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -297,39 +304,36 @@ function ik(A, T, l1, l2, pole, mid) {
   mid.copy(A).addScaledVector(_d, u).addScaledVector(_e, Math.sqrt(Math.max(0, l1 * l1 - u * u)));
 }
 
-// Doğru parçasının (2B) kapsüle giriş oranı; değmiyorsa 2
-function capsule(px, py, dx, dy, A, C, r) {
-  const ex = C.x - A.x, ey = C.y - A.y, l2 = ex * ex + ey * ey;
-  const near = (qx, qy) => { const k = l2 ? clamp(((qx - A.x) * ex + (qy - A.y) * ey) / l2, 0, 1) : 0; return Math.hypot(qx - A.x - ex * k, qy - A.y - ey * k); };
-  if (near(px, py) <= r) return 0;
+// Doğru parçasının (o + t·d) kapsüle giriş oranı; değmiyorsa 2
+function capsule(o, d, A, C, r) {
+  _x.subVectors(C, A); _y.subVectors(o, A);
+  const bb = _x.lengthSq(), k0 = bb ? clamp(_y.dot(_x) / bb, 0, 1) : 0;
+  if (_z.copy(_y).addScaledVector(_x, -k0).lengthSq() <= r * r) return 0;
+  const dd = d.lengthSq();
+  if (!dd) return 2;
   let best = 2;
-  const a = dx * dx + dy * dy;
-  if (!a) return 2;
-  for (const c of [A, C]) {
-    const fx = px - c.x, fy = py - c.y, b = fx * dx + fy * dy, disc = b * b - a * (fx * fx + fy * fy - r * r);
-    if (disc >= 0) { const t = (-b - Math.sqrt(disc)) / a; if (t >= 0 && t <= 1) best = Math.min(best, t); }
+  if (bb > 1e-8) {
+    const bd = _x.dot(d), bo = _x.dot(_y), a = bb * dd - bd * bd, b = bb * _y.dot(d) - bo * bd, c = bb * _y.lengthSq() - bo * bo - r * r * bb, h = b * b - a * c;
+    if (a > 1e-10 && h >= 0) { const t = (-b - Math.sqrt(h)) / a, y = bo + t * bd; if (t >= 0 && t <= 1 && y >= 0 && y <= bb) best = t; }
   }
-  const l = Math.sqrt(l2);
-  if (l > 1e-5) {
-    const nx = -ey / l, ny = ex / l, dn = dx * nx + dy * ny, s0 = (px - A.x) * nx + (py - A.y) * ny;
-    if (Math.abs(dn) > 1e-9) for (const o of [-r, r]) {
-      const t = (o - s0) / dn, k = ((px + dx * t - A.x) * ex + (py + dy * t - A.y) * ey) / l2;
-      if (t >= 0 && t <= 1 && k >= 0 && k <= 1) best = Math.min(best, t);
-    }
+  for (const q of [A, C]) {
+    _z.subVectors(o, q);
+    const b = _z.dot(d), h = b * b - dd * (_z.lengthSq() - r * r);
+    if (h >= 0) { const t = (-b - Math.sqrt(h)) / dd; if (t >= 0 && t < best && t <= 1) best = t; }
   }
   return best;
 }
 
-/** groundY(x) isteğe bağlı: verilirse ayaklar, ceset ve kopan parçalar eğime oturur. */
+/** groundY(x, z) isteğe bağlı: verilirse ayaklar, ceset ve kopan parçalar eğime oturur. */
 export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}) {
-  const R = RIFLES[side], sx = side === 'enemy' ? -1 : 1;
+  let weapon = side === 'player' ? 'm416' : 'ak', R = RIFLES[weapon];
+  if (side === 'player') for (const k of ['mg', 'shotgun', 'launcher']) getGeometry(side, k); // yerden alınca takılmasın
   let rs = (seed * 9301 + 49297) >>> 0;
   const rnd = () => ((rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0) / 4294967296);
   rnd(); rnd();
 
   const group = new THREE.Group();
-  const mesh = new THREE.SkinnedMesh(getGeometry(side).intact, getMaterial());
-  mesh.scale.x = sx;
+  const mesh = new THREE.SkinnedMesh(getGeometry(side, weapon).intact, getMaterial());
   mesh.castShadow = mesh.receiveShadow = true;
   const poles = [V(), V(), V(), V()]; // büküm yönünün yumuşatılmış hali
   const bones = BONES.map((n, i) => { const b = new THREE.Bone(); b.name = n; b.position.fromArray(BIND[i]); mesh.add(b); return b; });
@@ -337,7 +341,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
   mesh.bind(skeleton, new THREE.Matrix4());
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 2.6);
   group.add(mesh);
-  bones[B.oldMag].scale.setScalar(1e-4);
+  bones[B.oldMag].scale.setScalar(1e-4); bones[B.nade].scale.setScalar(1e-4);
 
   const P = Array.from({ length: NP }, V), Vel = Array.from({ length: NP }, V), Old = Array.from({ length: NP }, V);
   const free = new Uint8Array(NP);
@@ -348,13 +352,18 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
   const lean = (rnd() - 0.5) * 0.08, tempo = 0.92 + rnd() * 0.16; // asker başına küçük duruş farkı
   const severed = new Set(), bleeding = [];
   let goW = 0, runW = 0;
+  let head = side === 'player' ? Math.PI / 2 : -Math.PI / 2, headV = 0, face = head, cs = Math.cos(head), sn = Math.sin(head), lastC = cs, lastS = sn;
+  let heldAside = 0, act = null, au = 0, actDur = 1, actW = 0, flX = 0, flXV = 0, flZ = 0, flZV = 0;
   let first = true, hasAim = false, gunHeld = true, gunFree = false, asleep = false, still = 0, deadFor = 0;
-  let time = rnd() * 50, phase = rnd(), speed = 0, breath = rnd() * 6, tired = 0.15, aim = 0, aimV = 0;
+  let time = rnd() * 50, phase = rnd(), speed = 0, side_ = 0, dirX = 1, dirZ = 0, breath = rnd() * 6, tired = 0.15, aim = 0, aimV = 0;
   let kickX = 0, kickV = 0, kickA = 0, kickAV = 0, rl = -1, rlDur = 1, rlW = 0, magState = 0, jolt = 0, headRoll = 0;
   const old = { on: false, p: V(), v: V(), a: 0, w: 0 };
 
-  const gnd = (x) => (groundY ? groundY(group.position.x + sx * x) - group.position.y : 0);
-  const toWorld = (p, out) => out.set(group.position.x + sx * p.x, group.position.y + p.y, group.position.z + p.z);
+  const gnd = (x, z = 0) => (groundY ? groundY(group.position.x + x * cs + z * sn, group.position.z - x * sn + z * cs) - group.position.y : 0);
+  const rotW = (p, out) => out.set(p.x * cs + p.z * sn, p.y, p.z * cs - p.x * sn);
+  const rotL = (p, out) => out.set(p.x * cs - (p.z || 0) * sn, p.y, p.x * sn + (p.z || 0) * cs);
+  const toWorld = (p, out) => rotW(p, out).add(group.position);
+  const heading = () => { const h = head + group.rotation.y; cs = Math.cos(h); sn = Math.sin(h); mesh.rotation.y = head; };
   const gunPt = (a, out) => out.set(a[0], a[1], a[2]).applyQuaternion(gunQ).add(gunP);
   const setBone = (i, pos, q) => { bones[i].position.copy(pos); bones[i].quaternion.copy(q); };
   // y ekseni up, z ekseni ref'e en yakın olan çerçeve
@@ -386,8 +395,9 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       const x = cur[k] - goal, tmp = (vel[k] + w * x) * dt, e = Math.exp(-w * dt);
       vel[k] = (vel[k] - w * tmp) * e; cur[k] = goal + (x + tmp) * e;
     }
-    const v = Math.abs(speed), up = 1 - cur.lw, blend = 1 - Math.exp(-7 * dt);
+    const v = Math.hypot(speed, side_), up = 1 - cur.lw, blend = 1 - Math.exp(-7 * dt);
     goW += (smooth(0.05, 0.9, v) - goW) * blend; runW += (smooth(1.2, 3.2, v) - runW) * blend;
+    if (v > 0.1) { const k = 1 - Math.exp(-14 * dt); dirX += (speed / v - dirX) * k; dirZ += (side_ / v - dirZ) * k; }
     const go = goW * up, run = runW * up;
     tired = clamp(tired + dt * (run * 0.16 - 0.035), 0.12, 1);
     breath += dt * lerp(1.5, 4.6, tired);
@@ -395,7 +405,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
 
     // Yürüyüş döngüsü yolun kendisiyle ilerler: ayak kaymaz
     const cyc = lerp(lerp(0.95, 1.95, clamp(v / 3.4, 0, 1)), 0.62, cur.lw);
-    phase += (speed * dt) / cyc + (cur.cw > 0.5 && v < 0.08 ? dt * 0.12 : 0);
+    phase += (v * dt) / cyc + (cur.cw > 0.5 && v < 0.08 ? dt * 0.12 : 0);
     const crawlA = cur.cw * lerp(0.35, 1, smooth(0.02, 0.2, v));
     const bob = Math.cos(phase * Math.PI * 4 + 0.6), sway = Math.sin(phase * Math.PI * 2);
     const slope = groundY ? Math.atan2(gnd(0.4) - gnd(-1), 1.4) * cur.lw : 0;
@@ -403,7 +413,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     // Nişan açısı
     let want = 0;
     if (hasAim) {
-      const dx = (aimPoint.x - group.position.x) * sx - P[N.shR].x, dy = aimPoint.y - group.position.y - P[N.shR].y - cur.by;
+      const dx = Math.hypot(aimPoint.x - group.position.x, aimPoint.z - group.position.z) - P[N.shR].x, dy = aimPoint.y - group.position.y - P[N.shR].y - cur.by;
       want = clamp(Math.atan2(dy, Math.max(0.5, dx)), lerp(-0.6, -0.12, cur.lw), lerp(0.85, 0.38, cur.lw));
     } else want = slope;
     { const x = aim - want, t = (aimV + 13 * x) * dt, e = Math.exp(-13 * dt); aimV = (aimV - 13 * t) * e; aim = want + (x + t) * e; }
@@ -413,13 +423,15 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     kickV += (-520 * kickX - 34 * kickV) * dt; kickX += kickV * dt;
     kickAV += (-300 * kickA - 25 * kickAV) * dt; kickA += kickAV * dt;
     jolt *= Math.exp(-14 * dt);
+    flXV += (-150 * flX - 17 * flXV) * dt; flX += flXV * dt; flZV += (-150 * flZ - 17 * flZV) * dt; flZ += flZV * dt;
+    actW += ((act ? 1 : 0) - actW) * (1 - Math.exp(-10 * dt));
 
     // Omurga
-    const pp = cur.pp + go * 0.05 - slope + crawlA * 0.03 * sway, sp = cur.sp - ang * 0.35 + 0.014 * br * brA + run * 0.05 * bob - kickX * 1.1 - slope;
+    const pp = cur.pp + go * 0.05 - slope + crawlA * 0.03 * sway, sp = cur.sp - ang * 0.35 + 0.014 * br * brA + run * 0.05 * bob - kickX * 1.1 - slope - flX * 0.5 + (act === 'tq' ? 0.16 : 0) * actW;
     const yaw = cur.yaw + run * 0.16 * sway + crawlA * 0.24 * sway, pyaw = cur.yaw * 0.5 - run * 0.10 * sway - crawlA * 0.16 * sway;
-    H.set(cur.hx - kickX * 0.3, cur.hy + gnd(cur.hx) + go * (0.012 + 0.026 * run) * bob + crawlA * 0.015 * bob, ZB + go * 0.018 * sway);
+    H.set(cur.hx - kickX * 0.3 - flX * 0.08, cur.hy + gnd(cur.hx) + go * (0.012 + 0.026 * run) * bob + crawlA * 0.015 * bob, ZB + go * 0.018 * sway);
     W.set(H.x + 0.15 * Math.sin(pp), H.y + 0.15 * Math.cos(pp), H.z);
-    NK.set(W.x + 0.38 * Math.sin(sp), W.y + 0.38 * Math.cos(sp) + 0.004 * br * brA, W.z + go * 0.012 * sway);
+    NK.set(W.x + 0.38 * Math.sin(sp), W.y + 0.38 * Math.cos(sp) + 0.004 * br * brA, W.z + go * 0.012 * sway + flZ * 0.3);
     P[N.waist].copy(W);
     // Yatarken dönüş gövde ekseni etrafında: sağ vektör dikeyde açılır
     const side3 = (y, tilt, out) => out.set(-Math.sin(y) * Math.cos(tilt), Math.sin(y) * Math.sin(tilt), Math.cos(y));
@@ -431,18 +443,24 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     P[N.shL].y += 0.007 * br * brA; P[N.shR].y += 0.007 * br * brA;
     const nk = cur.nk - ang * 0.4 - slope * 0.5 + kickA * 0.4;
     if (!free[N.head]) P[N.head].set(NK.x + 0.19 * Math.sin(nk), NK.y + 0.19 * Math.cos(nk), NK.z + cur.hz);
-    const hd = cur.hd - ang * 0.85 + run * 0.03 * bob + 0.01 * br * brA + rlW * 0.22;
+    const hd = cur.hd - ang * 0.85 + run * 0.03 * bob + 0.01 * br * brA + rlW * 0.22 + (act === 'tq' ? 0.7 : 0) * actW + Math.abs(flX) * 0.8;
     headQ.setFromEuler(_eu.set(cur.hz * 2.6, -0.25 * yaw * (1 - cur.aw), -hd, 'ZYX'));
 
     // Silah
     if (gunHeld) {
       rlW += ((rl >= 0 ? 1 : 0) - rlW) * (1 - Math.exp(-9 * dt));
-      const a = cur.ga + ang + kickA + rlW * 0.24 * (1 - cur.lw * 0.6) + jolt * 0.05 + run * 0.05 * sway + 0.006 * br * brA + cur.cw * slope;
+      const a = cur.ga + ang + kickA + rlW * 0.24 * (1 - cur.lw * 0.6) + jolt * 0.05 + run * 0.05 * sway + 0.006 * br * brA + cur.cw * slope + flX * 0.25;
       gunQ.setFromEuler(_eu.set(cur.gr + rlW * 0.35, 0, a, 'ZYX'));
       gunP.copy(P[N.shR]);
-      gunP.x += cur.bx + rlW * 0.02; gunP.y += cur.by - rlW * 0.05 * (1 - cur.lw) + run * 0.012 * bob; gunP.z += -0.055;
+      gunP.x += cur.bx + rlW * 0.02; gunP.y += cur.by + R.dy - rlW * 0.05 * (1 - cur.lw) + run * 0.012 * bob; gunP.z += -0.055 + R.dz;
       _x.set(1, 0, 0).applyQuaternion(gunQ);
       gunP.addScaledVector(_x, -kickX);
+      if (act === 'tq' || act === 'nade') heldAside = actW; else heldAside *= Math.exp(-10 * dt);
+      if (heldAside > 0.002) { // eller başka işte: silah askıda, göğüste çapraz durur
+        _q.setFromEuler(_eu.set(0.5, 0.35, -0.85, 'ZYX')); gunQ.slerp(_q, heldAside);
+        _a.copy(P[N.shR]).addScaledVector(cF, 0.13).addScaledVector(cU, -0.10); _a.z -= 0.12;
+        gunP.lerp(_a, heldAside);
+      }
     }
 
     // El hedefleri (bilek), HD = elin baktığı yön
@@ -451,11 +469,13 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       const u = cp < D ? 0.5 - cp / D : smooth(D, 1, cp) - 0.5, lift = cp < D ? 0 : Math.sin(Math.PI * (cp - D) / (1 - D));
       // sürünme: öne uzan, bastır, gövdeyi çek
       _t.set(P[3 + s].x + 0.34 + u * 0.34 * crawlA, 0, P[3 + s].z + sg * 0.06);
-      _t.y = gnd(_t.x) + (s && gunHeld ? 0.085 : 0.05) + lift * 0.09 * crawlA;
+      _t.y = gnd(_t.x, _t.z) + (s && gunHeld ? 0.085 : 0.05) + lift * 0.09 * crawlA;
       _b.set(0.95, -0.25 + lift * 0.3, -0.1 * sg).normalize();
       if (gunHeld) {
         if (s === 1) { gunPt(R.grip, wristT); handDir.set(0.93, -0.2, -0.22).applyQuaternion(gunQ); }
-        else { gunPt(R.fore, wristT); handDir.set(0.72, 0.18, 0.55).applyQuaternion(gunQ); if (rl >= 0) reloadHand(wristT); }
+        else { gunPt(R.fore, wristT); handDir.set(0.72, 0.18, 0.55).applyQuaternion(gunQ); if (rl >= 0) reloadHand(wristT); if (act === 'jam') jamHand(wristT); }
+        if (act === 'tq') tourniquetHand(s, wristT);
+        if (act === 'nade' && s === 1) nadeHand(wristT);
         wristT.addScaledVector(handDir, -0.062);
         if (cur.cw > 0.001) { wristT.lerp(_t, cur.cw); handDir.lerp(_b, cur.cw).normalize(); }
       } else {
@@ -473,7 +493,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       if (_d.x < 0.05) _a.x -= 0.2;
       easePole(s, P[3 + s], ha, dt);
       ik(P[3 + s], ha, L_UP, L_FORE, _a, el);
-      const g = gnd(el.x) + 0.055;
+      const g = gnd(el.x, el.z) + 0.055;
       if (el.y < g) { _a.y += (g - el.y) * 4; _a.z += sg * (g - el.y) * 6; ik(P[3 + s], ha, L_UP, L_FORE, _a, el); if (el.y < g) el.y = g; }
       HT[s].copy(ha); HD[s].copy(handDir);
       frame(_t.copy(handDir).negate(), s === 0 && gunHeld && cur.cw < 0.5 ? _a.set(-0.2, -0.9, 0.5).applyQuaternion(gunQ) : cR, handQ[s]);
@@ -491,28 +511,70 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
         const S = D * cyc; let gx, gp, gy = 0;
         if (cp < D) { const q = cp / D; gx = S * (0.5 - q); gp = lerp(-0.22, 0, smooth(0, 0.22, q)) + 0.85 * smooth(0.55, 1, q); }
         else { const q = (cp - D) / (1 - D); gx = S * (smooth(0, 1, q) - 0.5); gy = (0.05 + 0.19 * run) * Math.sin(Math.PI * q ** 0.8); gp = lerp(0.85 + 0.35 * run * Math.sin(Math.PI * Math.min(1, q * 1.6)), -0.22, smooth(0.25, 0.95, q)); }
-        x = lerp(x, gx - 0.02 + 0.03 * run, go); pt = lerp(pt, gp, go); y = lerp(y, gy, go); z = lerp(z, ZB + sg * HPZ * 0.8, go);
+        x = lerp(x, gx * dirX - 0.02 + 0.03 * run, go); pt = lerp(pt, gp * Math.max(0, dirX), go); y = lerp(y, gy, go); z = lerp(z, ZB + sg * HPZ * lerp(0.8, 1.5, Math.abs(dirZ)) + gx * dirZ * 0.8, go);
       }
       const push = s === (severed.has('legL') ? 1 : 0); // bir bacak iter, öteki sürüklenir
       if (crawlA > 0.001 && push) { const q = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2 + 1); x += 0.30 * q * crawlA; z += sg * 0.16 * q * crawlA; }
       // Tabanın en alçak noktası tam yerde olsun
       const c = Math.cos(pt), n = Math.sin(pt), low = Math.min(0.08 * n - 0.09 * c, -0.185 * n - 0.09 * c, -0.185 * n - 0.03 * c, -0.05 * c);
       const an = P[12 + s], kn = P[10 + s], hp = P[1 + s];
-      an.set(x, gnd(x) - low + y, z);
+      an.set(x, gnd(x, z) - low + y, z);
       _d.subVectors(an, hp);
       _a.set(-_d.y, _d.x, sg * (0.10 + 0.45 * cur.lw + (push ? 0.5 : 0) * crawlA) * _d.length());
       easePole(2 + s, hp, an, dt);
       ik(hp, an, L_TH, L_SH, _a, kn);
-      const g = gnd(kn.x) + 0.075;
+      const g = gnd(kn.x, kn.z) + 0.075;
       if (kn.y < g) { _a.y += (g - kn.y) * 3; _a.z += sg * (g - kn.y) * 5; ik(hp, an, L_TH, L_SH, _a, kn); if (kn.y < g) kn.y = g; }
       P[14 + s].set(an.x + TOE * c, an.y - TOE * n, an.z + sg * TOE * lerp(0.12, 0.3, cur.lw));
     }
   }
 
+  // Şarjöre vur, kurma kolunu çek, bırak
+  function jamHand(T) {
+    const u = au;
+    T.lerp(gunPt([R.mag[0] + R.hold[0], R.mag[1] + R.hold[1] - 0.05 * (1 - smooth(0.18, 0.24, u)), 0], _a), smooth(0, 0.15, u));
+    _a.fromArray(R.bolt); _a.x -= 0.09 * smooth(0.50, 0.62, u) * (1 - smooth(0.68, 0.72, u));
+    T.lerp(gunPt([_a.x, _a.y, _a.z], _b), smooth(0.28, 0.46, u));
+    T.lerp(gunPt(R.fore, _a), smooth(0.78, 1, u));
+  }
+
+  // İki el uylukta: sol tutar, sağ burarak sıkar
+  function tourniquetHand(s, T) {
+    const g = severed.has('legL') ? 1 : 0, w = smooth(0, 0.18, au) * (1 - smooth(0.85, 1, au));
+    _a.lerpVectors(P[1 + g], P[10 + g], 0.55); _a.y += 0.075;
+    const tw = au * actDur * 7;
+    _a.x += s ? 0.05 * Math.cos(tw) : -0.02; _a.y += s ? 0.035 + 0.02 * Math.sin(tw * 2) : 0; _a.z += s ? 0.05 + 0.05 * Math.sin(tw) : -0.07;
+    T.lerp(_a, w); handDir.lerp(_b.set(0.45, -0.8, s ? -0.35 : 0.35), w).normalize();
+  }
+
+  // Sağ el: cepten al, geriye geril, omuz üstünden at. Bomba au = 0.6'da elden çıkar
+  function nadeHand(T) {
+    const u = au, S = P[N.shR];
+    T.lerp(_a.copy(P[N.waist]).addScaledVector(cR, 0.17).addScaledVector(cF, 0.10), smooth(0, 0.14, u));
+    T.lerp(_a.set(S.x - 0.30, S.y + 0.20, S.z + 0.14), smooth(0.2, 0.44, u));
+    T.lerp(_a.set(S.x + 0.18, S.y + 0.50, S.z + 0.02), smooth(0.48, 0.60, u));
+    T.lerp(_a.set(S.x + 0.48, S.y - 0.05, S.z - 0.08), smooth(0.58, 0.72, u));
+    T.lerp(gunPt(R.grip, _a), smooth(0.80, 1, u));
+    handDir.lerp(_b.set(0.2, 0.95, 0), smooth(0.1, 0.3, u) * (1 - smooth(0.6, 0.72, u))).normalize();
+  }
+
+  function stepAct(dt) {
+    if (!act) return;
+    const was = au; au += dt / actDur;
+    const at = (x) => was < x && au >= x;
+    if (act === 'jam' && (at(0.24) || at(0.70))) { jolt = 1; kickAV += 0.4; }
+    if (au >= 1) act = null;
+  }
+  function start(name, duration) {
+    if (!gunHeld || self.state === 'dead' || act || rl >= 0) return false;
+    act = name; au = 0; actDur = duration;
+    return true;
+  }
+
   // Sol elin şarjör değiştirme yolu; T'ye el noktasını yazar
   function reloadHand(T) {
-    const u = rl, off = 0.17 * (u < 0.3 ? smooth(0.13, 0.24, u) : 1 - smooth(0.60, 0.71, u));
-    gunPt([R.mag[0] + 0.012, R.mag[1] - 0.10 - off, 0], _a);
+    const u = rl, off = (u < 0.3 ? smooth(0.13, 0.24, u) : 1 - smooth(0.60, 0.71, u));
+    gunPt([R.mag[0] + R.hold[0] + R.pull[0] * off, R.mag[1] + R.hold[1] + R.pull[1] * off, R.hold[2]], _a);
     _b.copy(P[N.waist]).addScaledVector(cU, 0.09).addScaledVector(cF, 0.20).addScaledVector(cR, -0.02);
     T.lerp(_a, smooth(0, 0.12, u));
     T.lerp(_b, smooth(0.25, 0.41, u) * (1 - smooth(0.44, 0.60, u)));
@@ -523,10 +585,13 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     const b = bones[B.mag], out = rl >= 0.13 && rl < 0.71 && magState !== 2;
     if (out) { // elde: elin ucuna göre
       _a.copy(P[N.haL]).addScaledVector(HD[0], 0.062);
-      b.position.copy(_a).sub(_b.set(0.012, -0.10, 0).applyQuaternion(gunQ));
+      b.position.copy(_a).sub(_b.fromArray(R.hold).applyQuaternion(gunQ));
     } else gunPt(R.mag, b.position);
     b.quaternion.copy(gunQ);
-    b.scale.setScalar(magState === 2 ? 1e-4 : 1);
+    b.scale.setScalar(magState === 2 || (!R.loaded && !(rl >= 0.42 && rl < 0.71)) ? 1e-4 : 1);
+    const n = bones[B.nade], inHand = act === 'nade' && au > 0.14 && au < 0.6;
+    n.scale.setScalar(inHand ? 1 : 1e-4);
+    if (inHand) { n.position.copy(P[N.haR]).addScaledVector(HD[1], 0.075); n.quaternion.copy(handQ[1]); }
   }
 
   function stepReload(dt) {
@@ -540,14 +605,16 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
   }
 
   function dropMag() {
-    magState = 2; old.on = true;
+    magState = 2;
+    if (!R.drops) return;
+    old.on = true;
     old.p.copy(bones[B.mag].position); old.a = 2 * Math.atan2(gunQ.z, gunQ.w);
     old.v.set(0.15, -0.8, 0.25); old.w = -2.5 - rnd() * 2; bones[B.oldMag].scale.setScalar(1);
   }
 
   function stepOldMag(dt) {
     if (!old.on) return;
-    const floor = gnd(old.p.x) + 0.016;
+    const floor = gnd(old.p.x, old.p.z) + 0.016;
     old.v.y -= 9.8 * dt; old.p.addScaledVector(old.v, dt); old.a += old.w * dt;
     if (old.p.y < floor + 0.06) old.w += (Math.PI / 2 - old.a) * 40 * dt - old.w * 8 * dt;
     if (old.p.y < floor) { old.p.y = floor; old.v.set(old.v.x * 0.4, Math.abs(old.v.y) * 0.15, old.v.z * 0.4); }
@@ -598,7 +665,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       }
       for (let i = 0; i < NP; i++) if (free[i]) {
         const r = RAD[i] + (dead && side === 'player' ? (i === N.shL || i === N.shR ? 0.08 : i === N.waist ? 0.07 : 0) * back : 0);
-        const g = gnd(P[i].x) + r;
+        const g = gnd(P[i].x, P[i].z) + r;
         if (P[i].y < g) P[i].y = g;
       }
     }
@@ -606,15 +673,16 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     for (let i = 0; i < NP; i++) if (free[i]) {
       const q = Vel[i].subVectors(P[i], Old[i]).multiplyScalar(1 / h);
       if (q.lengthSq() > 144) q.setLength(12);
-      if (P[i].y < gnd(P[i].x) + RAD[i] + 0.012) { const f = Math.max(0, 1 - 11 * h); q.x *= f; q.z *= f; if (q.y > 0) q.y *= 0.6; }
+      if (P[i].y < gnd(P[i].x, P[i].z) + RAD[i] + 0.012) { const f = Math.max(0, 1 - 11 * h); q.x *= f; q.z *= f; if (q.y > 0) q.y *= 0.6; }
       else if (dead && deadFor > 1.2) q.multiplyScalar(1 - 2.5 * h);
       max = Math.max(max, q.lengthSq());
     }
     if (free[N.head] && severed.has('head')) headRoll -= Vel[N.head].x * h / 0.13;
     still = max < 0.012 ? still + h : 0;
   }
-  const gunLen = R.length, magTip = [R.mag[0] + 0.03, -0.2, 0];
-  const gunLinks = [[N.butt, N.muz, gunLen], [N.butt, N.magp, Math.hypot(magTip[0], magTip[1])], [N.muz, N.magp, Math.hypot(gunLen - magTip[0], magTip[1])]];
+  const magTip = [0.45, -0.2, 0], gunLinks = [];
+  const linkGun = () => { const gunLen = R.length; gunLinks.splice(0, 3, [N.butt, N.muz, gunLen], [N.butt, N.magp, Math.hypot(magTip[0], magTip[1])], [N.muz, N.magp, Math.hypot(gunLen - magTip[0], magTip[1])]); };
+  linkGun();
 
   // ---- Eklemlerden kemiklere ----
   function skin(dt) {
@@ -683,17 +751,17 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       const b = bones[w.bone];
       _bd.set(0, w.bone === B.neck ? 1 : -1, 0).applyQuaternion(b.quaternion);
       toWorld(_t.copy(b.position).addScaledVector(_bd, w.len), _bp);
-      _bd.x *= sx; self.onBleed(_bp, _bd);
+      self.onBleed(_bp, rotW(_t.copy(_bd), _bd));
     }
   }
 
   // Dünya itmesini yerel hıza çevirir (m/s), sınırlı
-  const local = (imp, cap, out) => { imp ? out.set(imp.x * sx, imp.y, imp.z || 0) : out.set(0, 0, 0); return out.clampLength(0, cap); };
-  const release = (list) => { for (const i of list) if (!free[i]) { free[i] = 1; Vel[i].x += speed; } };
+  const local = (imp, cap, out) => { imp ? rotL(imp, out) : out.set(0, 0, 0); return out.clampLength(0, cap); };
+  const release = (list) => { for (const i of list) if (!free[i]) { free[i] = 1; Vel[i].x += speed; Vel[i].z += side_; } };
   function dropGun() {
     if (!gunHeld) return;
     if (magState !== 2 && rl >= 0.13 && rl < 0.71) dropMag();
-    gunHeld = false; gunFree = true; rl = -1;
+    gunHeld = false; gunFree = true; rl = -1; act = null;
     release([N.butt, N.muz, N.magp]);
     Vel[N.muz].y -= 0.6; Vel[N.magp].z += 0.5 + rnd() * 0.5;
   }
@@ -708,22 +776,39 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       const legs = severed.has('legL') || severed.has('legR');
       self.state = legs && s !== 'prone' ? 'crawl' : s;
     },
+    setFacing(angle, instant = false) { face = angle; if (instant && self.state !== 'dead') { head = angle; headV = 0; heading(); } },
+    setWeapon(name) {
+      if (!RIFLES[name] || !gunHeld || name === weapon) return false;
+      weapon = name; R = RIFLES[name]; rl = -1; magState = 0; act = null; old.on = false;
+      bones[B.oldMag].scale.setScalar(1e-4); linkGun();
+      mesh.geometry = getGeometry(side, weapon)[severed.size ? 'cut' : 'intact'];
+      return true;
+    },
+    clearJam: (duration = 1) => start('jam', duration),
+    tourniquet: (duration = 2) => start('tq', duration),
+    throwGrenade: (duration = 1.4) => start('nade', duration),
+    flinch(dir) {
+      if (self.state === 'dead') return;
+      local(dir, 1, _a); flXV -= _a.x * 2.4 || 1.2; flZV += _a.z * 2.4; kickAV += (rnd() - 0.5) * 1.6;
+    },
+    cancel() { act = null; }, // turnike tuşu erken bırakılınca
     aimAt(pos) { aimPoint.copy(pos); hasAim = true; },
     kick() {
       if (!gunHeld || self.state === 'dead') return;
-      kickV += 1.35; kickAV += 0.75 + rnd() * 0.35;
+      kickV += 1.35 * R.recoil; kickAV += (0.75 + rnd() * 0.35) * R.recoil;
+      if (weapon === 'launcher') magState = 2; // roket çıktı; reload yenisini takar
     },
-    reload(duration = 2.4) { if (gunHeld && self.state !== 'dead' && rl < 0) { rl = 0; rlDur = duration; } },
+    reload(duration = 2.4) { if (gunHeld && self.state !== 'dead' && rl < 0 && !act) { rl = 0; rlDur = duration; } },
     muzzle: (out) => toWorld(gunPt(R.muzzle, _t), out),
     ejector: (out) => toWorld(gunPt(R.ejector, _t), out),
 
     hitTest(from, to) {
-      const px = (from.x - group.position.x) * sx, py = from.y - group.position.y, dx = (to.x - from.x) * sx, dy = to.y - from.y;
+      const o = rotL(_a.subVectors(from, group.position), _t), d = rotL(_a.subVectors(to, from), _bd);
       let best = 2, part = null;
-      const test = (name, a, b, r) => { const t = capsule(px, py, dx, dy, a, b, r); if (t < best) { best = t; part = name; } };
+      const test = (name, a, b, r) => { const t = capsule(o, d, a, b, r); if (t < best) { best = t; part = name; } };
       if (!severed.has('head')) test('head', P[N.head], P[N.head], 0.135);
       _hit.addVectors(P[N.shL], P[N.shR]).multiplyScalar(0.5);
-      test('torso', P[N.waist], _hit, 0.14);
+      test('torso', P[N.waist], _hit, 0.14); test('torso', P[N.shL], P[N.shR], 0.09); test('torso', P[N.hipL], P[N.hipR], 0.11);
       test('torso', _e.addVectors(P[N.hipL], P[N.hipR]).multiplyScalar(0.5), P[N.waist], 0.13);
       for (let s = 0; s < 2; s++) {
         const A = LIMBS[s], G = LIMBS[2 + s];
@@ -735,7 +820,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
 
     sever(part, impulse) {
       if (!PARTS[part] || severed.has(part)) return false;
-      severed.add(part); mesh.geometry = geometries[side].cut; asleep = false; still = 0; deadFor = Math.min(deadFor, 1);
+      severed.add(part); mesh.geometry = getGeometry(side, weapon).cut; asleep = false; still = 0; deadFor = Math.min(deadFor, 1);
       release(PARTS[part]);
       local(impulse, 9, _a);
       for (const [k, i] of PARTS[part].entries()) { // uca doğru farklı hız: parça döner
@@ -772,21 +857,36 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     update(dt) {
       if (!(dt > 0)) return;
       const gp = group.position, dead = self.state === 'dead';
-      if (first) { last.copy(gp); first = false; }
-      const mx = (gp.x - last.x) * sx, my = gp.y - last.y, mz = gp.z - last.z;
-      last.copy(gp);
-      if (!dead) {
-        speed += (clamp(mx / dt, -6, 6) - speed) * (1 - Math.exp(-10 * dt));
-        // Kopmuş parça ve düşmüş silah yerinde kalır, asker yürür
-        for (let i = 0; i < NP; i++) if (free[i]) { P[i].x -= mx; P[i].y -= my; P[i].z -= mz; }
-        old.p.x -= mx; old.p.y -= my; old.p.z -= mz;
+      if (!dead) { // yön: nişan durumlarında hedef, yoksa setFacing
+        let want = face;
+        if (hasAim && gunHeld && FACES.has(self.state)) {
+          const dx = aimPoint.x - gp.x, dz = aimPoint.z - gp.z, l = Math.hypot(dx, dz);
+          if (l > 0.3) want = Math.atan2(-dz, dx) + Math.asin(clamp(gunP.z / l, -0.5, 0.5)) - group.rotation.y;
+        }
+        const x = Math.atan2(Math.sin(head - want), Math.cos(head - want));
+        const w = Math.abs(x) < 0.5 && FACES.has(self.state) ? 18 : 8, t = (headV + w * x) * dt, e = Math.exp(-w * dt);
+        if (first) { head = want; headV = 0; } else { headV = (headV - w * t) * e; head += (x + t) * e - x; }
       }
+      heading();
+      if (first) { last.copy(gp); lastC = cs; lastS = sn; first = false; }
+      if (!dead) {
+        _b.subVectors(gp, last); rotL(_b, _a);
+        const k = 1 - Math.exp(-10 * dt);
+        speed += (clamp(_a.x / dt, -6, 6) - speed) * k; side_ += (clamp(_a.z / dt, -6, 6) - side_) * k;
+        // Kopmuş parça ve düşmüş silah dünyada yerinde kalır; asker yürür ve döner
+        const c = cs * lastC + sn * lastS, n = sn * lastC - cs * lastS;
+        const turn = (p) => { const px = p.x; p.x = px * c - p.z * n; p.z = px * n + p.z * c; };
+        for (let i = 0; i < NP; i++) if (free[i]) { turn(P[i]); P[i].sub(_a); turn(Vel[i]); }
+        for (const r of LIMBS) if (severed.has(r)) turn(refs[r]);
+        if (old.on) { turn(old.p); old.p.sub(_a); turn(old.v); }
+      }
+      last.copy(gp); lastC = cs; lastS = sn;
       bleed(dt);
       if (asleep) return;
       time += dt;
       if (!dead) {
         for (let i = 0; i < NP; i++) if (!free[i]) Old[i].copy(P[i]);
-        stepReload(dt); pose(dt * tempo);
+        stepReload(dt); stepAct(dt); pose(dt * tempo);
       } else deadFor += dt;
       stepOldMag(dt);
       const n = Math.ceil(dt * 75);

@@ -76,8 +76,8 @@ Modülün tek başına deneme sayfası. Oyun bunlara bağlı değildir.
 - 8 siper + yoğun ateş, gölge dâhil 21 draw call, ~118 bin üçgen (ortamla birlikte bütçeyi aşabilir, birleşince ölç).
 
 ## Birleştirme notları: soldier
-- `createSoldier` isteğe bağlı `groundY` alır; oyun `world.groundY` vermeli, yoksa zemin düz sayılır.
-- `impulse` m/s hızdır (ölümde en çok 7, kopmada 9). `sever('head')` öldürür. Bacak kopunca `prone` dışındaki her durum `crawl` olur. Koşu adımı `group.position` ilerledikçe işler.
-- Hazır cesetler: `die()` sonrası yaklaşık 4 sn'lik `update` ile yükleme sırasında oturtulmalı.
-- Asker başına 1 çizim (gölgeyle 2), 5-6,5 bin üçgen; 6 asker + 10 ceset 190 bin üçgen. Ortam ve siperle toplam bütçeyi aşar: uzaktaki cesetleri gizle, gölgeleri kıs.
-- Bilinen eksik: ceset siperle çarpışmaz; çok asker aynı karede ölürse telefonda takılabilir.
+- `aimAt` gövdeyi yalnızca `aim`, `crouchAim`, `blind`, `prone` durumlarında döndürür; `crouch`, `run`, `crawl` için `setFacing` gerekir (varsayılan: oyuncu -z'ye, düşman +z'ye).
+- `throwGrenade`: bomba sürenin %60'ında elden çıkar, uçan bombayı oyun yaratır. `cancel()` turnikeyi keser. Doldururken ya da silahsızken hareketler `false` döner.
+- Roketatarda `kick()` roketi gizler, `reload()` yenisini takar; pompalıda her `reload` tek fişek gösterir. Düşmanın tüfeği `'ak'`.
+- `impulse` m/s hızdır (ölümde en çok 7, kopmada 9). `sever('head')` öldürür; bacak kopunca `prone` dışındaki durumlar `crawl` olur. Hazır ceset: `die()` sonrası ~4 sn `update`.
+- Asker başına 1 çizim (gölgeyle 2); oyuncu 6,5 bin, düşman 2,8 bin üçgen. Ceset siperle çarpışmaz.

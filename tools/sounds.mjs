@@ -84,7 +84,7 @@ const S = {
   scream_2: [1.5, 0, `wounded soldier groaning in pain, weak, realistic, no words, no music`],
   radio: [4, 0, `military field radio static, squelch, garbled unintelligible broken transmission, no clear words`],
   shot_mg_1: [1.5, 0, 'brief silence, then one single heavy machine gun shot 7.62 belt fed, close, very loud deep punchy blast, metallic clatter, outdoor echo, just one shot, no music', 0.6],
-  shot_mg_2: [1.5, 0, 'brief silence, then one single PKM machine gun shot, close, thick heavy muzzle blast, short outdoor tail, just one shot, no music', 0.6],
+  shot_mg_2: [1.5, 0, 'brief silence, then one single heavy machine gun shot 7.62 belt fed, close, extremely loud punchy blast, short outdoor echo, just one shot, no music', 0.6],
   shot_shotgun: [2, 0, 'brief silence, then one 12 gauge pump shotgun blast, close, huge deep boom, then pump action rack, outdoors, no music', 0.6],
   shot_launcher: [2.5, 0, 'brief silence, then RPG rocket launcher fired, loud launch blast, whoosh flying away into distance, no impact explosion, no music', 0.6],
   jam: [0.8, 0, 'rifle malfunction, dull metallic click and bolt stuck, close foley, no gunshot, no music', 0.6],

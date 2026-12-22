@@ -19,7 +19,9 @@ const _p = new THREE.Vector3();
 
 /** Parçaları tek, kemik ağırlıklı geometride toplar. Renk alfası pürüzlülüktür. */
 export class Mesher {
-  constructor() {
+  /** detail < 1: uzaktan görünen asker için daha az kenar, pahsız kutular. */
+  constructor(detail = 1) {
+    this.detail = detail;
     this.pos = []; this.nor = []; this.uv = []; this.col = []; this.si = []; this.sw = []; this.idx = [];
   }
 
@@ -52,7 +54,8 @@ export class Mesher {
    * axis y → a=x, b=z · axis x → a=y, b=z · axis z → a=x, b=y
    */
   loft(o) {
-    const { axis = 'y', rings, n = 10, sq = 2, wr = 0, jag = 0, warp, flat, bones, capA = true, capB = true } = o;
+    const { axis = 'y', rings, sq = 2, wr = 0, jag = 0, warp, flat, bones, capA = true, capB = true } = o;
+    const n = Math.max(5, Math.round((o.n ?? 10) * this.detail));
     const pos = [], uv = [], idx = [], skin = [], colors = [];
     const W = n + 1;
     const put = (t, a, b) => (axis === 'y' ? pos.push(a, t, b) : axis === 'x' ? pos.push(t, a, b) : pos.push(a, b, t));
@@ -122,7 +125,7 @@ export class Mesher {
 
   /** Yan profil (x,y) → z kalınlığı. */
   prism(points, z, hz, o) {
-    const bevel = o.bevel ?? Math.min(0.004, hz * 0.4);
+    const bevel = this.detail < 1 ? 0 : o.bevel ?? Math.min(0.004, hz * 0.4);
     const g = new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y))), {
       depth: Math.max(0.0005, 2 * (hz - bevel)), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1,
     });
@@ -159,22 +162,37 @@ function rail(x0, x1, y, h, up = 1) {
 
 const STEEL = '#22252a', BLACK = '#191b1d', POLY = '#26282a', WOOD = '#4a3020', TAN = '#3b382f';
 
-// Tutma noktaları silah uzayında. mag: şarjörün yuvadaki üst noktası.
+// Tutma noktaları silah uzayında. mag: şarjörün yuvadaki üst noktası; hold: elin şarjöre göre yeri; pull: çıkarma yolu.
+// dy, dz: omuza göre ek kayma. drops: boş şarjör yere düşer. loaded false: mühimmat yalnız doldururken görünür.
+const BASE = { hold: [0.012, -0.10, 0], pull: [0, -0.17, 0], dy: 0, dz: 0, drops: true, loaded: true, recoil: 1 };
 export const RIFLES = {
-  player: {
-    length: 0.83, grip: [0.292, -0.085, 0], fore: [0.555, -0.062, 0], mag: [0.432, -0.05, 0], bolt: [0.39, 0.0, -0.035],
+  m416: {
+    ...BASE, length: 0.83, grip: [0.292, -0.085, 0], fore: [0.555, -0.062, 0], mag: [0.432, -0.05, 0], bolt: [0.39, 0.0, -0.035],
     muzzle: [0.83, 0, 0], ejector: [0.41, 0.012, 0.03], magLength: 0.19,
   },
-  enemy: {
-    length: 0.97, grip: [0.30, -0.09, 0], fore: [0.565, -0.03, 0], mag: [0.43, -0.035, 0], bolt: [0.42, 0.012, 0.035],
+  ak: {
+    ...BASE, length: 0.97, grip: [0.30, -0.09, 0], fore: [0.565, -0.03, 0], mag: [0.43, -0.035, 0], bolt: [0.42, 0.012, 0.035],
     muzzle: [0.97, 0, 0], ejector: [0.43, 0.02, 0.03], magLength: 0.21,
+  },
+  mg: {
+    ...BASE, length: 1.06, grip: [0.30, -0.10, 0], fore: [0.56, -0.05, 0], mag: [0.42, -0.05, 0], bolt: [0.40, 0.03, 0.04],
+    muzzle: [1.06, 0, 0], ejector: [0.42, 0.0, 0.035], hold: [0, -0.13, -0.02], recoil: 0.8,
+  },
+  shotgun: {
+    ...BASE, length: 0.98, grip: [0.29, -0.075, 0], fore: [0.56, -0.045, 0], mag: [0.42, -0.045, 0], bolt: [0.56, -0.045, 0],
+    muzzle: [0.98, 0, 0], ejector: [0.41, 0.005, 0.03], hold: [0, -0.015, 0], pull: [0, -0.12, 0], drops: false, loaded: false, recoil: 2.2,
+  },
+  launcher: {
+    ...BASE, length: 0.72, grip: [0.20, -0.13, 0], fore: [0.38, -0.12, 0], mag: [0.62, 0, 0], bolt: [0.38, -0.12, 0],
+    muzzle: [0.72, 0, 0], ejector: [-0.42, 0, 0], hold: [0.10, -0.03, 0], pull: [0.22, 0, 0], dy: 0.05, dz: 0.03, drops: false, recoil: 1.6,
   },
 };
 
 /** Silahı `bone`, şarjörü `mags` kemiklerine yazar (şarjör kendi üst noktası orijinde). */
-export function buildRifle(m, side, bone, mags) {
+export function buildRifle(m, kind, bone, mags) {
   const S = { bone, color: STEEL, rough: 0.42 }, B = { bone, color: BLACK, rough: 0.55 }, P = { bone, color: POLY, rough: 0.72 };
-  if (side === 'player') {
+  const W = { bone, color: WOOD, rough: 0.7 };
+  if (kind === 'm416') {
     // Teleskopik dipçik: boru üstünde kayan üçgen gövde
     m.tube(0.03, 0.29, 0.002, 0.0145, S);
     m.prism([[0, 0.022], [0.012, 0.03], [0.15, 0.024], [0.158, -0.004], [0.13, -0.02], [0.075, -0.034], [0.03, -0.098], [0.004, -0.102]], 0, 0.019, P);
@@ -204,9 +222,55 @@ export function buildRifle(m, side, bone, mags) {
     m.box(0.343, 0.074, 0, 0.0015, 0.012, 0.015, { bone, color: '#22303a', rough: 0.12 });
     m.box(0.682, 0.052, 0, 0.005, 0.014, 0.006, B);
     m.box(0.285, 0.05, 0, 0.005, 0.012, 0.008, B);
+  } else if (kind === 'mg') {
+    // Şeritli makineli: dolu dipçik, iri gövde, delikli namlu kılıfı, katlı iki ayak
+    m.prism([[0, 0.03], [0.05, 0.036], [0.24, 0.03], [0.24, -0.03], [0.12, -0.04], [0.02, -0.105], [0, -0.105]], 0, 0.021, P);
+    m.prism([[0.235, 0.035], [0.55, 0.035], [0.55, -0.045], [0.25, -0.05]], 0, 0.027, S);
+    m.prism([[0.33, 0.034], [0.345, 0.056], [0.50, 0.056], [0.515, 0.034]], 0, 0.03, B);
+    m.prism([[0.292, -0.045], [0.33, -0.045], [0.31, -0.15], [0.272, -0.142]], 0, 0.016, P);
+    m.prism([[0.33, -0.048], [0.336, -0.048], [0.342, -0.074], [0.385, -0.074], [0.388, -0.048], [0.394, -0.048], [0.39, -0.081], [0.336, -0.081]], 0, 0.007, S);
+    m.loft({ axis: 'x', n: 8, flat: true, rings: [[0.55, 0.002, 0, 0.026, 0.026], [0.80, 0.002, 0, 0.024, 0.024]], ...S });
+    for (let x = 0.58; x < 0.79; x += 0.045) for (const z of [-0.025, 0.025]) m.box(x, 0.004, z, 0.013, 0.008, 0.003, { ...B, bevel: 0 });
+    m.prism([[0.50, -0.032], [0.64, -0.026], [0.64, -0.05], [0.50, -0.058]], 0, 0.022, P);
+    m.tube(0.80, 1.02, 0, 0.0115, S);
+    m.tube(1.01, 1.06, 0, 0.017, B);
+    m.tube(0.62, 0.88, -0.034, 0.007, S); // gaz borusu
+    for (const z of [-0.02, 0.02]) m.prism([[0.84, -0.02], [0.852, -0.02], [0.60, -0.066], [0.585, -0.066]], z, 0.005, S);
+    m.prism([[0.52, 0.034], [0.53, 0.082], [0.64, 0.088], [0.64, 0.076], [0.545, 0.07], [0.535, 0.034]], 0, 0.009, B); // taşıma kolu
+    m.prism([[0.93, 0], [0.955, 0], [0.948, 0.056], [0.938, 0.056]], 0, 0.006, S);
+    for (const b of mags) {
+      m.box(0, -0.075, -0.012, 0.062, 0.075, 0.042, { bone: b, color: TAN, rough: 0.75 });
+      m.box(0, 0.012, -0.035, 0.028, 0.022, 0.012, { bone: b, color: '#5b4a2a', rough: 0.4 }); // şerit
+    }
+    return;
+  } else if (kind === 'shotgun') {
+    m.prism([[0, 0.012], [0.23, 0.026], [0.25, -0.03], [0.17, -0.05], [0.012, -0.12], [0, -0.118]], 0, 0.02, W);
+    m.prism([[-0.012, 0.012], [0.001, 0.012], [0.004, -0.12], [-0.01, -0.12]], 0, 0.021, B);
+    m.prism([[0.24, 0.028], [0.47, 0.028], [0.48, 0.016], [0.48, -0.036], [0.27, -0.036], [0.24, -0.02]], 0, 0.0195, S);
+    m.prism([[0.262, -0.02], [0.312, -0.034], [0.285, -0.12], [0.24, -0.105]], 0, 0.016, W);
+    m.prism([[0.32, -0.034], [0.327, -0.034], [0.332, -0.06], [0.382, -0.06], [0.386, -0.034], [0.392, -0.034], [0.388, -0.067], [0.327, -0.067]], 0, 0.006, S);
+    m.tube(0.47, 0.98, 0.006, 0.0125, S);
+    m.tube(0.47, 0.90, -0.026, 0.0125, S);
+    m.box(0.885, -0.01, 0, 0.01, 0.026, 0.012, S);
+    m.box(0.97, 0.022, 0, 0.004, 0.006, 0.003, B);
+    m.loft({ axis: 'x', n: 8, flat: true, rings: [[0.48, -0.027, 0, 0.022, 0.022], [0.50, -0.027, 0, 0.026, 0.025], [0.63, -0.027, 0, 0.026, 0.025], [0.65, -0.027, 0, 0.021, 0.021]], ...W });
+    for (const b of mags) m.tube(-0.03, 0.03, 0, 0.010, { bone: b, color: '#5a1e16', rough: 0.6 });
+    return;
+  } else if (kind === 'launcher') {
+    // Omuzdan atılan boru: arkada huni, önde takılı roket
+    const G = { bone, color: '#3d4035', rough: 0.65 };
+    m.loft({ axis: 'x', n: 12, rings: [[-0.42, 0, 0, 0.050, 0.050], [-0.40, 0, 0, 0.052, 0.052], [-0.32, 0, 0, 0.026, 0.026], [-0.20, 0, 0, 0.026, 0.026], [-0.18, 0, 0, 0.036, 0.036], [0.08, 0, 0, 0.036, 0.036], [0.10, 0, 0, 0.026, 0.026], [0.62, 0, 0, 0.026, 0.026], [0.63, 0, 0, 0.031, 0.031], [0.65, 0, 0, 0.031, 0.031]], ...G });
+    m.loft({ axis: 'x', n: 10, rings: [[-0.12, 0, 0, 0.04, 0.04], [-0.11, 0, 0, 0.043, 0.043], [0.03, 0, 0, 0.043, 0.043], [0.04, 0, 0, 0.04, 0.04]], ...W });
+    m.box(0.27, -0.038, 0, 0.13, 0.016, 0.014, S);
+    m.prism([[0.19, -0.05], [0.226, -0.05], [0.212, -0.175], [0.172, -0.168]], 0, 0.015, P);
+    m.prism([[0.365, -0.05], [0.40, -0.05], [0.395, -0.165], [0.362, -0.165]], 0, 0.014, W);
+    m.prism([[0.226, -0.05], [0.234, -0.05], [0.238, -0.078], [0.285, -0.078], [0.288, -0.085], [0.23, -0.085]], 0, 0.006, S);
+    m.box(0.25, 0.055, -0.03, 0.05, 0.022, 0.018, B);
+    m.box(0.52, 0.045, 0, 0.004, 0.022, 0.004, B);
+    for (const b of mags) m.loft({ axis: 'x', n: 10, bone: b, color: '#4a4c3a', rough: 0.6, rings: [[-0.05, 0, 0, 0.018, 0.018], [0.03, 0, 0, 0.022, 0.022], [0.09, 0, 0, 0.045, 0.045], [0.16, 0, 0, 0.047, 0.047], [0.27, 0, 0, 0.018, 0.018, 0, '#2c2d28'], [0.30, 0, 0, 0.012, 0.012, 0, '#2c2d28']] });
+    return;
   } else {
     // Uzun, ahşap kundaklı, optiksiz: M416'dan uzaktan ayrılsın
-    const W = { bone, color: WOOD, rough: 0.7 };
     m.prism([[0, -0.03], [0.24, 0.012], [0.25, -0.032], [0.2, -0.045], [0.012, -0.148], [0, -0.145]], 0, 0.019, W);
     m.prism([[-0.006, -0.028], [0.002, -0.028], [0.006, -0.148], [-0.004, -0.15]], 0, 0.02, S);
     m.prism([[0.235, 0.012], [0.26, 0.034], [0.46, 0.036], [0.50, 0.024], [0.50, -0.035], [0.245, -0.038]], 0, 0.0185, S);
@@ -223,11 +287,11 @@ export function buildRifle(m, side, bone, mags) {
     m.box(0.49, 0.044, 0, 0.018, 0.007, 0.009, S);
     m.loft({ axis: 'x', n: 8, flat: true, rings: [[0.925, 0, 0, 0.0125, 0.0125], [0.97, 0, 0, 0.0135, 0.0135]], ...B });
   }
-  const L = RIFLES[side].magLength, bend = side === 'player' ? 0.03 : 0.062, hw = side === 'player' ? 0.029 : 0.027;
+  const west = kind === 'm416', L = RIFLES[kind].magLength, bend = west ? 0.03 : 0.062, hw = west ? 0.029 : 0.027;
   for (const b of mags) {
     const rings = [];
     for (let i = 0; i <= 4; i++) { const t = i / 4; rings.push([0.02 - t * L, bend * t * t, 0, hw * 1.15, 0.0125 * 1.2]); }
-    m.loft({ rings, n: 8, sq: 4, flat: true, bone: b, color: side === 'player' ? TAN : '#2b2320', rough: 0.6 });
+    m.loft({ rings, n: 8, sq: 4, flat: true, bone: b, color: west ? TAN : '#2b2320', rough: 0.6 });
     m.box(bend, 0.018 - L, 0, hw + 0.003, 0.005, 0.0135, { bone: b, color: BLACK, rough: 0.6 });
   }
 }
