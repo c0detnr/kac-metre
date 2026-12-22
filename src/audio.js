@@ -19,6 +19,8 @@ const SOUNDS = {
   bolt: { n: 1, at: 0.08, dur: 1.1, synth: ['bp', 2000, 0.03, 220] },
   swap: { n: 1, at: 0.06, dur: 0.9, synth: ['bp', 1200, 0.06, 160] },
   attach: { n: 1, at: 0.1, dur: 0.6, synth: ['bp', 2600, 0.015, 300] },
+  goggles: { n: 1, at: 0.05, dur: 1.6, synth: ['bp', 1300, 0.15, 0] },
+  feed: { n: 1, loop: 0.3 },
   shot_shotgun: { n: 1, at: 0.3, dur: 1.9, synth: ['lp', 1400, 0.12, 65] },
   shot_launcher: { n: 1, at: 0.2, dur: 2.4, synth: ['lp', 900, 0.4, 60] },
   jam: { n: 1, at: 0.1, dur: 0.7, synth: ['bp', 2200, 0.015, 240] },
@@ -219,7 +221,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   let out, world, muffle, echo, wanderBuf, loops = null;
   const voices = new Set(), drones = new Set();
   let hurt = 0, deaf = 0, lastMuffle = -1, breathLevel = 0, lastBreath = -1, heartT = 0, ringVoice = null, track = null;
-  let weather = 'rain', fireLevel = 0, windT = 0, gunT = 4, radioT = rnd(35, 80);
+  let weather = 'rain', fireLevel = 0, piloted = false, windT = 0, gunT = 4, radioT = rnd(35, 80);
 
   const ready = (shared ??= loadBank()).then(b => { bank = b; startLoops(); });
 
@@ -345,6 +347,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       loops[name] = { src, gain: amp.gain };
     };
     if (ambient) { start('rain', RAIN[weather], world); start('wind', 0.02, world); start('fire', 0, world); }
+    start('feed', 0, out);
     start('breath_calm', 0, out);
     start('breath_panic', 0, out);
   }
@@ -368,7 +371,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     if (!ctx || !loops) return;
     const now = ctx.currentTime;
     deaf *= Math.exp(-dt / 1.8);
-    const m = Math.max(hurt * 0.75, deaf);
+    const m = Math.max(hurt * 0.75, deaf, piloted ? 0.35 : 0);
     if (Math.abs(m - lastMuffle) > 0.004) {
       lastMuffle = m;
       const top = ctx.sampleRate / 2;
@@ -567,6 +570,11 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     bolt() { play('bolt', { gain: 0.35, rate: rnd(0.97, 1.04), send: 0.03, prio: 3 }); },
     swap() { play('swap', { gain: 0.3, rate: rnd(1.1, 1.25), send: 0.02, prio: 3 }); },
     attach() { play('attach', { gain: 0.32, rate: rnd(0.97, 1.05), send: 0.02, prio: 3 }); },
+    goggles() { play('goggles', { gain: 0.35, send: 0, prio: 3 }); },
+    feed(signal) {
+      piloted = signal != null;
+      loops?.feed?.gain.setTargetAtTime(piloted ? 0.04 + 0.3 * (1 - clamp(signal, 0, 1)) : 0, ctx.currentTime, 0.05);
+    },
     jam() { play('jam', { gain: 0.4, send: 0.02, prio: 3 }); },
     clearJam() { play('clear_jam', { gain: 0.35, rate: rnd(0.98, 1.04), send: 0.02, prio: 3 }); },
     tourniquet() { return play('tourniquet', { gain: 0.35, send: 0, prio: 3 }); },
@@ -595,8 +603,9 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     setHurt(v) { hurt = clamp(v, 0, 1); },
     // Yağmur ve rüzgâr sürer
     stopAll() {
-      hurt = deaf = breathLevel = 0;
+      hurt = deaf = breathLevel = 0; piloted = false;
       if (!ctx) return;
+      loops?.feed?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
       for (const v of [...voices]) kill(v, 0.08);
       for (const d of [...drones]) d.stop();
       music(null, 0.3);
