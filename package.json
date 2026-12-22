@@ -1,0 +1,12 @@
+{
+  "name": "kac-metre",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  }
+}

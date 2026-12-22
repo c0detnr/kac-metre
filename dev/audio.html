@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ses denemesi</title>
+<link rel="icon" href="data:,">
+<style>
+  body { background: #111; color: #ccc; font: 14px/1.4 system-ui, sans-serif; margin: 16px; max-width: 1100px; }
+  h2 { font-size: 15px; margin: 18px 0 6px; }
+  button { background: #262626; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 9px 12px; margin: 0 4px 6px 0; font: inherit; }
+  button.on { background: #7a3b1d; }
+  label { display: inline-block; margin: 0 16px 8px 0; }
+  input { vertical-align: middle; }
+  canvas { display: block; width: 100%; }
+  figure { margin: 0 0 10px; }
+  figcaption { font-family: monospace; font-size: 12px; white-space: pre-wrap; }
+</style>
+<body>
+<p>İlk düğme sesi açar. <span id="stat"></span></p>
+<label>Konum x <input id="x" type="range" min="-160" max="160" value="25"> <output></output> m</label>
+<label>Patlama boyu <input id="size" type="range" min="0.3" max="3" step="0.1" value="1"> <output></output></label>
+<label>Nefes <input id="breath" type="range" min="0" max="1" step="0.05" value="0"> <output></output></label>
+<label>Yara <input id="hurt" type="range" min="0" max="1" step="0.05" value="0"> <output></output></label>
+<h2>Tek tek</h2><div id="single"></div>
+<h2>Dron</h2>
+<label>Uzaklık <input id="dist" type="range" min="1" max="150" value="40"> <output></output> m</label>
+<label>Gaz <input id="thr" type="range" min="0" max="1" step="0.01" value="0.5"> <output></output></label>
+<div id="droneButtons"></div>
+<h2>Bir arada</h2><div id="scene"></div>
+<h2>Ölçüm</h2><div id="measure"></div><div id="results"></div>
+<script type="module">
+import { createAudio } from '../src/audio.js';
+
+// Bağlı düğümleri modülden bağımsız sayar: connect ekler, parametresiz disconnect çıkarır
+const live = new Set();
+const { connect, disconnect } = AudioNode.prototype;
+AudioNode.prototype.connect = function (...a) { if (!(this.context instanceof OfflineAudioContext)) live.add(this); return connect.apply(this, a); };
+AudioNode.prototype.disconnect = function (...a) { live.delete(this); return disconnect.apply(this, a); };
+
+const $ = id => document.getElementById(id);
+const val = id => +$(id).value;
+for (const i of document.querySelectorAll('input')) { const show = () => { i.parentNode.querySelector('output').textContent = i.value; }; i.oninput = show; show(); }
+const button = (parent, text, fn) => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => { audio.unlock(); fn(b); }; $(parent).append(b); return b; };
+
+const built = performance.now();
+let buildMs = 0;
+const audio = createAudio();
+audio.ready.then(() => { buildMs = performance.now() - built; });
+const MATERIALS = ['wood', 'sandbag', 'concrete', 'mud', 'metal', 'flesh'];
+
+let burstEnd = 0;
+button('single', 'M416 tek', () => audio.shot('player', 0));
+button('single', 'M416 seri', () => { burstEnd = 1.2; });
+button('single', 'Düşman tüfeği', () => audio.shot('enemy', val('x')));
+button('single', 'Patlama', () => audio.explosion(val('x'), val('size')));
+button('single', 'Islık + patlama', () => { audio.whistle(val('x'), 2.5); setTimeout(() => audio.explosion(val('x'), val('size')), 2500); });
+for (const m of MATERIALS) button('single', 'İsabet: ' + m, () => audio.impact(m, val('x')));
+button('single', 'Yakından geçen mermi', () => audio.flyby(2));
+button('single', 'Siper çökmesi', () => audio.collapse(val('x')));
+button('single', 'Düşen beden', () => audio.bodyfall(val('x')));
+button('single', 'Kovan', () => audio.casing());
+button('single', 'Şarjör', () => audio.reload());
+button('single', 'Boş tetik', () => audio.empty());
+button('single', 'Adım', () => audio.step());
+button('single', 'Fişek', () => audio.flare(val('x')));
+button('single', 'Çığlık', () => audio.scream(val('x')));
+button('single', 'Telsiz: cızırtı', () => audio.radio());
+button('single', 'Telsiz: konuşma', () => audio.radio('Üçüncü mevzi, cevap verin.'));
+button('single', 'Çınlama', () => audio.ring(1));
+for (const m of ['tension', 'death', null]) button('single', 'Müzik: ' + (m ?? 'sus'), () => audio.music(m));
+
+// Deneme dronu: elle ya da üstünden geçiş
+let drone = null, flyT = -1;
+const toggleDrone = on => { drone?.stop(); drone = on ? audio.drone() : null; };
+button('droneButtons', 'Elle aç/kapat', b => { flyT = -1; toggleDrone(!drone); b.classList.toggle('on', !!drone); });
+button('droneButtons', 'Üstünden geçiş', () => { toggleDrone(true); flyT = 0; });
+function flyby(t) { // 120 m'den gelir, üstte asılı kalır, gaz verip kaçar
+  const x = t < 5 ? 120 - 24 * t : t < 8 ? Math.sin(t * 2) * 1.5 : -26 * (t - 8);
+  const thr = t < 4 ? 0.72 : t < 8 ? 0.42 + 0.12 * Math.sin(t * 7) : 0.95;
+  return [x, Math.hypot(x, 5), thr];
+}
+
+let battle = null;
+const newBattle = () => ({ t: 0, me: 0, foe: 0.3, shell: 2, step: 0 });
+// Yoğun ateş: M416 dakikada 700, düşman seri, isabetler, top atışı
+function battleStep(a, b, dt) {
+  b.t += dt;
+  if ((b.me -= dt) <= 0) { a.shot('player', 0); a.casing(); a.impact(MATERIALS[Math.floor(Math.random() * 6)], 20 + Math.random() * 30); b.me = 0.086; }
+  if ((b.foe -= dt) <= 0) { a.shot('enemy', 25 + Math.random() * 40); a.impact('sandbag', Math.random() * 6); a.flyby(Math.random() * 4 - 2); b.foe = Math.random() < 0.15 ? 0.8 : 0.1; }
+  if ((b.shell -= dt) <= 0) { const x = Math.random() * 80 - 20; a.whistle(x, 2); a.explosion(-x, 1); a.scream(x); a.ring(0.4); b.shell = 3; }
+  if ((b.step -= dt) <= 0) { a.step(); b.step = 0.35; }
+}
+const battleButton = button('scene', 'Yoğun ateş', b => { battle = battle ? null : newBattle(); b.classList.toggle('on', !!battle); });
+button('scene', 'Hepsini sustur', () => { battle = null; battleButton.classList.remove('on'); toggleDrone(false); audio.stopAll(); });
+
+let prev = performance.now(), mark = 0;
+function frame(now) {
+  const dt = Math.min((now - prev) / 1000, 1 / 30);
+  prev = now;
+  audio.breath(val('breath'));
+  audio.setHurt(val('hurt'));
+  if (burstEnd > 0) { burstEnd -= dt; if ((mark -= dt) <= 0) { audio.shot('player', 0); audio.casing(); mark = 0.086; } }
+  if (drone) {
+    if (flyT >= 0) { flyT += dt; drone.set(...flyby(flyT)); if (flyT > 13) { toggleDrone(false); flyT = -1; } }
+    else drone.set(Math.min(val('x'), val('dist')), val('dist'), val('thr'));
+  }
+  if (battle) battleStep(audio, battle, dt);
+  audio.update(dt);
+  $('stat').textContent = `Bağlı düğüm: ${live.size}. ${buildMs ? `Sesler ${buildMs.toFixed(0)} ms'de yüklendi.` : 'Sesler yükleniyor.'}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- Ölçüm: [ad, süre, başlangıç, her adım] ----------
+const CASES = {
+  'M416 0 m': [1.5, a => a.shot('player', 0)],
+  'M416 seri': [1.8, null, (a, s, t, dt) => { s.n = (s.n ?? 0) - dt; if (t < 1 && s.n <= 0) { a.shot('player', 0); s.n = 0.086; } }],
+  'düşman 5 m': [1.8, a => a.shot('enemy', 5)],
+  'düşman 40 m': [1.8, a => a.shot('enemy', 40)],
+  'patlama 5 m': [5, a => a.explosion(5, 1)],
+  'patlama 40 m': [5, a => a.explosion(40, 1)],
+  'patlama 150 m': [5, a => a.explosion(150, 1)],
+  'ıslık + patlama 15 m': [5.5, a => a.whistle(15, 2.5), (a, s, t) => { if (t >= 2.5 && !s.done) { s.done = 1; a.explosion(15, 1); } }],
+  'dron geçiş': [12, (a, s) => { s.d = a.drone(); }, (a, s, t) => s.d.set(...flyby(t))],
+  'dron sabit 3 m': [3, (a, s) => { s.d = a.drone(); }, (a, s) => s.d.set(1, 3, 0.5)],
+  'dron sabit 80 m': [3, (a, s) => { s.d = a.drone(); }, (a, s) => s.d.set(80, 80, 0.5)],
+  'dron gaz 0→1→0': [4, (a, s) => { s.d = a.drone(); }, (a, s, t) => { if (t < 3.5) s.d.set(5, 12, t < 1 ? 0 : t < 2 ? 1 : 0); else s.d.stop(); }],
+  ...Object.fromEntries(MATERIALS.map(m => ['isabet ' + m + ' 10 m', [1, a => a.impact(m, 10)]])),
+  'yakından geçen mermi': [1, a => a.flyby(2)],
+  'siper çökmesi 5 m': [2, a => a.collapse(5)],
+  'düşen beden 5 m': [1.5, a => a.bodyfall(5)],
+  'müzik tension': [20, a => a.music('tension')],
+  'müzik death': [14, a => a.music('death')],
+  'müzik tension→null': [16, a => a.music('tension'), (a, s, t) => { if (t > 8) a.music(null); }],
+  'kovan': [1.5, a => a.casing()],
+  'şarjör': [2.3, a => a.reload()],
+  'boş tetik': [0.5, a => a.empty()],
+  'adım': [0.8, a => a.step()],
+  'fişek 20 m': [6.5, a => a.flare(20)],
+  'çığlık 10 m': [2.5, a => a.scream(10)],
+  'telsiz konuşma': [4, a => a.radio('Üçüncü mevzi, cevap verin.')],
+  'nefes 0.3': [6, a => a.breath(0.3)],
+  'nefes 1 + kalp': [6, a => a.breath(1)],
+  'yara 1 + ateş': [4, null, (a, s, t, dt) => { a.setHurt(1); s.n = (s.n ?? 0.5) - dt; if (s.n <= 0) { a.shot('player', 0); s.n = 0.5; } }],
+  'çınlama 1 + ateş': [6, a => a.ring(1), (a, s, t, dt) => { s.n = (s.n ?? 0.5) - dt; if (s.n <= 0) { a.shot('player', 0); s.n = 0.5; } }],
+  'ortam 40 sn': [40, null, null, true],
+  'yoğun ateş + dron': [12, (a, s) => { s.b = newBattle(); s.d = a.drone(); }, (a, s, t, dt) => { battleStep(a, s.b, dt); s.d.set(...flyby(t)); }, true],
+};
+
+async function render(name) {
+  const [dur, start, each, ambient = false] = CASES[name], SR = 48000, dt = 1 / 60, state = {};
+  const ctx = new OfflineAudioContext(2, (dur + 0.5) * SR, SR);
+  const a = createAudio({ ctx, ambient });
+  await a.ready;
+  // Sınırlayıcı bağlamın ilk anında kapalı başlar; sesler 0,5 sn sonra verilir
+  let begun = false;
+  for (let t = dt; t < dur + 0.5 - dt / 2; t += dt) ctx.suspend(t).then(() => {
+    if (t >= 0.5) { if (!begun) { begun = true; start?.(a, state); } each?.(a, state, t - 0.5, dt); }
+    a.update(dt);
+    ctx.resume();
+  });
+  return ctx.startRendering();
+}
+
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) for (let i = 0; i < n; i += len) for (let k = 0; k < len / 2; k++) {
+    const w = -2 * Math.PI * k / len, c = Math.cos(w), s = Math.sin(w), p = i + k, q = p + len / 2;
+    const xr = re[q] * c - im[q] * s, xi = re[q] * s + im[q] * c;
+    re[q] = re[p] - xr; im[q] = im[p] - xi; re[p] += xr; im[p] += xi;
+  }
+}
+const db = v => 20 * Math.log10(Math.max(v, 1e-6));
+
+function analyse(name, buf) {
+  const L = buf.getChannelData(0), R = buf.getChannelData(1), N = 1024, W = 1000, H = 150, SR = buf.sampleRate;
+  let peak = 0, clip = 0, sum = 0, first = -1, last = 0, bad = 0;
+  for (let i = 0; i < L.length; i++) {
+    const m = Math.max(Math.abs(L[i]), Math.abs(R[i]));
+    if (!Number.isFinite(m)) bad++;
+    peak = Math.max(peak, m); if (m >= 0.99) clip++;
+    if (m > 0.003) { if (first < 0) first = i; last = i; }
+    sum += (L[i] ** 2 + R[i] ** 2) / 2;
+  }
+  let loud = 0; // en gür 50 ms
+  const win = Math.floor(SR * 0.05);
+  for (let i = 0; i + win < L.length; i += win) { let s = 0; for (let k = i; k < i + win; k++) s += (L[k] ** 2 + R[k] ** 2) / 2; loud = Math.max(loud, Math.sqrt(s / win)); }
+  const c = document.createElement('canvas'); c.width = W; c.height = H + 60;
+  const g = c.getContext('2d'), img = g.createImageData(W, H), bands = [0, 0, 0, 0];
+  let centroid = 0, total = 0;
+  const re = new Float32Array(N), im = new Float32Array(N);
+  for (let x = 0; x < W; x++) {
+    const o = Math.floor(x / W * (L.length - N));
+    for (let i = 0; i < N; i++) { re[i] = (L[o + i] + R[o + i]) / 2 * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)); im[i] = 0; }
+    fft(re, im);
+    const mag = Array.from({ length: N / 2 }, (_, i) => Math.hypot(re[i], im[i]) / (N / 4));
+    mag.forEach((m, i) => { const f = i * SR / N, p = m * m; total += p; centroid += f * p; bands[f < 200 ? 0 : f < 1000 ? 1 : f < 4000 ? 2 : 3] += p; });
+    for (let y = 0; y < H; y++) { // log ölçek 40 Hz - 20 kHz
+      const v = Math.max(0, Math.min(1, (db(mag[Math.min(N / 2 - 1, Math.round(40 * 500 ** (1 - y / H) * N / SR))]) + 95) / 85)), p = (y * W + x) * 4;
+      img.data[p] = 255 * Math.min(1, v * 1.8); img.data[p + 1] = 255 * Math.max(0, v * 1.7 - 0.6); img.data[p + 2] = 255 * Math.max(0.1 * v, v * 3 - 2); img.data[p + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  g.fillStyle = '#1b1b1b'; g.fillRect(0, H, W, 60); g.fillStyle = '#8fc7a0';
+  for (let x = 0; x < W; x++) { let hi = 0, lo = 0; for (let i = Math.floor(x * L.length / W); i < (x + 1) * L.length / W; i++) { hi = Math.max(hi, L[i]); lo = Math.min(lo, L[i]); } g.fillRect(x, H + 30 - hi * 30, 1, Math.max(1, (hi - lo) * 30)); }
+  g.fillStyle = '#888'; g.font = '10px monospace';
+  for (const f of [100, 1000, 10000]) g.fillText(f + ' Hz', 2, H * (1 - Math.log(f / 40) / Math.log(500)));
+  const r = { name, peak: +db(peak).toFixed(1), loud50: +db(loud).toFixed(1), rms: +db(Math.sqrt(sum / L.length)).toFixed(1), clip, bad, start: +(first / SR).toFixed(3), end: +(last / SR).toFixed(2), centroid: Math.round(centroid / total), bands: bands.map(b => Math.round(100 * b / total)).join('/') };
+  const fig = document.createElement('figure'), cap = document.createElement('figcaption');
+  cap.textContent = `${name}: tepe ${r.peak} dB, en gür 50 ms ${r.loud50} dB, ort ${r.rms} dB, kırpık ${clip}, ${r.start}-${r.end} sn, merkez ${r.centroid} Hz, <200/<1k/<4k/üstü % ${r.bands}`;
+  fig.append(cap, c); $('results').append(fig);
+  return r;
+}
+
+async function measure(names = Object.keys(CASES)) {
+  $('results').textContent = '';
+  const rows = [];
+  for (const n of names) rows.push(analyse(n, await render(n)));
+  return rows;
+}
+button('measure', 'Hepsini ölç', () => measure());
+window.__audio = { audio, live, measure, render, CASES };
+</script>

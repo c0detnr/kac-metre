@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deneme: dünya ve ışık</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+  pre { position: fixed; left: 8px; top: 8px; margin: 0; color: #9aa; font: 11px monospace; pointer-events: none; }
+</style>
+<canvas></canvas>
+<pre></pre>
+<script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { createRender } from '../src/render.js';
+import { createWorld } from '../src/world.js';
+
+const canvas = document.querySelector('canvas'), info = document.querySelector('pre');
+const query = new URLSearchParams(location.search); // ?x=60&hud=0
+const render = createRender(canvas), world = createWorld(render.scene);
+
+const man = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.32, 6, 14), new THREE.MeshStandardMaterial({ color: 0x4c5046, roughness: 0.8 }));
+man.castShadow = man.receiveShadow = true;
+render.scene.add(man);
+for (const c of world.coverSpots) {
+  const box = new THREE.Mesh(new THREE.BoxGeometry(c.w, c.h, 0.5), new THREE.MeshStandardMaterial({ color: { wood: 0x4d4234, sandbag: 0x5b553f, concrete: 0x55554f }[c.material], roughness: 0.9 }));
+  box.position.set(c.x, world.groundY(c.x) + c.h / 2, 0);
+  box.castShadow = box.receiveShadow = true;
+  render.scene.add(box);
+}
+
+let x = Number(query.get('x') ?? 2), hurt = 0, fade = 0;
+const held = new Set(), at = new THREE.Vector3();
+const keys = {
+  KeyF: () => render.flash(at.set(x + 0.9, man.position.y + 0.55, 0), 0xffb060, 50, 0.09),
+  KeyE: () => { render.flash(at.set(x + 4, 0.8, 0), 0xff7a2c, 600, 0.7); render.shake(0.8); },
+  KeyG: () => render.flare(x + 3),
+  KeyK: () => render.shake(0.6),
+  KeyH: () => render.setHurt(hurt = (hurt + 0.5) % 1.5),
+  KeyB: () => render.setFade(fade = 1 - fade),
+};
+addEventListener('keydown', (e) => { held.add(e.code); if (!e.repeat) keys[e.code]?.(); });
+addEventListener('keyup', (e) => held.delete(e.code));
+addEventListener('resize', render.resize);
+canvas.addEventListener('pointermove', (e) => render.toPlane(e.clientX, e.clientY, at));
+
+let last = performance.now(), frames = 0, since = last;
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 30), t = now / 1000;
+  last = now;
+  x += ((held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0)) * 6 * dt;
+  man.position.set(x, world.groundY(x) + 0.9, 0);
+  world.update(dt, t, x);
+  render.update(dt, t, x + 2.5);
+  render.render();
+  frames++;
+  if (now - since > 500) {
+    const { calls, triangles } = render.renderer.info.render;
+    info.textContent = `x ${x.toFixed(1)}  ${Math.round(frames * 1000 / (now - since))} fps  ${calls} çizim  ${triangles} üçgen\n←→ yürü  F namlu  E patlama  G fişek  K sarsıntı  H yara  B karart`;
+    frames = 0; since = now;
+  }
+}
+info.hidden = query.get('hud') === '0';
+render.renderer.setAnimationLoop(frame);
+window.__dev = { render, world, keys, setX: (v) => { x = v; } };
+</script>
+</html>

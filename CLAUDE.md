@@ -1,0 +1,7 @@
+# Kaç Metre (çalışma adı)
+Karanlık, gerçekçi, yandan görünümlü siper savaşı. three.js, derleme adımı yok.
+- Oyun ve kapsam: `docs/OYUN.md`
+- Modül sözleşmeleri (değiştirmeden önce oku, değiştirirsen güncelle): `docs/MIMARI.md`
+- Işık, shader ve görüntü: `docs/GORSEL.md`
+- Çalıştır: `npm start` → http://localhost:8080 · Test: `npm test`
+- Kod kimlikleri İngilizce, yorumlar ve oyun metni Türkçe.

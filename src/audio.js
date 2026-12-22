@@ -1,0 +1,563 @@
+// Sesler sounds/ klasöründeki örneklerden çalar (üretimi: tools/sounds.mjs). Açılmayan dosyanın yerini kısa bir sentez alır.
+const SR = 44100;
+const TAU = Math.PI * 2;
+const SOUND_SPEED = 343;
+const MAX_VOICES = 28;
+const MAX_DRONES = 4;
+
+const rnd = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// n: varyant sayısı · at: vuruşun başladığı eşik (tepeye oran), öncesi kesilir · dur: en uzun süre · loop: ek yerindeki geçiş, sn
+// synth: yedek ses [süzgeç, Hz, sönüm sn, gövde Hz]; yoksa dosya açılmayınca o ses hiç çalmaz
+const SOUNDS = {
+  shot_player: { n: 5, at: 0.3, dur: 1.1, synth: ['bp', 1700, 0.035, 120] },
+  shot_enemy: { n: 3, at: 0.3, dur: 1.6, synth: ['bp', 600, 0.07, 70] },
+  explosion_near: { n: 3, at: 0.25, dur: 4, synth: ['lp', 420, 0.4, 45] },
+  explosion_far: { n: 3, at: 0.1, dur: 3.4, synth: ['lp', 180, 0.5, 40] },
+  impact_wood: { n: 3, at: 0.2, dur: 0.6, synth: ['bp', 900, 0.03, 320] },
+  impact_sandbag: { n: 3, at: 0.2, dur: 0.6, synth: ['lp', 500, 0.03, 90] },
+  impact_concrete: { n: 3, at: 0.2, dur: 0.6, synth: ['hp', 2200, 0.025, 200] },
+  impact_mud: { n: 3, at: 0.2, dur: 0.6, synth: ['bp', 520, 0.035, 80] },
+  impact_metal: { n: 2, at: 0.2, dur: 0.6, synth: ['bp', 2400, 0.05, 780] },
+  impact_flesh: { n: 2, at: 0.2, dur: 0.5, synth: ['lp', 800, 0.03, 75] },
+  flyby: { n: 2, at: 0.1, dur: 0.6, synth: ['hp', 3000, 0.03, 0] },
+  casing: { n: 1, at: 0.1, dur: 0.8, synth: ['bp', 4200, 0.02, 0] },
+  reload: { n: 1, at: 0.05, dur: 3, synth: ['bp', 1800, 0.03, 180] },
+  empty: { n: 1, at: 0.1, dur: 0.3, synth: ['bp', 2600, 0.01, 0] },
+  step: { n: 5, at: 0.08, dur: 0.6, synth: ['bp', 420, 0.05, 70] },
+  collapse: { n: 1, at: 0.1, dur: 1.4, synth: ['lp', 700, 0.2, 90] },
+  bodyfall: { n: 1, at: 0.1, dur: 0.9, synth: ['lp', 500, 0.08, 65] },
+  flare: { n: 1, at: 0.05, dur: 4, synth: ['bp', 2600, 0.6, 0] },
+  heartbeat: { n: 1, at: 0.1, dur: 0.75, synth: ['lp', 200, 0.03, 55] },
+  whistle: { n: 2, at: 0.1, dur: 3 },
+  scream: { n: 2, at: 0.05, dur: 1.4 },
+  radio: { n: 1, at: 0.05, dur: 3.2 },
+  music_death: { n: 1, at: 0.01, dur: 14, stereo: true },
+  music_tension: { n: 1, loop: 1.5, stereo: true },
+  drone: { n: 2, loop: 0.15 },
+  drone_body: { n: 1, loop: 0.3 },
+  rain: { n: 1, loop: 0.4, stereo: true },
+  wind: { n: 1, loop: 1, stereo: true },
+  breath_calm: { n: 1, loop: 0.1 },
+  breath_panic: { n: 1, loop: 0.1 },
+};
+
+// ---------- Sentez: yankı ve yedekler ----------
+function norm(a, peak = 1) {
+  let m = 1e-9;
+  for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i]));
+  for (let i = 0; i < a.length; i++) a[i] *= peak / m;
+  return a;
+}
+
+// RBJ ikinci derece süzgeç, yerinde
+function filt(a, type, f, q = 0.707) {
+  const w = TAU * f / SR, c = Math.cos(w), al = Math.sin(w) / (2 * q);
+  const b1 = type === 'lp' ? 1 - c : type === 'hp' ? -(1 + c) : 0;
+  const b0 = type === 'bp' ? al : Math.abs(b1) / 2;
+  const b2 = type === 'bp' ? -al : b0;
+  const n = 1 + al, a1 = -2 * c, a2 = 1 - al;
+  let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i], y = (b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2) / n;
+    x2 = x1; x1 = x; y2 = y1; y1 = y;
+    a[i] = y;
+  }
+  return a;
+}
+
+const noise = dur => Float32Array.from({ length: Math.ceil(dur * SR) }, () => Math.random() * 2 - 1);
+function burst(tau, type, f, q) {
+  const a = filt(noise(tau * 7), type, f, q), k = Math.exp(-1 / (tau * SR));
+  for (let i = 0, e = 1; i < a.length; i++, e *= k) a[i] *= e * Math.min(1, i / 22);
+  return norm(a);
+}
+
+function synth(name) {
+  const { synth: s } = SOUNDS[name];
+  if (s) {
+    const [type, f, tau, body] = s, a = burst(tau, type, f);
+    if (body) for (let i = 0; i < a.length; i++) a[i] += 0.8 * Math.sin(TAU * body * i / SR) * Math.exp(-i / (SR * tau * 1.3));
+    return a;
+  }
+  // Dron ve ıslık oynanış bilgisidir, yedeksiz kalamaz
+  if (name === 'drone') return Float32Array.from({ length: SR * 2 }, (_, i) => [1, 0.5, 0.4, 0.25, 0.15].reduce((v, g, k) => v + g * Math.sin(TAU * 490 * (k + 1) * i / SR), 0));
+  if (name === 'whistle') return Float32Array.from({ length: SR * 2.6 }, (_, i) => Math.sin(TAU * (2600 - 300 * i / SR) * i / SR));
+  if (name === 'rain' || name === 'wind') return filt(noise(4), 'bp', name === 'rain' ? 3000 : 300, 0.5);
+  return null;
+}
+
+// Açık alan: tek tük geç yansıma ve kararan, seyrek kuyruk
+function fieldEcho() {
+  const a = new Float32Array(2.4 * SR);
+  let y = 0;
+  for (let i = 0; i < a.length; i++) {
+    const t = i / SR;
+    y += (rnd(-1, 1) - y) * (0.05 + 0.45 * Math.exp(-t / 0.25));
+    a[i] = y * Math.min(1, t / 0.09) * Math.exp(-t / 0.42) * 0.5;
+  }
+  for (const at of [0.085, 0.17, 0.29, 0.46, 0.71]) {
+    const slap = burst(0.012, 'lp', 2600 * Math.exp(-at * 1.8)), o = Math.floor(at * rnd(0.93, 1.07) * SR);
+    for (let i = 0; i < slap.length; i++) a[o + i] += slap[i] * 0.9 * Math.exp(-at / 0.4);
+  }
+  return filt(filt(a, 'hp', 170), 'hp', 170); // bas yankılanırsa uzak sesler yakın kadar gür çıkıyor
+}
+
+const resample = (a, rate) => Float32Array.from({ length: Math.floor((a.length - 1) * rate / SR) }, (_, i) => {
+  const p = i * SR / rate, k = Math.floor(p);
+  return a[k] + (a[k + 1] - a[k]) * (p - k);
+});
+
+function toBuffer(channels, sampleRate = SR) {
+  const b = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate });
+  channels.forEach((c, i) => b.copyToChannel(c, i));
+  return b;
+}
+
+// ---------- Örnekleri hazırlama ----------
+// Baştaki sessizliği ve uzun kuyruğu keser, seviyeyi eşitler, döngünün ek yerini kapatır
+function prepare(channels, { at = 0, dur = Infinity, loop, stereo }) {
+  let ch = channels;
+  if (!stereo && ch.length > 1) ch = [ch[0].map((v, i) => (v + ch[1][i]) / 2)];
+  const lead = ch[0];
+  if (loop) {
+    // MP3 dolgusu bazı tarayıcılarda uçlarda kalır; iki uçtan pay bırakıp kalanı kendi üstüne geçiririz
+    const cut = Math.floor(SR * 0.06), x = Math.floor(SR * loop), n = lead.length - 2 * cut - x;
+    ch = ch.map(c => {
+      const out = c.slice(cut, cut + n);
+      for (let i = 0; i < x; i++) out[i] = out[i] * Math.sin(i / x * Math.PI / 2) + c[cut + n + i] * Math.cos(i / x * Math.PI / 2);
+      return out;
+    });
+  } else {
+    let peak = 0, first = 0, last = lead.length - 1;
+    for (const v of lead) peak = Math.max(peak, Math.abs(v));
+    while (first < last && Math.abs(lead[first]) < peak * at) first++;
+    while (last > first && Math.abs(lead[last]) < peak * 0.004) last--;
+    first = Math.max(0, first - 44);
+    last = Math.min(last, first + Math.floor(dur * SR));
+    ch = ch.map(c => {
+      const out = c.slice(first, last + 1), fade = Math.min(out.length, Math.floor(SR * 0.05));
+      for (let i = 0; i < 44 && i < out.length; i++) out[i] *= i / 44;
+      for (let i = 0; i < fade; i++) out[out.length - 1 - i] *= i / fade;
+      return out;
+    });
+  }
+  // Tek atışta en gür 50 ms, döngüde bütünü ölçü alınır
+  const c = ch[0], win = loop ? c.length : Math.min(c.length, Math.floor(SR * 0.05));
+  let peak = 1e-6, loud = 1e-6;
+  for (let o = 0; o + win <= c.length; o += Math.ceil(win / 2)) {
+    let s = 0;
+    for (let i = o; i < o + win; i++) { s += c[i] * c[i]; peak = Math.max(peak, Math.abs(c[i])); }
+    loud = Math.max(loud, Math.sqrt(s / win));
+  }
+  const g = Math.min((loop ? 0.12 : 0.25) / loud, 1.8 / peak); // tepeyi sınırlayıcı toplar
+  for (const a of ch) for (let i = 0; i < a.length; i++) a[i] *= g;
+  return toBuffer(ch);
+}
+
+async function loadBank() {
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  const decoder = new Offline(1, 1, SR); // dokunuş beklemeden çözer
+  const bank = {};
+  const missing = [];
+  await Promise.all(Object.entries(SOUNDS).map(async ([name, def]) => {
+    const files = Array.from({ length: def.n }, (_, i) => (def.n > 1 ? `${name}_${i + 1}` : name));
+    const list = await Promise.all(files.map(async file => {
+      try {
+        const r = await fetch(new URL(`../sounds/${file}.mp3`, import.meta.url));
+        if (!r.ok) throw new Error(r.status);
+        const b = await decoder.decodeAudioData(await r.arrayBuffer());
+        return prepare(Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i)), def);
+      } catch {
+        missing.push(file);
+        return null;
+      }
+    }));
+    let ok = list.filter(Boolean);
+    if (!ok.length) {
+      const a = synth(name);
+      if (a) ok = [prepare([a], { ...def, at: 0, stereo: false })];
+    }
+    bank[name] = { list: ok, last: -1 };
+  }));
+  if (missing.length) console.warn('Açılamayan sesler:', missing.join(', '));
+  return bank;
+}
+let shared = null; // oyun ve ölçüm aynı örnekleri paylaşır
+
+// Motor devrinin düzensiz gezinmesi: çalma hızına eklenen küçük sapma, dikişsiz 4 sn
+const WANDER_RATE = 8000;
+function wanderLoop() {
+  const p = [1, 3, 5, 8, 11, 29, 43, 57].map(k => [k, rnd(TAU), k < 20 ? 0.004 : 0.0016]);
+  return Float32Array.from({ length: 4 * WANDER_RATE }, (_, n) => p.reduce((s, [k, ph, g]) => s + g * Math.sin(TAU * k * n / (4 * WANDER_RATE) + ph), 0));
+}
+
+const NO_DRONE = { set() {}, stop() {} };
+
+// ctx ve ambient yalnızca dev/audio.html'deki ölçüm içindir; oyun parametresiz çağırır.
+export function createAudio({ ctx = null, ambient = true } = {}) {
+  const offline = !!ctx;
+  let bank = null;
+  let out, world, muffle, echo, wanderBuf, loops = null;
+  const voices = new Set(), drones = new Set();
+  let hurt = 0, deaf = 0, lastMuffle = -1, breathLevel = 0, lastBreath = -1, heartT = 0, ringVoice = null, track = null;
+  let windT = 0, gunT = 4, radioT = rnd(35, 80);
+
+  const ready = (shared ??= loadBank()).then(b => { bank = b; startLoops(); });
+
+  // Aynı kayıt art arda gelmez
+  function pick(name) {
+    const b = bank[name];
+    if (!b.list.length) return null;
+    let i = Math.floor(rnd(b.list.length));
+    if (i === b.last) i = (i + 1) % b.list.length;
+    b.last = i;
+    return b.list[i];
+  }
+
+  // Kaynağın sesi bittiğinde bütün zincir bırakılır
+  function release(v) {
+    voices.delete(v);
+    for (const n of v.nodes) n.disconnect();
+    v.nodes.length = 0;
+  }
+
+  function kill(v, fade = 0.03) {
+    voices.delete(v);
+    const now = ctx.currentTime;
+    if (v.t0 > now) {
+      for (const s of v.sources) { s.onended = null; s.stop(); }
+      return release(v);
+    }
+    v.gain.gain.cancelScheduledValues(now);
+    v.gain.gain.setTargetAtTime(0, now, fade / 4);
+    for (const s of v.sources) s.stop(now + fade);
+  }
+
+  // Bir sese yer açar: doluysa önemi en düşük, en eski sesi keser. Uzaklık kısılması, boğulma ve gecikme burada.
+  function open({ x = 0, gain = 1, ref = 20, lp = 20000, send = 0.1, prio = 1, delay = 0, pan, bus = world }) {
+    const d = Math.abs(x), g = gain / (1 + d / ref);
+    if (g < 0.002) return null;
+    if (!offline && ctx.currentTime > 0 && ctx.state !== 'running') return null;
+    if (voices.size >= MAX_VOICES) {
+      let victim = null;
+      for (const v of voices) if (v.prio <= prio && (!victim || v.prio < victim.prio)) victim = v;
+      if (!victim) return null;
+      kill(victim);
+    }
+    const filter = ctx.createBiquadFilter(), amp = ctx.createGain(), panner = ctx.createStereoPanner();
+    filter.frequency.value = Math.min(lp, 250 + 19000 * Math.exp(-d / 45), ctx.sampleRate / 2);
+    filter.Q.value = -3;
+    amp.gain.value = g;
+    panner.pan.value = pan ?? 0.85 * x / (d + 8);
+    filter.connect(amp).connect(panner).connect(bus);
+    const v = { input: filter, gain: amp, g, prio, t0: ctx.currentTime + delay + d / SOUND_SPEED, sources: [], nodes: [filter, amp, panner] };
+    if (send) {
+      const s = ctx.createGain();
+      s.gain.value = send * (1 + d / 80);
+      amp.connect(s).connect(echo);
+      v.nodes.push(s);
+    }
+    voices.add(v);
+    return v;
+  }
+
+  function addSource(v, src, offset) {
+    v.sources.push(src);
+    v.nodes.push(src);
+    src.onended = () => { src.done = true; if (v.sources.every(s => s.done)) release(v); };
+    if (offset === undefined) src.start(v.t0);
+    else src.start(v.t0, offset);
+  }
+
+  function bufferSource(buffer, loop, rate = 1) {
+    const s = ctx.createBufferSource();
+    s.buffer = buffer;
+    s.loop = loop;
+    s.playbackRate.value = rate;
+    return s;
+  }
+
+  function play(name, opts) {
+    const buffer = ctx && bank && pick(name);
+    const v = buffer && open(opts);
+    if (!v) return null;
+    const s = bufferSource(buffer, false, opts.rate ?? 1);
+    s.connect(v.input);
+    addSource(v, s, opts.offset);
+    return v;
+  }
+
+  function build() {
+    // Zincir: dünya → boğulma → sınırlayıcı → yumuşak tavan → çıkış. Nefes, kalp, çınlama ve müzik boğulmaz.
+    const limiter = ctx.createDynamicsCompressor(), trim = ctx.createGain(), ceiling = ctx.createWaveShaper();
+    limiter.threshold.value = -9; limiter.knee.value = 6; limiter.ratio.value = 20;
+    limiter.attack.value = 0.001; limiter.release.value = 0.16;
+    trim.gain.value = 0.74; // tarayıcının sınırlayıcıya kendiliğinden eklediği kazancı geri alır
+    ceiling.curve = Float32Array.from({ length: 2049 }, (_, i) => {
+      const s = i / 1024 - 1, m = Math.abs(s);
+      return Math.sign(s) * (m < 0.7 ? m : 0.7 + 0.25 * Math.tanh((m - 0.7) / 0.25));
+    });
+    out = ctx.createGain();
+    out.connect(limiter).connect(trim).connect(ceiling).connect(ctx.destination);
+    muffle = ctx.createBiquadFilter();
+    muffle.frequency.value = ctx.sampleRate / 2;
+    muffle.Q.value = -3;
+    world = ctx.createGain();
+    world.connect(muffle).connect(out);
+    echo = ctx.createConvolver();
+    // ConvolverNode yalnızca bağlamın örnekleme hızını kabul eder (telefonlarda çoğunlukla 48000)
+    echo.buffer = toBuffer([0, 1].map(() => resample(fieldEcho(), ctx.sampleRate)), ctx.sampleRate);
+    echo.connect(world);
+    wanderBuf = toBuffer([wanderLoop()], WANDER_RATE);
+    startLoops();
+  }
+
+  // Örnekler ve bağlam hangisi sonra gelirse o başlatır
+  function startLoops() {
+    if (!ctx || !bank || loops) return;
+    loops = {};
+    const start = (name, gain, bus) => {
+      const buffer = pick(name);
+      if (!buffer) return;
+      const src = bufferSource(buffer, true), amp = ctx.createGain();
+      amp.gain.value = gain;
+      src.connect(amp).connect(bus);
+      src.start(0, rnd(buffer.duration));
+      loops[name] = { src, gain: amp.gain };
+    };
+    if (ambient) { start('rain', 0.07, world); start('wind', 0.02, world); }
+    start('breath_calm', 0, out);
+    start('breath_panic', 0, out);
+  }
+
+  function unlock() {
+    if (!ctx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      ctx = new Ctx({ latencyHint: 'interactive' });
+      build();
+      // iOS arama ya da sekme değişiminden sonra bağlamı durdurur; telefonda izin parmak kalkınca gelir.
+      const wake = () => { if (!document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {}); };
+      for (const e of ['pointerup', 'touchend', 'keydown']) window.addEventListener(e, wake, { passive: true });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) ctx.suspend().catch(() => {}); else wake(); });
+    }
+    if (!offline && !document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {});
+  }
+  if (offline) build();
+
+  function update(dt) {
+    if (!ctx || !loops) return;
+    const now = ctx.currentTime;
+    deaf *= Math.exp(-dt / 1.8);
+    const m = Math.max(hurt * 0.75, deaf);
+    if (Math.abs(m - lastMuffle) > 0.004) {
+      lastMuffle = m;
+      const top = ctx.sampleRate / 2;
+      muffle.frequency.setTargetAtTime(top * (420 / top) ** m, now, 0.05);
+      world.gain.setTargetAtTime(1 - 0.35 * m, now, 0.05);
+    }
+
+    // Sakin nefesten paniğe geçiş
+    if (Math.abs(breathLevel - lastBreath) > 0.01) {
+      lastBreath = breathLevel;
+      const panic = clamp((breathLevel - 0.35) / 0.4, 0, 1), level = breathLevel < 0.02 ? 0 : 0.02 + 0.17 * breathLevel;
+      loops.breath_calm?.gain.setTargetAtTime(level * Math.cos(panic * Math.PI / 2), now, 0.4);
+      loops.breath_panic?.gain.setTargetAtTime(level * Math.sin(panic * Math.PI / 2), now, 0.4);
+      loops.breath_panic?.src.playbackRate.setTargetAtTime(0.85 + 0.2 * breathLevel, now, 0.4);
+    }
+    const fear = clamp(Math.max(hurt, (breathLevel - 0.55) * 1.2), 0, 1);
+    if ((heartT -= dt) <= 0 && fear > 0.08) {
+      play('heartbeat', { gain: 0.2 + 0.5 * fear, rate: 1 + 0.25 * fear, send: 0, prio: 2, bus: out });
+      heartT = 60 / (68 + 62 * fear) * rnd(0.97, 1.03);
+    }
+
+    if (!ambient) return;
+    if ((windT -= dt) <= 0) {
+      const gust = rnd() ** 2; // çoğu zaman dingin, ara sıra sert
+      windT = rnd(2, 6);
+      loops.wind?.gain.setTargetAtTime(0.02 + 0.2 * gust, now, windT / 3);
+    }
+    if ((gunT -= dt) <= 0) {
+      const far = rnd();
+      play('explosion_far', { pan: rnd(-0.8, 0.8), gain: 0.07 + 0.25 * (1 - far) ** 2, lp: 900 - 600 * far, rate: rnd(0.7, 1), send: 0.2, prio: 0 });
+      gunT = Math.random() < 0.35 ? rnd(0.35, 1.6) : rnd(7, 34);
+    }
+    if ((radioT -= dt) <= 0) {
+      radio();
+      radioT = rnd(50, 130);
+    }
+  }
+
+  function shot(who, x = 0) {
+    if (who === 'player') play('shot_player', { x, gain: 1.1 * rnd(0.9, 1.08), rate: rnd(0.96, 1.05), lp: rnd(13000, 20000), send: rnd(0.12, 0.2), prio: 3 });
+    else play('shot_enemy', { x, gain: rnd(0.85, 1.1), rate: rnd(0.93, 1.06), ref: 28, send: rnd(0.15, 0.25), prio: 2 });
+  }
+
+  function impact(material, x = 0) {
+    play(`impact_${material}`, { x, gain: 0.45 * rnd(0.75, 1.1), rate: rnd(0.88, 1.14), ref: 10, send: 0.05 });
+  }
+
+  function explosion(x = 0, size = 1) {
+    const s = clamp(size, 0.2, 4), d = Math.abs(x), near = clamp((130 - d) / 80, 0, 1); // 50 m'den sonra uzak kayda geçer
+    const opts = { x, rate: s ** -0.25 * rnd(0.92, 1.06), ref: 24 * s ** 0.5, send: 0.15, prio: 4 };
+    if (near > 0) play('explosion_near', { ...opts, gain: 1.7 * s ** 0.5 * near ** 0.5 });
+    if (near < 1) play('explosion_far', { ...opts, gain: 2.2 * s ** 0.5 * (1 - near) ** 0.5 });
+  }
+
+  function whistle(x = 0, duration = 2.5) {
+    const buffer = ctx && bank && pick('whistle');
+    if (!buffer) return;
+    // Patlamadan hemen önce kesilir: kısa boşluk ıslıktan daha çok gerer
+    const dur = Math.max(0.3, duration - 0.07), rate = clamp(buffer.duration / dur, 0.85, 1.3), need = dur * rate;
+    const late = Math.max(0, dur - buffer.duration / rate); // kayıt kısa kalırsa geç başlar, hep patlamaya biter
+    const v = open({ x, gain: 0.9, ref: 90, lp: 9000, send: 0.08, prio: 4, delay: late });
+    if (!v) return;
+    const t1 = v.t0 + dur - late, g = v.gain.gain, src = bufferSource(buffer, false, rate);
+    g.setValueAtTime(v.g * 0.04, v.t0);
+    g.exponentialRampToValueAtTime(v.g, t1 - 0.05);
+    g.linearRampToValueAtTime(0, t1);
+    // Düşerken perde daha da iner
+    src.playbackRate.setValueAtTime(rate * 1.12, v.t0);
+    src.playbackRate.linearRampToValueAtTime(rate * 0.88, t1);
+    src.connect(v.input);
+    addSource(v, src, Math.max(0, buffer.duration - need));
+    src.stop(t1);
+  }
+
+  function drone() {
+    if (!ctx || !bank) return NO_DRONE;
+    if (drones.size >= MAX_DRONES) drones.values().next().value.stop();
+    const now = ctx.currentTime, whine = bank.drone.list, body = pick('drone_body');
+    const thin = ctx.createBiquadFilter(), air = ctx.createBiquadFilter(), delay = ctx.createDelay(1.5), amp = ctx.createGain(), panner = ctx.createStereoPanner(), send = ctx.createGain();
+    const nodes = [thin, air, delay, amp, panner, send], sources = [];
+    thin.type = 'highpass'; air.type = 'lowpass'; air.Q.value = -3;
+    amp.gain.value = 0;
+    send.gain.value = 0.06;
+    const layer = (buffer, ratio, gain) => {
+      const src = bufferSource(buffer, true), sway = bufferSource(wanderBuf, true, rnd(0.8, 1.3)), g = ctx.createGain();
+      g.gain.value = gain;
+      sway.connect(src.playbackRate);
+      src.connect(g).connect(thin);
+      src.start(now, rnd(buffer.duration));
+      sway.start(now, rnd(4));
+      nodes.push(src, sway, g);
+      sources.push(src, sway);
+      return { rate: src.playbackRate, gain: g.gain, ratio };
+    };
+    // Dört motor: iki kaydın birbirinden hafif kaymış dört hâli; gövde kaydı yalnızca yakında duyulur
+    const motors = [1, 1.004, 1.034, 0.977].map((ratio, i) => layer(whine[i % whine.length], ratio, 0.5));
+    const near = body && layer(body, 1, 0);
+    thin.connect(air).connect(delay).connect(amp).connect(panner).connect(world);
+    panner.connect(send).connect(echo);
+    let first = true, stopped = false, lastThrottle = 0;
+
+    const handle = {
+      set(x, dist, throttle) {
+        if (stopped) return;
+        const t = ctx.currentTime, thr = clamp(throttle, 0, 1), close = Math.exp(-dist / 10);
+        const go = (param, v, tau) => { if (first) param.setValueAtTime(v, t); else param.setTargetAtTime(v, t, tau); };
+        const spin = 0.62 + 0.85 * thr ** 0.85, tau = thr > lastThrottle ? 0.045 : 0.1;
+        for (const m of motors) go(m.rate, spin * m.ratio, tau);
+        if (near) { go(near.rate, 0.7 + 0.6 * thr, tau); go(near.gain, 1.5 * close, 0.08); }
+        // Uzakta yalnızca ince vızıltı kalır, yaklaştıkça altı dolar
+        go(thin.frequency, 70 + 560 * (1 - Math.exp(-dist / 28)), 0.08);
+        go(air.frequency, 2000 + 16000 * Math.exp(-dist / 24), 0.08);
+        // Doppler gerçek gecikmeden doğar; 1.6 kat abartılı
+        go(delay.delayTime, clamp(1.6 * dist / SOUND_SPEED, 0, 1.45), 0.07);
+        go(amp.gain, (0.6 + 0.4 * thr) * 1.5 / (1 + (dist / 7.5) ** 0.95), 0.05);
+        go(panner.pan, clamp(0.9 * x / (dist + 1.5), -0.9, 0.9), 0.05);
+        lastThrottle = thr;
+        first = false;
+      },
+      // Motorlar boğularak susar
+      stop() {
+        if (stopped) return;
+        stopped = true;
+        drones.delete(handle);
+        const t = ctx.currentTime;
+        amp.gain.setTargetAtTime(0, t, 0.07);
+        for (const m of motors) m.rate.setTargetAtTime(0.2, t, 0.16);
+        sources[0].onended = () => { for (const n of nodes) n.disconnect(); };
+        for (const s of sources) s.stop(t + 0.5);
+      },
+    };
+    drones.add(handle);
+    return handle;
+  }
+
+  // Metin varsa bütün anons, yoksa kaydın içinden kısa bir cızırtı
+  function radio(text) {
+    const v = play('radio', text ? { gain: 0.24, pan: -0.3, send: 0.02, prio: 3 } : { gain: 0.13, pan: -0.3, send: 0.02, prio: 0, offset: rnd(1.8) });
+    if (!v || text) return;
+    const t1 = v.t0 + rnd(0.4, 1.2);
+    v.gain.gain.setTargetAtTime(0, t1, 0.01);
+    v.sources[0].stop(t1 + 0.06);
+  }
+
+  function ring(amount) {
+    if (!ctx || amount <= 0) return;
+    const a = Math.min(1, amount);
+    deaf = Math.max(deaf, a);
+    if (ringVoice && voices.has(ringVoice)) kill(ringVoice, 0.1);
+    const v = ringVoice = open({ gain: 0.05 * a, send: 0, prio: 4, pan: 0, bus: out });
+    if (!v) return;
+    const tau = 0.6 + 1.3 * a, base = rnd(5200, 6100);
+    v.gain.gain.setValueAtTime(0, v.t0);
+    v.gain.gain.linearRampToValueAtTime(v.g, v.t0 + 0.08);
+    v.gain.gain.setTargetAtTime(0, v.t0 + 0.4, tau);
+    for (const f of [base, base * 1.013]) {
+      const o = ctx.createOscillator();
+      o.frequency.value = f;
+      o.connect(v.input);
+      addSource(v, o);
+      o.stop(v.t0 + 0.4 + tau * 6);
+    }
+  }
+
+  function music(name, fade = 1.6) {
+    if (!ctx || !bank || (track?.name ?? null) === name) return;
+    const now = ctx.currentTime;
+    if (track) {
+      const { src, amp } = track;
+      amp.gain.cancelScheduledValues(now);
+      amp.gain.setTargetAtTime(0, now, fade / 3);
+      src.stop(now + fade * 1.7);
+      track = null;
+    }
+    const buffer = name && pick(`music_${name}`);
+    if (!buffer) return;
+    const tension = name === 'tension', src = bufferSource(buffer, tension), amp = ctx.createGain();
+    amp.gain.value = 0;
+    amp.gain.setTargetAtTime(tension ? 0.075 : 0.45, now, tension ? 2.5 : 0.5);
+    src.connect(amp).connect(out);
+    src.onended = () => { src.disconnect(); amp.disconnect(); };
+    src.start(now);
+    track = { name, src, amp };
+  }
+
+  return {
+    ready, unlock, update, shot, impact, explosion, whistle, drone, radio, ring,
+    music: name => music(name),
+    casing() { play('casing', { gain: 0.09 * rnd(0.6, 1.2), rate: rnd(0.88, 1.2), delay: rnd(0.34, 0.5), pan: rnd(0, 0.35), send: 0, prio: 0 }); },
+    reload() { play('reload', { gain: 0.28, rate: rnd(1.12, 1.2), send: 0.03, prio: 3 }); },
+    empty() { play('empty', { gain: 0.15, send: 0.02, prio: 3 }); },
+    step() { play('step', { gain: 0.24 * rnd(0.75, 1.15), rate: rnd(0.9, 1.12), pan: rnd(-0.12, 0.12), send: 0.02 }); },
+    flyby(x = 0) { play('flyby', { x, gain: rnd(0.45, 0.7), rate: rnd(0.9, 1.2), send: 0.12, prio: 2 }); },
+    collapse(x = 0) { play('collapse', { x, gain: 0.8, rate: rnd(0.85, 1.1), send: 0.08, prio: 2 }); },
+    bodyfall(x = 0) { play('bodyfall', { x, gain: 0.5, rate: rnd(0.9, 1.08), send: 0.04, prio: 2 }); },
+    flare(x = 0) { play('flare', { x, gain: 0.6, ref: 30, send: 0.15, prio: 2 }); },
+    scream(x = 0) { play('scream', { x, gain: 0.7, rate: rnd(0.92, 1.08), ref: 16, send: 0.12, prio: 3 }); },
+    breath(level) { breathLevel = clamp(level, 0, 1); },
+    setHurt(v) { hurt = clamp(v, 0, 1); },
+    // Yağmur ve rüzgâr sürer
+    stopAll() {
+      hurt = deaf = breathLevel = 0;
+      if (!ctx) return;
+      for (const v of [...voices]) kill(v, 0.08);
+      for (const d of [...drones]) d.stop();
+      music(null, 0.3);
+    },
+  };
+}

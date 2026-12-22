@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<title>Deneme: siperler ve efektler</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05070a; }
+  canvas { display: block; }
+  #info { position: fixed; left: 12px; top: 10px; font: 13px/1.5 system-ui, sans-serif; color: #b9c0bd; white-space: pre-line; pointer-events: none; }
+</style>
+<div id="info"></div>
+<script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { createCovers } from '../src/covers.js';
+import { createFx } from '../src/fx.js';
+
+// ?n=8 siper sayısı, ?fire=1 yoğun ateşle açılır
+const query = new URLSearchParams(location.search), N = Number(query.get('n') ?? 3);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+document.body.append(renderer.domElement);
+renderer.info.autoReset = false;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x232c2f);
+scene.fog = new THREE.FogExp2(0x232c2f, 0.035);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+const span = (N - 1) * 2.4;
+scene.add(new THREE.HemisphereLight(0x8fa3ad, 0x2a241c, 1.5));
+const moon = new THREE.DirectionalLight(0xa9c0d6, 3.2);
+moon.position.set(-5, 8, -3); moon.castShadow = true;
+moon.shadow.mapSize.set(1024, 1024); moon.shadow.normalBias = 0.02; moon.shadow.bias = -0.001;
+Object.assign(moon.shadow.camera, { left: -span / 2 - 3, right: span / 2 + 3, top: 5, bottom: -4, far: 25 });
+const fill = new THREE.DirectionalLight(0xc8b49a, 0.55);
+fill.position.set(4, 3, 8);
+const lamps = Array.from({ length: 3 }, () => { const l = new THREE.PointLight(0xff9a50, 0, 14, 1.6); l.userData = { peak: 0, life: 1, age: 1 }; scene.add(l); return l; });
+scene.add(moon, fill);
+let lamp = 0;
+function flash(pos, intensity, life) { const l = lamps[lamp++ % lamps.length]; l.position.copy(pos); l.position.z += 0.5; l.userData = { peak: intensity, life, age: 0 }; }
+
+const groundY = (x) => 0.05 * Math.sin(x * 0.7);
+const geo = new THREE.PlaneGeometry(60, 24, 300, 24).rotateX(-Math.PI / 2), gp = geo.attributes.position;
+for (let i = 0; i < gp.count; i++) gp.setY(i, groundY(gp.getX(i)));
+geo.computeVertexNormals();
+const ground = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x3a3128, roughness: 0.85 }));
+ground.receiveShadow = true;
+scene.add(ground);
+
+const fx = createFx(scene, { groundY });
+const covers = createCovers(scene, { onChunk: fx.chunk });
+const MATS = ['wood', 'sandbag', 'concrete'], NAMES = { wood: 'tahta', sandbag: 'kum torbası', concrete: 'beton' };
+const hits = new Map();
+function reset() {
+  covers.clear(); fx.clear(); hits.clear();
+  for (let i = 0; i < N; i++) { const x = i * 2.4 - span / 2; hits.set(covers.add({ x, y: groundY(x) - 0.03, w: 1.2, h: 1.1, material: MATS[i % 3] }), 0); }
+}
+reset();
+
+const from = new THREE.Vector3(), to = new THREE.Vector3(), dir = new THREE.Vector3(), eject = new THREE.Vector3(-0.3, 1, 0.5);
+/** (x,y) noktasından geçen mermi; side 1 ise soldan gelir. */
+function shoot(x, y, side = 1) {
+  from.set(x - 1.15 * side, y + 0.02, 0); to.set(x + 1.2 * side, y - 0.02, 0);
+  dir.subVectors(to, from).normalize();
+  const hit = covers.raycast(from, to), end = hit ? hit.point : to;
+  fx.muzzle(from, dir); fx.casing(from, eject); fx.tracer(from, end); flash(from, 9, 0.06);
+  if (!hit) return null;
+  hits.set(hit.cover, hits.get(hit.cover) + 1);
+  fx.impact(hit.point, dir, hit.cover.material);
+  covers.damage(hit.point, 0.1, 1);
+  return hit;
+}
+function explode(x, size = 1) { const p = new THREE.Vector3(x, groundY(x) + 0.15, 0); fx.explosion(p, size); flash(p.clone().setY(1), 160, 0.45); covers.damage(p, 1.4 * size, 6); }
+function bleed(x) { fx.blood(new THREE.Vector3(x, 1.25, 0), new THREE.Vector3(1, 0, 0), 1); drip.x = x; drip.left = 24; }
+const drip = { x: 0, left: 0, timer: 0 }, dripPos = new THREE.Vector3();
+
+const mouse = new THREE.Vector3(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function aim(e) { ray.setFromCamera(ndc.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera); ray.ray.intersectPlane(plane, mouse); }
+addEventListener('pointermove', aim);
+addEventListener('pointerdown', (e) => { aim(e); shoot(mouse.x, mouse.y, e.shiftKey ? -1 : 1); });
+let heavy = query.has('fire');
+addEventListener('keydown', (e) => {
+  if (e.code === 'KeyE') explode(mouse.x);
+  if (e.code === 'KeyK') bleed(mouse.x);
+  if (e.code === 'KeyD') fx.smoke(mouse, 1);
+  if (e.code === 'KeyF') heavy = !heavy;
+  if (e.code === 'KeyR') reset();
+});
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  const width = span + 2.3;
+  camera.position.set(0, 1.5 + span * 0.05, Math.max(2.9 / 0.573, width / camera.aspect / 0.573));
+  camera.lookAt(0, 0.75, 0);
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+const info = document.querySelector('#info'), stats = { cpu: 0, frame: 0, calls: 0, tris: 0, samples: [], cpuSamples: [] };
+let last = performance.now(), tick = 0, heavyTimer = 0, paused = false;
+function step(dt) {
+  if (heavy) for (heavyTimer += dt; heavyTimer > 0.1; heavyTimer -= 0.1) // siper başına saniyede 10 mermi
+    for (const c of covers.list) shoot(c.x, c.y + Math.random() * c.h, Math.random() < 0.7 ? 1 : -1);
+  if (drip.left && (drip.timer -= dt) < 0) { drip.timer = 0.12; drip.left--; fx.drip(dripPos.set(drip.x + 0.05, 1.1, 0)); }
+  for (const l of lamps) { l.userData.age += dt; l.intensity = l.userData.peak * Math.max(0, 1 - l.userData.age / l.userData.life) ** 2; }
+  covers.update(dt); fx.update(dt);
+}
+function frame(now) {
+  const real = now - last; last = now;
+  const t0 = performance.now();
+  if (!paused) step(Math.min(real / 1000, 1 / 30));
+  renderer.info.reset();
+  renderer.render(scene, camera);
+  const cpu = performance.now() - t0;
+  stats.samples.push(real); stats.cpuSamples.push(cpu);
+  if (stats.samples.length > 600) { stats.samples.shift(); stats.cpuSamples.shift(); }
+  stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
+  if (tick++ % 15) return;
+  info.textContent = `Tıkla: ateş (Shift: sağdan) · E patlama · K kan · D duman · F yoğun ateş · R sıfırla\n${stats.calls} çizim · ${stats.tris} üçgen · ${cpu.toFixed(1)} ms\n`
+    + (N > 3 ? '' : covers.list.map((c) => `${NAMES[c.material]}: %${Math.round(covers.integrity(c) * 100)}, ${hits.get(c)} isabet`).join('\n'));
+}
+renderer.setAnimationLoop(frame);
+// Otomatik deneme için: pause ile dondurulup step ile ilerletilir.
+window.__dev = { THREE, covers, fx, scene, renderer, camera, stats, shoot, explode, bleed, reset, step, pause: (v) => { paused = v; }, heavy: (v) => { heavy = v; } };
+</script>
+</html>
