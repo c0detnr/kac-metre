@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 // Vakit ve hava. Düz nesneler: three.js uniform klonlarken bunları kopyalamaz, bütün malzemeler aynı değeri okur.
 export const mood = {
-  uMoodFog: { value: { x: 0.012, y: 0.05, z: 22, w: 0 } }, // sabit yoğunluk, alçak yoğunluk, ufuk pusunun inceliği
+  uMoodFog: { value: { x: 0.012, y: 0.05, z: 22, w: 41 } }, // sabit yoğunluk, alçak yoğunluk, ufuk pusunun inceliği, fon pusunun başladığı uzaklık
   uSunDir: { value: { x: -0.42, y: 0.40, z: -0.82, w: 26 } }, // güneş ya da ay; w: hâlenin darlığı
   uSunGlow: { value: { x: 0, y: 0, z: 0 } },
   uWet: { value: { x: 1, y: 1 } }, // ıslaklık, yağmur halkası
@@ -68,8 +68,8 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
     float drift = fogNoise(q) * 0.65 + fogNoise(q * 2.3 + 7.0) * 0.35;
     float low = exp(-max(vFogWorld.y, 0.0) * 0.32);
     behind += 2.4 * smoothstep(0.3, 1.1, behind) * low; // siper içindeki pus: çömelen asker duvardan ayrılsın
-    // 41 m'den sonra yerdeki pus koyulaşır: uzak düşman çamura değil açık fona düşer.
-    float amount = 1.0 - exp(-(behind * uMoodFog.x + (behind + 2.5 * max(behind - 41.0, 0.0)) * uMoodFog.y * low * drift));
+    // w'den sonra yerdeki pus koyulaşır: uzak düşman çamura değil açık fona düşer.
+    float amount = 1.0 - exp(-(behind * uMoodFog.x + (behind + 2.5 * max(behind - uMoodFog.w, 0.0)) * uMoodFog.y * low * drift));
     amount = max(amount, 0.10 * drift * exp(-max(vFogWorld.y, 0.0) * 2.5) * step(vFogWorld.z, 2.0));
     vec3 look = normalize(vFogWorld - cameraPosition);
     vec3 tint = fogColor + glow * (FIRE_COLOR * fogFar * fireGlow(cameraPosition, look) + 0.55 * sunGlow(look));
@@ -184,6 +184,8 @@ export function grimy(material, uTime) {
       float splash = (1.0 - smoothstep(0.0, 0.55, vFogWorld.y - 0.5 * grimeA.a)) * step(-3.0, vFogWorld.z);
       diffuseColor.rgb *= mix(1.3, 0.5, grime);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.037, 0.028), splash * 0.75);`,
+    // Ayın düz yüzeydeki yansıması dürbünde beyaz leke olmasın
+    lights_fragment_end: 'reflectedLight.directSpecular /= 1.0 + 10.0 * max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b));',
     roughnessmap_fragment: 'roughnessFactor = clamp(roughnessFactor - 0.38 * uWet.x * smoothstep(0.4, 0.62, grimeB.r), 0.34, 1.0);',
   });
 }
@@ -237,7 +239,7 @@ export const LIGHTS = 4;
 export const rainShader = {
   vertexShader: /* glsl */`
     attribute vec4 aSeed;
-    uniform float uTime, uWind;
+    uniform float uTime, uWind, uZoom;
     uniform vec3 uCenter, uSize, uRainColor, uLightPos[${LIGHTS}], uLightColor[${LIGHTS}], uFlarePos, uFlareColor;
     varying vec3 vColor;
     varying float vAlong;
@@ -250,10 +252,10 @@ export const rainShader = {
       vec3 fd = uFlarePos - p; light += uFlareColor * 0.14 / (1.0 + 0.012 * dot(fd, fd));
       float dist = distance(cameraPosition, p);
       // Yakın damla ekranda kalın dikine çizgi olur: 3 m'den yakını çizilmez.
-      vColor = light * (0.25 + 0.6 * aSeed.w) * smoothstep(3.0, 6.5, dist);
+      vColor = light * (0.25 + 0.6 * aSeed.w) * smoothstep(3.0, 6.5, dist / uZoom);
       vAlong = position.y;
       vec3 dir = normalize(vel), side = normalize(cross(dir, cameraPosition - p));
-      p += dir * position.y * (0.22 + 0.25 * aSeed.w) + side * position.x * 0.0006 * dist;
+      p += dir * position.y * (0.22 + 0.25 * aSeed.w) + side * position.x * 0.0006 * dist / uZoom;
       gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     }`,
   fragmentShader: /* glsl */`
@@ -285,7 +287,7 @@ export const finalShader = {
     uniform sampler2D tScene, tBloom, tDepth, uNoise;
     uniform mat4 uInvViewProj;
     uniform vec3 uCam, uLightPos[${LIGHTS}], uLightColor[${LIGHTS}], uFlarePos, uFlareColor;
-    uniform float uTime, uHurt, uSuppress, uFade, uAspect;
+    uniform float uTime, uHurt, uSuppress, uScope, uFade, uAspect;
     varying vec2 vUv;
 
     // Işığın sis içindeki parıltısı: bakış ışını boyunca 1/r² integralinin kapalı çözümü.
@@ -297,11 +299,14 @@ export const finalShader = {
     void main() {
       vec3 c = texture2D(tScene, vUv).rgb;
       float squeeze = 0.0; // bastırılma: görüş kenardan daralır, daralan yer bulanır
-      if (uSuppress > 0.0) {
+      vec2 lens = (vUv - 0.5) * vec2(uAspect, 1.0) / min(uAspect, 1.0); // dürbün dairesi kısa kenara oturur
+      float rim = length(lens);
+      if (uSuppress + uScope > 0.0) {
         squeeze = uSuppress * smoothstep(0.34 - 0.24 * uSuppress, 0.68 - 0.12 * uSuppress, length((vUv - 0.5) * vec2(mix(1.0, uAspect, 0.5), 1.0)));
+        float soft = max(squeeze, uScope * 0.7 * smoothstep(0.28, 0.46, rim));
         for (int i = 0; i < 8; i++) {
           float a = float(i) * 2.4;
-          c += min(texture2D(tScene, vUv + vec2(cos(a) / uAspect, sin(a)) * (0.004 + 0.0014 * float(i)) * squeeze).rgb, vec3(8.0));
+          c += min(texture2D(tScene, vUv + vec2(cos(a) / uAspect, sin(a)) * (0.004 + 0.0014 * float(i)) * soft).rgb, vec3(8.0));
         }
         c /= 9.0;
       }
@@ -323,7 +328,7 @@ export const finalShader = {
 
       vec2 v = (vUv - 0.5) * vec2(mix(1.0, uAspect, 0.35), 1.0);
       float edge = dot(v, v);
-      c *= (1.0 - 0.75 * smoothstep(0.10, 0.75, edge)) * (1.0 - 0.88 * squeeze);
+      c *= (1.0 - 0.75 * smoothstep(0.10, 0.75, edge)) * (1.0 - 0.88 * squeeze) * (1.0 + 0.4 * uScope);
 
       // Tepe sıkıştırma tonu korur: patlama limon sarısına değil turuncudan beyaza gider.
       c *= 1.95 / (1.0 + 0.14 * max(c.r, max(c.g, c.b)));
@@ -343,8 +348,15 @@ export const finalShader = {
         c = mix(c, vec3(0.16, 0.012, 0.008) * (0.35 + 1.1 * n) + c * 0.12, blood * min(uHurt * 1.6, 1.0) * 0.92);
         c *= 1.0 - uHurt * 0.35 * smoothstep(0.05, 0.4, edge);
       }
+      if (uScope > 0.0) {
+        vec2 px = abs(lens) / fwidth(lens); // piksel cinsinden: çizgi her çözünürlükte ince
+        float post = step(0.24, rim);
+        float cross = 1.0 - smoothstep(0.5 + post, 1.3 + post, min(px.x, px.y));
+        c = mix(c, rim < 0.03 ? vec3(0.42, 0.07, 0.04) : vec3(0.008), cross * 0.92); // orta kısım gece de seçilsin
+        c *= (1.0 - 0.7 * smoothstep(0.34, 0.46, rim)) * (1.0 - smoothstep(0.455, 0.462, rim));
+      }
       float grain = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 91.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-      c += grain * (0.050 - 0.030 * g);
+      c += grain * (0.050 - 0.030 * g) * (1.0 - uScope * step(0.46, rim));
       gl_FragColor = vec4(c * (1.0 - uFade), 1.0);
     }`,
 };

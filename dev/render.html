@@ -27,7 +27,7 @@ const map = query.get('map') === 'forest' ? (await import('../src/forest.js')).c
 const groundY = (x, z = 0) => map.groundY(x, z);
 const props = createProps(scene, { groundY });
 
-const state = { x: Number(query.get('x') ?? map.start ?? 40), time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'rain', mode: query.get('mode') ?? 'cover', yaw: Number(query.get('yaw') ?? 0), pitch: Number(query.get('pitch') ?? 0), suppress: 0 };
+const state = { x: Number(query.get('x') ?? map.start ?? 40), time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'rain', mode: query.get('mode') ?? 'cover', yaw: Number(query.get('yaw') ?? 0), pitch: Number(query.get('pitch') ?? 0), zoom: Number(query.get('zoom') ?? 0), suppress: 0 }; // zoom 0: dürbün 4, diğerleri 1
 const mood = () => render.setMood(state);
 mood();
 
@@ -54,7 +54,7 @@ const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
 const keys = {
   Digit1: () => { state.time = cycle(['morning', 'noon', 'evening', 'night'], state.time); mood(); },
   Digit2: () => { state.weather = cycle(['dry', 'rain', 'storm', 'fog'], state.weather); mood(); },
-  Digit3: () => { state.mode = cycle(['cover', 'aim', 'run', 'dead'], state.mode); },
+  Digit3: () => { state.mode = cycle(['cover', 'aim', 'scope', 'run', 'dead'], state.mode); },
   KeyS: () => render.setSuppress(state.suppress = (state.suppress + 0.5) % 1.5),
   KeyF: () => { render.flash(man.muzzle(at), 0xffb060, 50, 0.08); render.kick(1); man.kick(); },
   KeyG: () => render.flare(state.x + 3),
@@ -73,8 +73,8 @@ function checkAim() {
 
 let last = performance.now(), frames = 0, since = last;
 function step(dt, t) {
-  man.setState(state.mode === 'aim' ? 'aim' : 'crouch');
-  render.setView({ x: state.x, y: groundY(state.x), mode: state.mode, yaw: state.yaw, pitch: state.pitch });
+  man.setState(state.mode === 'aim' || state.mode === 'scope' ? 'aim' : 'crouch');
+  render.setView({ x: state.x, y: groundY(state.x), mode: state.mode, yaw: state.yaw, pitch: state.pitch, zoom: state.zoom || (state.mode === 'scope' ? 4 : 1) });
   map.update(dt, t, state.x);
   render.update(dt, t);
   render.aimRay(from, dir);

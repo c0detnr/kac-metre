@@ -11,6 +11,7 @@ const SHADOW = 17; // gölge haritasının yarı genişliği (m)
 const VIEWS = {
   cover: [0.35, 2.0, 4.0, 45, 40, 0],
   aim: [0.55, 1.7, 1.6, 36, 34, 0],
+  scope: [0.1, 1.55, 0.1, 36, 34, 0],
   run: [0.25, 2.2, 5.0, 50, 46, 0],
   dead: [0.45, 0.5, 2.7, 45, 40, 0.24],
 };
@@ -98,7 +99,7 @@ export function createRender(canvas) {
   rainGeo.setIndex([0, 1, 2, 0, 2, 3]);
   rainGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(Float32Array.from({ length: RAIN * 4 }, Math.random), 4));
   rainGeo.instanceCount = RAIN;
-  const rainUniforms = { ...lit, uCenter: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3(32, 16, 24) }, uRainColor: { value: new THREE.Color() }, uWind: { value: 0 } };
+  const rainUniforms = { ...lit, uCenter: { value: new THREE.Vector3() }, uSize: { value: new THREE.Vector3(32, 16, 24) }, uRainColor: { value: new THREE.Color() }, uWind: { value: 0 }, uZoom: { value: 1 } };
   const rain = new THREE.Mesh(rainGeo, new THREE.ShaderMaterial({
     ...rainShader, uniforms: rainUniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   }));
@@ -123,15 +124,16 @@ export function createRender(canvas) {
     ...lit, uNoise: { value: noiseTexture },
     tScene: { value: target.texture }, tBloom: { value: bright.texture }, tDepth: { value: target.depthTexture },
     uInvViewProj: { value: new THREE.Matrix4() }, uCam: { value: camera.position },
-    uHurt: { value: 0 }, uSuppress: { value: 0 }, uFade: { value: 0 }, uAspect: { value: 1 },
+    uHurt: { value: 0 }, uSuppress: { value: 0 }, uScope: { value: 0 }, uFade: { value: 0 }, uAspect: { value: 1 },
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), finalPass);
   quad.frustumCulled = false;
   quadScene.add(quad);
 
-  const view = { x: 0, y: 0, mode: 'cover', yaw: 0, pitch: 0 };
+  const view = { x: 0, y: 0, mode: 'cover', yaw: 0, pitch: 0, zoom: 1 };
   const pose = [...VIEWS.cover], speed = pose.map(() => 0);
   let x = null, y = 0, trauma = 0, time = 0, punch = 0, hold = 0; // hold: nişandaki el sallantısının payı
+  let scoped = false, shut = 0, zoom = 1, fade = 0, density = 0; // scoped: ekranda dürbün var; shut: girip çıkarken kararma
   let sun = TIMES.night, air = WEATHERS.rain, fireShare = 1;
   let bolt = 0, nextBolt = 6, twin = false;
   let flareAge = FLARE_TIME, flareX = 0;
@@ -157,16 +159,19 @@ export function createRender(canvas) {
     // Dik ekranda omuz payı küçülür ki asker kadrajda kalsın
     const ox = side * Math.min(1, 0.55 + 0.45 * camera.aspect);
     camera.position.set((x ?? view.x) + ox * cos - back * sin, y + Math.max(0.35, up - Math.sin(view.pitch) * back * 0.5), ox * sin + back * cos);
-    camera.rotation.set(view.pitch, -view.yaw, roll);
+    // Dürbünde nefes gerçekten bakışı döndürür; aimRay da kameradan okur, mermi artının gösterdiği yere gider.
+    const breath = scoped ? 0.0022 : 0;
+    camera.rotation.set(view.pitch + breath * (Math.sin(time * 1.5) + 0.3 * Math.sin(time * 3.7)), -view.yaw + breath * 0.7 * Math.sin(time * 0.8 + 1), roll);
     const fromWidth = 2 * Math.atan(Math.tan(wide * DEG2RAD / 2) / camera.aspect) / DEG2RAD;
-    camera.fov = Math.min(78, Math.max(fov, fromWidth));
+    camera.fov = 2 * Math.atan(Math.tan(Math.min(78, Math.max(fov, fromWidth)) * DEG2RAD / 2) / zoom) / DEG2RAD;
+    camera.near = scoped ? 0.85 : 0.2; // askerin eli ve silahı kırpılır; siper (0.9 m) kalır
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
   }
 
   /** yaw + sağ, pitch + yukarı (radyan). y isteğe bağlı: askerin bastığı zemin. */
-  function setView({ x: atX, y: atY = 0, mode = 'cover', yaw = 0, pitch = 0 }) {
-    view.x = atX; view.y = atY; view.mode = mode; view.yaw = yaw; view.pitch = pitch;
+  function setView({ x: atX, y: atY = 0, mode = 'cover', yaw = 0, pitch = 0, zoom: by = 1 }) {
+    view.x = atX; view.y = atY; view.mode = mode; view.yaw = yaw; view.pitch = pitch; view.zoom = by;
   }
 
   /** Ekran ortasından geçen ışın; sarsıntı, tepme ve el sallantısı yalnızca çizimdedir, buraya girmez. */
@@ -175,11 +180,33 @@ export function createRender(canvas) {
     return camera.getWorldDirection(dir);
   }
 
+  /** Dürbüne geçiş kararma altında bir anda olur: 0.06 sn kapanır, 0.09 sn açılır. */
+  function updateScope(dt) {
+    const want = view.mode === 'scope';
+    if (want === scoped) shut = Math.max(0, shut - dt / 0.09);
+    else if ((shut += dt / 0.06) >= 1) {
+      shut = 1; scoped = want; zoom = view.zoom; hold = 0;
+      VIEWS[view.mode].forEach((k, i) => { pose[i] = k; speed[i] = 0; });
+      finalPass.uniforms.uScope.value = scoped ? 1 : 0;
+      setFog();
+    }
+    if (want === scoped) zoom = scoped ? view.zoom : damp(zoom, view.mode === 'aim' ? view.zoom : 1, 16, dt);
+    // Dar açıda damla aynı irilikte ve sıklıkta görünsün
+    rainUniforms.uZoom.value = scoped ? zoom : 1;
+    if (scoped) rainUniforms.uSize.value.set(10, 6, 24); else rainUniforms.uSize.value.set(32, 16, 24);
+  }
+
+  function setFog() {
+    const foggy = air === WEATHERS.fog, d = density * (scoped ? 0.55 : 1); // dürbün uzaktaki pusu inceltir
+    Object.assign(mood.uMoodFog.value, { x: d * 0.4, y: d * 1.65, z: foggy ? 4 : sun.haze, w: foggy && !scoped ? 27 : 41 });
+  }
+
   function updateCamera(dt) {
+    updateScope(dt);
     x = x === null ? view.x : damp(x, view.x, 14, dt);
     y = damp(y, view.y, 10, dt);
     // Kritik sönümlü yay: 0.2 sn'de oturur, aşmaz. Ölünce ağır ağır iner.
-    const w = view.mode === 'dead' ? 2.6 : 24, k = Math.exp(-w * dt), goal = VIEWS[view.mode];
+    const w = view.mode === 'dead' ? 2.6 : 24, k = Math.exp(-w * dt), goal = VIEWS[scoped ? 'scope' : view.mode === 'scope' ? 'aim' : view.mode];
     for (let i = 0; i < pose.length; i++) {
       const d = pose[i] - goal[i], step = (speed[i] + w * d) * dt;
       speed[i] = (speed[i] - w * step) * k;
@@ -235,8 +262,8 @@ export function createRender(canvas) {
   function setMood({ time: at = 'night', weather = 'rain' }) {
     sun = TIMES[at]; air = WEATHERS[weather];
     // Siste 25 m, diğer havalarda 40 m'deki silüet seçilir: yoğunluğun tavanı var
-    const density = weather === 'fog' ? 0.052 : Math.min(0.030, sun.density * air.density);
-    Object.assign(mood.uMoodFog.value, { x: density * 0.4, y: density * 1.65, z: weather === 'fog' ? 4 : sun.haze });
+    density = weather === 'fog' ? 0.044 : Math.min(0.030, sun.density * air.density);
+    setFog();
     const [sx, sy, sz, w] = sun.sun, len = Math.hypot(sx, sy, sz), [r, g, b] = sun.glow;
     Object.assign(mood.uSunDir.value, { x: sx / len, y: sy / len, z: sz / len, w });
     Object.assign(mood.uSunGlow.value, { x: r * air.sun, y: g * air.sun, z: b * air.sun });
@@ -310,6 +337,7 @@ export function createRender(canvas) {
   }
 
   function render() {
+    finalPass.uniforms.uFade.value = 1 - (1 - fade) * (1 - shut);
     basePos.copy(camera.position);
     baseQuat.copy(camera.quaternion);
     // Sarsıntı yalnızca çizim sırasında vardır; aimRay etkilenmez.
@@ -372,7 +400,7 @@ export function createRender(canvas) {
   function kick(amount) { punch = Math.min(3, punch + amount); }
   function setHurt(k) { finalPass.uniforms.uHurt.value = k; }
   function setSuppress(k) { finalPass.uniforms.uSuppress.value = clamp(k, 0, 1); }
-  function setFade(k) { finalPass.uniforms.uFade.value = k; }
+  function setFade(k) { fade = k; }
 
   setMood({});
   resize();
