@@ -24,11 +24,12 @@ import { createSoldier } from '../src/soldier.js';
 const query = new URLSearchParams(location.search);
 const canvas = document.querySelector('canvas'), dotEl = document.querySelector('i'), info = document.querySelector('pre');
 const render = createRender(canvas), { scene } = render;
-const map = query.get('map') === 'forest' ? (await import('../src/forest.js')).createForest(scene) : (await import('../src/world.js')).createWorld(scene);
+const map = query.get('map') === 'forest' ? (await import('../src/forest.js')).createForest(scene) : query.get('map') === 'convoy' ? (await import('../src/convoy.js')).createConvoy(scene) : (await import('../src/world.js')).createWorld(scene);
 const groundY = (x, z = 0) => map.groundY(x, z);
 const props = createProps(scene, { groundY });
 
-const state = { x: Number(query.get('x') ?? map.start ?? 40), time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'rain', mode: query.get('mode') ?? 'cover', yaw: Number(query.get('yaw') ?? 0), pitch: Number(query.get('pitch') ?? 0), zoom: Number(query.get('zoom') ?? 0), optic: query.get('optic') ?? 'sniper', suppress: 0 }; // zoom 0: nişangâhın kendi büyütmesi
+const state = { x: Number(query.get('x') ?? map.start ?? 40), time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'rain', mode: query.get('mode') ?? 'cover', yaw: Number(query.get('yaw') ?? 0), pitch: Number(query.get('pitch') ?? 0), zoom: Number(query.get('zoom') ?? 0), optic: query.get('optic') ?? 'sniper', roll: Number(query.get('roll') ?? 0), signal: Number(query.get('signal') ?? 1), pos: null, suppress: 0 }; // zoom 0: nişangâhın kendi büyütmesi
+state.pos = new THREE.Vector3(state.x, Number(query.get('h') ?? 8), Number(query.get('z') ?? -8)); // dron
 const mood = () => render.setMood(state);
 mood();
 
@@ -55,7 +56,7 @@ const cycle = (list, v) => list[(list.indexOf(v) + 1) % list.length];
 const keys = {
   Digit1: () => { state.time = cycle(['morning', 'noon', 'evening', 'night'], state.time); mood(); },
   Digit2: () => { state.weather = cycle(['dry', 'rain', 'storm', 'fog'], state.weather); mood(); },
-  Digit3: () => { state.mode = cycle(['cover', 'aim', 'scope', 'run', 'dead'], state.mode); },
+  Digit3: () => { state.mode = cycle(['cover', 'aim', 'scope', 'run', 'dead', 'fpv'], state.mode); },
   Digit4: () => { state.optic = cycle(['iron', 'reddot', 'holo', 'x2', 'x3', 'aug', 'sniper'], state.optic); },
   KeyS: () => render.setSuppress(state.suppress = (state.suppress + 0.5) % 1.5),
   KeyF: () => { render.flash(man.muzzle(at), 0xffb060, 50, 0.08); render.kick(1); man.kick(); },
@@ -64,7 +65,7 @@ const keys = {
 };
 addEventListener('keydown', (e) => { if (!e.repeat) keys[e.code]?.(); });
 addEventListener('resize', render.resize);
-canvas.addEventListener('pointermove', (e) => { state.yaw = (e.clientX / innerWidth - 0.5) * 1.8; state.pitch = 0.12 - (e.clientY / innerHeight - 0.5) * 0.9; });
+canvas.addEventListener('pointermove', (e) => { state.yaw = (e.clientX / innerWidth - 0.5) * (state.mode === 'fpv' ? 6.4 : 1.8); state.pitch = 0.12 - (e.clientY / innerHeight - 0.5) * 0.9; });
 
 /** Işın her modda ekran ortasıyla aynı olmalı; sapma piksel/ekran oranı olarak döner. */
 function checkAim() {
@@ -77,8 +78,8 @@ let last = performance.now(), frames = 0, since = last;
 function step(dt, t) {
   dotEl.hidden = state.mode === 'scope';
   man.setState(state.mode === 'aim' || state.mode === 'scope' ? 'aim' : 'crouch');
-  render.setView({ x: state.x, y: groundY(state.x), mode: state.mode, yaw: state.yaw, pitch: state.pitch, optic: state.optic, zoom: state.zoom || undefined });
-  map.update(dt, t, state.x);
+  render.setView({ x: state.x, y: groundY(state.x), mode: state.mode, yaw: state.yaw, pitch: state.pitch, optic: state.optic, zoom: state.zoom || undefined, pos: state.pos, roll: state.roll, signal: state.signal });
+  map.update(dt, t, state.mode === 'fpv' ? state.pos.x : state.x);
   render.update(dt, t);
   render.aimRay(from, dir);
   man.aimAt(at.copy(from).addScaledVector(dir, 25));
@@ -99,7 +100,13 @@ function frame(now) {
   }
 }
 info.hidden = query.get('hud') === '0';
-render.renderer.setAnimationLoop(frame);
+// ?shot=60: 60 adım işler, tek kare çizer, durur (ekran görüntüsü için)
+const shot = Number(query.get('shot') ?? 0);
+if (shot) {
+  for (let i = 0; i < shot; i++) step(1 / 30, 100 + i / 30);
+  render.render(); render.render();
+  document.title = `sapma ${checkAim().toFixed(6)} çizim ${render.renderer.info.render.calls} üçgen ${render.renderer.info.render.triangles}`;
+} else render.renderer.setAnimationLoop(frame);
 window.__dev = { render, props, state, mood, keys, checkAim, step };
 </script>
 </html>

@@ -4,11 +4,12 @@ import * as THREE from 'three';
 // Vakit ve hava. Düz nesneler: three.js uniform klonlarken bunları kopyalamaz, bütün malzemeler aynı değeri okur.
 export const mood = {
   uMoodFog: { value: { x: 0.012, y: 0.05, z: 22, w: 41 } }, // sabit yoğunluk, alçak yoğunluk, ufuk pusunun inceliği, fon pusunun başladığı uzaklık
+  uFogAir: { value: { x: 0, y: 0 } }, // x: 1 iken kamera drondadır, sis kameradan uzaklıkla koyulaşır
   uSunDir: { value: { x: -0.42, y: 0.40, z: -0.82, w: 26 } }, // güneş ya da ay; w: hâlenin darlığı
   uSunGlow: { value: { x: 0, y: 0, z: 0 } },
   uWet: { value: { x: 1, y: 1 } }, // ıslaklık, yağmur halkası
 };
-const MOOD_FOG = { uMoodFog: mood.uMoodFog, uSunDir: mood.uSunDir, uSunGlow: mood.uSunGlow };
+const MOOD_FOG = { uMoodFog: mood.uMoodFog, uFogAir: mood.uFogAir, uSunDir: mood.uSunDir, uSunGlow: mood.uSunGlow };
 Object.assign(THREE.UniformsLib.fog, MOOD_FOG);
 for (const lib of Object.values(THREE.ShaderLib)) if (lib.uniforms.fogColor) Object.assign(lib.uniforms, MOOD_FOG);
 const SUN = /* glsl */`
@@ -19,9 +20,11 @@ vec3 sunGlow(vec3 dir) { return uSunGlow * pow(max(dot(dir, uSunDir.xyz), 0.0), 
 
 // Yangınlar z=-130 düzleminde; hem gökyüzü hem sis aynı fonksiyonu kullanır ki dikiş görünmesin.
 const FIRE = /* glsl */`
+uniform vec2 uFogAir;
 float fireBlob(vec2 p, vec3 f) { // f: x, genişlik, güç
   float d = (p.x - f.x) / f.y;
-  return f.z * exp(-d * d) * exp(-max(p.y + 2.0, 0.0) / (f.y * 0.6));
+  return f.z * exp(-d * d) * exp(-max(p.y + 2.0, 0.0) / (f.y * 0.6))
+    * mix(1.0, exp(min(p.y + 2.0, 0.0) / (f.y * 0.5)), uFogAir.x); // dron aşağı bakınca parıltı ayağının altına uzamasın
 }
 float fireGlow(vec3 cam, vec3 dir) {
   if (dir.z > -0.05) return 0.0;
@@ -63,15 +66,23 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
 #ifdef USE_FOG
   {
     // Sis yürüme şeridinin arkasında başlar: öndeki silüet hep açık fona düşer.
-    float behind = max(0.0, -0.8 - vFogWorld.z), glow = smoothstep(2.0, 24.0, behind); // siperin içi yangın rengine boyanmaz
+    vec3 away = vFogWorld - cameraPosition;
+    float air = uFogAir.x, behind = mix(max(0.0, -0.8 - vFogWorld.z), length(away), air), glow = smoothstep(2.0, 24.0, behind); // siperin içi yangın rengine boyanmaz
     vec2 q = vec2(vFogWorld.x * 0.16 + fogNear * 0.16 + vFogWorld.z * 0.21, vFogWorld.y * 0.55 - fogNear * 0.03);
     float drift = fogNoise(q) * 0.65 + fogNoise(q * 2.3 + 7.0) * 0.35;
-    float low = exp(-max(vFogWorld.y, 0.0) * 0.32);
-    behind += 2.4 * smoothstep(0.3, 1.1, behind) * low; // siper içindeki pus: çömelen asker duvardan ayrılsın
+    float y1 = max(vFogWorld.y, 0.0) * 0.32, low = exp(-y1);
+    float edge = 0.0;
+    if (air > 0.0) {
+      // Drondan: ışın boyunca ortalama alçak pus. Haritanın bittiği yer (şeridin gerisi, iki uç, çok uzak zemin) tümüyle sise gömülür.
+      edge = 0.34 * max(vFogWorld.z - 2.2 + 3.0 * drift, 0.0) + 0.4 * (max(-34.0 - vFogWorld.x, 0.0) + max(vFogWorld.x - 194.0, 0.0)) + 0.06 * max(behind - 55.0, 0.0) * low;
+      float y0 = max(cameraPosition.y, 0.0) * 0.32, dy = y1 - y0;
+      low = abs(dy) < 0.02 ? low : (exp(-y0) - exp(-y1)) / dy;
+    }
+    behind += (1.0 - air) * 2.4 * smoothstep(0.3, 1.1, behind) * low; // siper içindeki pus: çömelen asker duvardan ayrılsın
     // w'den sonra yerdeki pus koyulaşır: uzak düşman çamura değil açık fona düşer.
-    float amount = 1.0 - exp(-(behind * uMoodFog.x + (behind + 2.5 * max(behind - uMoodFog.w, 0.0)) * uMoodFog.y * low * drift));
+    float amount = 1.0 - exp(-(behind * uMoodFog.x + (behind + 2.5 * max(behind - uMoodFog.w, 0.0)) * uMoodFog.y * low * drift + edge));
     amount = max(amount, 0.10 * drift * exp(-max(vFogWorld.y, 0.0) * 2.5) * step(vFogWorld.z, 2.0));
-    vec3 look = normalize(vFogWorld - cameraPosition);
+    vec3 look = normalize(away);
     vec3 tint = fogColor + glow * (FIRE_COLOR * fogFar * fireGlow(cameraPosition, look) + 0.55 * sunGlow(look));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, tint, amount);
   }
@@ -153,6 +164,9 @@ export function mudMaterial(uTime) {
       vec4 mudA = texture2D(uNoise, mudP * 0.055);
       vec4 mudB = texture2D(uNoise, mudP.yx * 0.23 + 0.37);
       vec4 mudC = texture2D(uNoise, mudP * 0.81 + mudA.rg * 0.15);
+      // Havadan bakınca küçük desen karo gibi tekrar eder: uzaklaştıkça söner, yerini geniş lekeler alır
+      float mudFar = uFogAir.x * smoothstep(5.0, 18.0, distance(cameraPosition, vFogWorld));
+      mudC = mix(mudC, vec4(0.15 + 0.7 * texture2D(uNoise, mudP.yx * 0.017 + mudA.ba * 0.08).a, 0.5, 0.5, 0.5), 0.85 * mudFar);
       vec3 mudN = normalize(cross(dFdx(vFogWorld), dFdy(vFogWorld)));
       float flatness = smoothstep(0.90, 0.985, abs(mudN.y));
       float puddle = smoothstep(0.555, 0.585, mudA.a * 0.6 + (1.0 - mudB.r) * 0.4 - (1.0 - uWet.x) * 0.07) * flatness * step(-40.0, vFogWorld.z);
@@ -169,6 +183,7 @@ export function mudMaterial(uTime) {
         reflectedLight.directSpecular = s / (1.0 + mix(16.0, 5.0, puddle) * max(s.r, max(s.g, s.b))); }`,
     normal_fragment_maps: /* glsl */`
       vec2 slope = (mudA.gb - 0.5) * 0.35 + (mudB.bg - 0.5) * 0.9 + (mudC.gb - 0.5) * 1.5 + (texture2D(uNoise, mudP * 2.9).gb - 0.5) * 1.1;
+      slope *= 1.0 - 0.75 * mudFar;
       slope = mix(slope, rainRings(mudP) * 0.22 * uWet.y + (mudC.gb - 0.5) * vec2(0.05, 0.16), puddle);
       normal = normalize(normal - (viewMatrix * vec4(slope.x, -0.25 * slope.y, slope.y, 0.0)).xyz * (1.0 - 0.6 * smoothstep(8.0, 40.0, -vFogWorld.z)));`,
   });
@@ -431,6 +446,7 @@ export const finalShader = {
     uniform vec2 uMark, uBodyAt; // nişan işaretinin ve gövdenin ekrandaki yeri
     uniform vec3 uOptic; // bulanıklık, cam, parlaklık
     uniform float uBodyLight;
+    uniform vec3 uFeed; // analog yayın: açık mı, bozulma, mercek bükülmesi
     uniform mat4 uInvViewProj;
     uniform vec3 uCam, uLightPos[${LIGHTS}], uLightColor[${LIGHTS}], uFlarePos, uFlareColor;
     uniform float uTime, uHurt, uSuppress, uScope, uFade, uAspect;
@@ -442,8 +458,23 @@ export const finalShader = {
       float b = dot(to, dir), h = sqrt(max(dot(to, to) - b * b, 0.0) + soft);
       return (atan((len - b) / h) + atan(b / h)) / h;
     }
+    float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 17.0); }
     void main() {
-      vec3 c = texture2D(tScene, vUv).rgb;
+      vec2 uv = vUv;
+      float tick = floor(mod(uTime, 60.0) * 24.0), row = floor(vUv.y * 240.0);
+      if (uFeed.x > 0.0) {
+        vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0) / max(uAspect, 1.0);
+        float n = uFeed.y, k = uFeed.z, band = hash(vec2(floor(vUv.y * 13.0 + tick * 0.37), tick));
+        uv = 0.5 + (vUv - 0.5) * (1.0 + k * dot(q, q)) / (1.0 + k * 0.25 * (1.0 + pow(min(uAspect, 1.0 / uAspect), 2.0))); // köşe köşede kalır
+        uv.x += step(1.0 - 0.55 * n, band) * (hash(vec2(band * 91.0, tick)) - 0.5) * 0.22 * n + (hash(vec2(row, tick)) - 0.5) * 0.03 * n * n;
+        uv = clamp(uv, 0.001, 0.999);
+      }
+      vec3 c = texture2D(tScene, uv).rgb;
+      if (uFeed.x > 0.0) {
+        float split = 0.0009 + 0.008 * uFeed.y;
+        c.r = texture2D(tScene, uv + vec2(split, 0.0)).r;
+        c.b = texture2D(tScene, uv - vec2(split, 0.0)).b;
+      }
       float squeeze = 0.0; // bastırılma: görüş kenardan daralır, daralan yer bulanır
       vec2 lens = (vUv - 0.5) * vec2(uAspect, 1.0) / min(uAspect, 1.0); // dürbün dairesi kısa kenara oturur
       vec2 bodyUv = (lens - uBodyAt) / 1.2 + 0.5;
@@ -457,7 +488,7 @@ export const finalShader = {
         }
         c /= 9.0;
       }
-      vec4 wp = uInvViewProj * vec4(vec3(vUv, texture2D(tDepth, vUv).r) * 2.0 - 1.0, 1.0);
+      vec4 wp = uInvViewProj * vec4(vec3(uv, texture2D(tDepth, uv).r) * 2.0 - 1.0, 1.0);
       vec3 ray = wp.xyz / wp.w - uCam;
       float len = length(ray);
       vec3 dir = ray / len;
@@ -465,11 +496,11 @@ export const finalShader = {
       for (int i = 0; i < ${LIGHTS}; i++) if (uLightColor[i].r > 0.0) c += uLightColor[i] * 0.0015 * mist * airlight(uLightPos[i], dir, len, 0.12);
       if (uFlareColor.g > 0.0) c += uFlareColor * 0.075 * mist * airlight(uFlarePos, dir, len, 0.10);
 
-      vec3 bloom = textureLod(tBloom, vUv, 0.0).rgb * 0.3;
+      vec3 bloom = textureLod(tBloom, uv, 0.0).rgb * 0.3;
       for (int i = 1; i < 5; i++) {
         vec2 o = exp2(float(i)) * 0.5 / vec2(textureSize(tBloom, 0));
-        bloom += (textureLod(tBloom, vUv + o, float(i)).rgb + textureLod(tBloom, vUv - o, float(i)).rgb
-          + textureLod(tBloom, vUv + vec2(o.x, -o.y), float(i)).rgb + textureLod(tBloom, vUv + vec2(-o.x, o.y), float(i)).rgb) * 0.06;
+        bloom += (textureLod(tBloom, uv + o, float(i)).rgb + textureLod(tBloom, uv - o, float(i)).rgb
+          + textureLod(tBloom, uv + vec2(o.x, -o.y), float(i)).rgb + textureLod(tBloom, uv + vec2(-o.x, o.y), float(i)).rgb) * 0.06;
       }
       c += bloom * 0.35;
 
@@ -486,7 +517,7 @@ export const finalShader = {
       c = mix(vec3(g), c, 0.72 + 0.28 * warm);
       c += vec3(-0.006, 0.006, 0.004) * (1.0 - g);
 
-      if (uHurt > 0.0) {
+      if (uHurt * (1.0 - uFeed.z) > 0.0) { // kan gözlüğe değil göze bulaşır
         float beat = 0.85 + 0.15 * sin(uTime * 6.5);
         vec2 q = vUv * vec2(uAspect, 1.0);
         float n = texture2D(uNoise, q * 0.55).r * 0.65 + texture2D(uNoise, q * 1.9).a * 0.35;
@@ -508,6 +539,13 @@ export const finalShader = {
       }
       float grain = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 91.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
       c += grain * (0.050 - 0.030 * g) * veil;
+      if (uFeed.x > 0.0) {
+        float n = uFeed.y, snow = hash(vec2(floor(vUv.x * uAspect * 200.0) + tick * 7.0, row + tick * 13.0));
+        c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.86 - 0.6 * n) * vec3(1.02, 1.0, 0.97) + 0.012;
+        c = mix(c, vec3(0.62 * snow), clamp(n * n * n * n * 0.9 + n * 0.05, 0.0, 0.95));
+        c += 0.5 * step(1.0 - 0.05 * n, hash(vec2(floor(vUv.x * 40.0 + snow), row + tick * 3.0))) * n;
+        c *= 0.93 + 0.07 * cos(gl_FragCoord.y * 2.0944); // 3 piksellik tarama çizgisi: her ekranda ince, hare yapmaz
+      }
       gl_FragColor = vec4(c * (1.0 - uFade), 1.0);
     }`,
 };

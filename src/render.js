@@ -5,7 +5,7 @@ const FLARE_TINT = new THREE.Color(1.0, 0.86, 0.66);
 const BOLT_TINT = new THREE.Color(0.80, 0.90, 1.0);
 const FLARE_TIME = 12;
 const FIRES = [-34, 47, 160]; // shaders.js'teki büyük yangınların x'i
-const SHADOW = 17; // gölge haritasının yarı genişliği (m)
+const SHADOW = 17; // gölge haritasının yarı genişliği (m); dron yükseldikçe büyür
 
 // Askere göre kamera: sağa, yukarı, geriye (m), dikey görüş açısı, en az yatay görüş açısı (dik ekran), yatış
 const VIEWS = {
@@ -126,13 +126,15 @@ export function createRender(canvas) {
     uInvViewProj: { value: new THREE.Matrix4() }, uCam: { value: camera.position },
     uHurt: { value: 0 }, uSuppress: { value: 0 }, uScope: { value: 0 }, uFade: { value: 0 }, uAspect: { value: 1 },
     tBody: { value: opticBody }, tMark: { value: opticMark }, uMark: { value: new THREE.Vector2() }, uBodyAt: { value: new THREE.Vector2() },
-    uOptic: { value: new THREE.Vector3() }, uBodyLight: { value: 1 },
+    uFeed: { value: new THREE.Vector3() }, uOptic: { value: new THREE.Vector3() }, uBodyLight: { value: 1 },
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), finalPass);
   quad.frustumCulled = false;
   quadScene.add(quad);
 
-  const view = { x: 0, y: 0, mode: 'cover', yaw: 0, pitch: 0, zoom: 1, optic: 'sniper' };
+  const view = { x: 0, y: 0, mode: 'cover', yaw: 0, pitch: 0, zoom: 1, optic: 'sniper', pos: new THREE.Vector3(), roll: 0, signal: 1 };
+  const focus = new THREE.Vector3(); // gölge, yangın ve patlamaların çevresinde toplandığı yer
+  let flying = false, snow = 0, reach = SHADOW; // snow: drona geçiş karıncalanması
   const pose = [...VIEWS.cover], speed = pose.map(() => 0);
   let x = null, y = 0, trauma = 0, time = 0, punch = 0, hold = 0; // hold: nişandaki el sallantısının payı
   let lastYaw = 0, lastPitch = 0, dragX = 0, dragY = 0; // dönüşte nişangâh gövdesinin geride kalması
@@ -172,9 +174,36 @@ export function createRender(canvas) {
     camera.updateMatrixWorld();
   }
 
-  /** yaw + sağ, pitch + yukarı (radyan). y isteğe bağlı: askerin bastığı zemin. */
-  function setView({ x: atX, y: atY = 0, mode = 'cover', yaw = 0, pitch = 0, optic = 'sniper', zoom: by = mode === 'scope' ? OPTICS[optic].zoom : 1 }) {
+  /** yaw + sağ, pitch + yukarı (radyan). y isteğe bağlı: askerin bastığı zemin. 'fpv': pos dünya konumu, roll + sağa yatış. */
+  function setView({ x: atX = view.x, y: atY = 0, pos, roll = 0, signal = 1, mode = 'cover', yaw = 0, pitch = 0, optic = 'sniper', zoom: by = mode === 'scope' ? OPTICS[optic].zoom : 1 }) {
     view.x = atX; view.y = atY; view.mode = mode; view.yaw = yaw; view.pitch = pitch; view.zoom = by; view.optic = optic;
+    view.roll = roll; view.signal = signal;
+    if (pos) view.pos.copy(pos);
+  }
+
+  /** Dron kamerası: uzun kenar 100° görür. */
+  function fly() {
+    camera.position.copy(view.pos);
+    camera.rotation.set(view.pitch, -view.yaw, -view.roll);
+    const wide = Math.tan(50 * DEG2RAD);
+    camera.fov = 2 * Math.atan(wide / Math.max(camera.aspect, 1)) / DEG2RAD;
+    camera.near = 0.12;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+  }
+
+  /** Drona geçiş ve dönüş: 0.08 sn'de karıncalanır, kamera o anda yer değiştirir, 0.25 sn'de açılır. */
+  function updateFeed(dt) {
+    const want = view.mode === 'fpv';
+    if (want === flying) snow = Math.max(0, snow - dt / 0.25);
+    else if ((snow += dt / 0.08) >= 1) {
+      snow = 1; flying = want;
+      mood.uFogAir.value.x = flying ? 1 : 0;
+      if (flying) { scoped = null; shut = 0; zoom = 1; hold = 0; finalPass.uniforms.uScope.value = 0; }
+      else { x = view.x; y = view.y; VIEWS[view.mode].forEach((k, i) => { pose[i] = k; speed[i] = 0; }); }
+      setFog();
+    }
+    finalPass.uniforms.uFeed.value.set(flying || snow > 0 ? 1 : 0, clamp(Math.max(snow, flying ? 1 - view.signal : 0), 0, 1), flying ? 0.35 : 0);
   }
 
   /** Ekran ortasından geçen ışın; sarsıntı, tepme ve el sallantısı yalnızca çizimdedir, buraya girmez. */
@@ -210,11 +239,14 @@ export function createRender(canvas) {
   }
 
   function updateCamera(dt) {
+    updateFeed(dt);
+    if (flying !== (view.mode === 'fpv')) return; // karıncalanma kapanana dek eski görüntü donuk kalır
+    if (flying) { fly(); punch = 0; return; }
     updateScope(dt);
     x = x === null ? view.x : damp(x, view.x, 14, dt);
     y = damp(y, view.y, 10, dt);
     // Kritik sönümlü yay: 0.2 sn'de oturur, aşmaz. Ölünce ağır ağır iner.
-    const w = view.mode === 'dead' ? 2.6 : 24, k = Math.exp(-w * dt), goal = VIEWS[scoped ? 'scope' : view.mode === 'scope' ? 'aim' : view.mode];
+    const w = view.mode === 'dead' ? 2.6 : 24, k = Math.exp(-w * dt), goal = VIEWS[scoped ? 'scope' : view.mode === 'scope' ? 'aim' : view.mode === 'fpv' ? 'cover' : view.mode];
     for (let i = 0; i < pose.length; i++) {
       const d = pose[i] - goal[i], step = (speed[i] + w * d) * dt;
       speed[i] = (speed[i] - w * step) * k;
@@ -255,14 +287,14 @@ export function createRender(canvas) {
     const asFlare = sun === TIMES.night && power > 0.12; // gündüz fişek gölge atacak kadar parlak değil
     if (asFlare) {
       key.color.copy(FLARE_TINT);
-      key.intensity = 1.5 * (power - 0.12) / (1 + ((flareX - x) / 16) ** 2);
+      key.intensity = 1.5 * (power - 0.12) / (1 + ((flareX - focus.x) / 16) ** 2);
       v.copy(pos).sub(key.target.position).setLength(1);
     } else {
       key.color.set(sun.key);
       key.intensity = sun.power * air.sun * (sun === TIMES.night ? 1 - power / 0.12 : 1);
       v.copy(mood.uSunDir.value);
     }
-    key.position.copy(key.target.position).addScaledVector(v, 32);
+    key.position.copy(key.target.position).addScaledVector(v, 15 + reach);
     const lift = skyUniforms.uLift.value.copy(FLARE_TINT).multiplyScalar(0.036 * power);
     lift.r += BOLT_TINT.r * 0.16 * bolt; lift.g += BOLT_TINT.g * 0.16 * bolt; lift.b += BOLT_TINT.b * 0.16 * bolt;
     scene.fog.color.setRGB(...sun.fog).multiplyScalar(air.light).add(lift);
@@ -309,6 +341,8 @@ export function createRender(canvas) {
     sky.position.copy(camera.position);
     // Yağmur kutusu kameranın önünde, bakış yönünde durur
     camera.getWorldDirection(v);
+    if (flying) focus.set(camera.position.x + v.x * 12, 0, camera.position.z + v.z * 12); else focus.set(x, 0, -6);
+    reach = flying ? SHADOW + 8 * Math.round(Math.max(0, camera.position.y) / 8) : SHADOW;
     rainUniforms.uCenter.value.copy(camera.position).addScaledVector(v, rainUniforms.uSize.value.z / 2 + 1.5);
 
     // Şimşek: iki vuruşlu çakma
@@ -326,9 +360,9 @@ export function createRender(canvas) {
     skyUniforms.uFlicker.value = scene.fog.far = (0.8 + 0.35 * flicker) * fireShare;
     scene.fog.near = uTime.value;
     let fx = 0, sum = 0;
-    for (const at of FIRES) { const w = 1 / (1 + ((at - x) / 25) ** 4); fx += at * w; sum += w; }
+    for (const at of FIRES) { const w = 1 / (1 + ((at - focus.x) / 25) ** 4); fx += at * w; sum += w; }
     fire.position.set(fx / sum, 14, -60);
-    fire.target.position.set(x, 0, 0);
+    fire.target.position.set(focus.x, 0, 0);
     fire.intensity = (0.03 + 0.03 * flicker) * fireShare;
 
     // Uzak patlamalar
@@ -336,14 +370,15 @@ export function createRender(canvas) {
     if (nextBlast < 0) {
       nextBlast = 3 + Math.random() * 9;
       blast = 0.35 + Math.random() * 0.65;
-      skyUniforms.uBlast.value.set(x + (Math.random() - 0.5) * 130, Math.random() * 6, 9 + Math.random() * 16, 0);
+      skyUniforms.uBlast.value.set(focus.x + (Math.random() - 0.5) * 130, Math.random() * 6, 9 + Math.random() * 16, 0);
     }
     blast *= Math.exp(-dt * 5);
     skyUniforms.uBlast.value.w = blast * 0.55;
 
     // Gölge haritası teksele oturur, yürürken gölge kenarı titremez.
-    const texel = 2 * SHADOW / 1024;
-    key.target.position.set(Math.round(x / texel) * texel, 0.8, -6);
+    const texel = 2 * reach / 1024, lens = key.shadow.camera;
+    if (lens.right !== reach) { Object.assign(lens, { left: -reach, right: reach, top: reach, bottom: -reach, far: 53 + reach }); lens.updateProjectionMatrix(); }
+    key.target.position.set(Math.round(focus.x / texel) * texel, 0.8, Math.round(focus.z / texel) * texel);
     updateLights(dt);
     updateFlare(dt, flicker);
     trauma = Math.max(0, trauma - dt * 1.5);
