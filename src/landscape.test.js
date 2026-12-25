@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { geography, cell, zones } from './geography.js';
-import { boxDistance, overlap, place } from './cityplan.js';
+import { boxDistance, characters, overlap, place } from './cityplan.js';
 import { createLandscape, terrain } from './landscape.js';
 import { createSpace } from './body.js';
 import { createNav } from './nav.js';
@@ -315,5 +315,43 @@ test('bot sokaktan ve kapıdan yol bulur',()=>{
       doors+=!!p.kind;
     }
     assert.ok(doors>1);
+  }
+});
+
+test('karakter tohumdan gelir, başlangıç merkezdir, komşu şehirler farklıdır',()=>{
+  for(const seed of [0,42,7,123,2024,31337]) {
+    const world=geography(seed), again=geography(seed);
+    const at=(w,b,r)=>{ const i=w.riverColumn(b*12); for(const k of [0,-2,2]) { const c=w.urban(i,r*12+k); if(c) return c.character; } };
+    assert.equal(at(world,0,0),'center');
+    for(let b=-4;b<=4;b++) for(let r=-3;r<=3;r++) {
+      const own=at(world,b,r);
+      assert.ok(characters[own]);
+      for(let db=-1;db<=1;db++) for(let dr=-1;dr<=1;dr++) if(db || dr) assert.notEqual(own,at(world,b+db,r+dr),seed+' '+b+' '+r);
+    }
+    for(let b=4;b>=-4;b--) assert.equal(at(again,b,1),at(world,b,1)); // sorma sırası etkisiz
+    assert.equal(new Set(Array.from({length:8},(_,b)=>at(world,b,0))).size,8);
+  }
+  assert.notDeepEqual(...[42,7].map(s=>{ const w=geography(s); return [1,2,3].map(b=>{ const i=w.riverColumn(b*12); return [0,-2,2].map(j=>w.urban(i,j)).find(Boolean).character; }); }));
+});
+
+test('her karakterde ölçü aynı, meydan, sokak ve kapılar yürünerek ulaşılır, dışarıda ev var',()=>{
+  const {map,nav,visit}=field(42), w=map.world;
+  for(let b=0;b<8;b++) {
+    const i=w.riverColumn(b*12), c=[0,-2,2].map(j=>w.urban(i,j)).find(Boolean), city=w.cityOf(c), {start}=city;
+    for(const k of [0,1]) { const v=city.streets.flatMap(s=>[s.a,s.b]).map(a=>a[k]), size=Math.max(...v)-Math.min(...v); assert.ok(size>=250 && size<=340,c.character+' '+size); }
+    assert.ok(city.sites.length>=60 && city.sites.filter(s=>s.edge).length>=10,c.character+' '+city.sites.length);
+    if(!['market',undefined].includes(city.character.square)) assert.ok(city.props.length>7,c.character+' meydan '+city.props.length);
+    if(['rail','parade'].includes(city.character.square)) assert.ok(city.sites.some(s=>s.style===7),c.character+' anıt yapı');
+    visit(start.x,start.z);
+    const goals=[...map.chunks.values()].filter(t=>t.city).flatMap(t=>[...t.stations,...t.sites]).filter(p=>Math.hypot(p.x-start.x,p.z-start.z)<75);
+    assert.ok(goals.length>40);
+    for(const p of goals.filter((_,n)=>n%4===0)) assert.ok(nav.path(start,p)?.length,c.character+' '+(p.kind ?? 'sokak')+' '+p.x+' '+p.z);
+    // Çevre sokağından dış mahalleye
+    const far=city.sites.filter(s=>s.edge).slice(0,3);
+    for(const s of far) {
+      visit(s.x,s.z);
+      const [x,z]=place(s,0,s.d/2+1), street=[...map.chunks.values()].filter(t=>t.city).flatMap(t=>t.stations).sort((p,q)=>Math.hypot(p.x-x,p.z-z)-Math.hypot(q.x-x,q.z-z))[0];
+      assert.ok(nav.path(street,{x,z})?.length,c.character+' dış ev '+x+' '+z);
+    }
   }
 });

@@ -5,10 +5,12 @@ import { boxDistance, overlap, place } from './cityplan.js';
 import { PIECES, wreckPlan } from './wreckage.js';
 
 const seeds = [0,7,42,123,937];
-function town(seed) {
-  const world = geography(seed), c = world.urban(0,0), city = world.cityOf(c);
+/** band: doğuya doğru kaçıncı şehir; sekiz komşu band sekiz ayrı karakterdir. */
+function town(seed, band = 0) {
+  const world = geography(seed), i = world.riverColumn(band*12), c = world.urban(i,[0,-2,2].find(j=>world.urban(i,j))), city = world.cityOf(c);
   return { c, city, plan:wreckPlan(city,c.seed) };
 }
+const everywhere = [...seeds.map(s=>[s,0]), ...[1,2,3,4,5,6,7].flatMap(b=>[[42,b],[7,b]])];
 const boxes = o => PIECES[o.kind] ? PIECES[o.kind].solids.map(([u,v,hw,hd]) => { const [x,z] = place(o,u,v); return { x, z, w:hw*2, d:hd*2, rot:o.rot }; }) : [];
 /** Kutuya gerçek uzaklık; köşede de doğru. */
 const round = (s,x,z) => {
@@ -34,8 +36,8 @@ test('enkaz tohumdan gelir, altı sahne de kurulur, sınırı aşan katı iki pa
 });
 
 test('enkaz binaya, kapı önüne ve başlangıca girmez',()=>{
-  for(const seed of seeds) {
-    const { city, plan } = town(seed);
+  for(const [seed,band] of everywhere) {
+    const { city, plan } = town(seed,band);
     for(const o of plan.items) for(const b of boxes(o)) {
       assert.ok(boxDistance(b,city.start.x,city.start.z)>4);
       for(const s of city.sites) {
@@ -49,8 +51,8 @@ test('enkaz binaya, kapı önüne ve başlangıca girmez',()=>{
 
 test('her sokakta araç geçer ve en geç dokuz metrede siper var',()=>{
   const R = 1.1; // m, araç yarı genişliği
-  for(const seed of seeds) {
-    const { plan } = town(seed), solids = plan.items.flatMap(boxes), covers = plan.items.filter(o=>PIECES[o.kind]?.cover), gaps = [];
+  for(const [seed,band] of everywhere) {
+    const { plan } = town(seed,band), solids = plan.items.flatMap(boxes), covers = plan.items.filter(o=>PIECES[o.kind]?.cover), gaps = [];
     for(const line of plan.streets) {
       const { w } = line[0], steps = Math.floor((w+.3)*4);
       // Sokak boyunca yarım metrelik dilimler; araç her dilimde en çok 40 cm yana kayar.
