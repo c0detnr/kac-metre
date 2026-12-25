@@ -233,7 +233,7 @@ function carWreck(van, glow) {
 }
 
 /** Askerî kamyon iskeleti ya da otobüs; burnu +x'te. */
-function truckWreck(glow) {
+export function truckWreck(glow) {
   const s = new Soup();
   for (const z of [-0.42, 0.42]) s.box(6, 0.18, 0.1, SOOT, 0, 0.72, z);
   for (const x of [2.1, -1.2, -2.3]) for (const z of [-0.9, 0.9]) if (rnd() < 0.85) wheel(s, x, 0.38, z, 0.44, rnd() < 0.7);

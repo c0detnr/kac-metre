@@ -221,7 +221,7 @@ export function busWreck(glow = 0) {
   return burnt(s, 0.17, glow);
 }
 /** Vurulmuş zırhlı: kulesi kaymış, paleti çözülmüş; burnu +x'te. */
-export function tankWreck(glow = 0) {
+export function tankWreck(glow = 0, turreted = true) {
   const s = new Soup(), hull = new THREE.Shape([[-3.1, 0.75], [-2.9, 1.25], [2.0, 1.25], [3.2, 0.8], [2.6, 0.45], [-2.7, 0.45]].map(([x, y]) => new THREE.Vector2(x, y))), green = [0.042, 0.045, 0.032, 0.4];
   s.add(new THREE.ExtrudeGeometry(hull, { depth: 2.2, bevelEnabled: false }).translate(0, 0, -1.1), pose(0, 0, 0), green);
   for (const z of [-1.4, 1.4]) {
@@ -229,8 +229,10 @@ export function tankWreck(glow = 0) {
     for (let i = 0; i < 6; i++) if (rnd() < 0.9) s.rod(0.37, 0.4, RUST, 9, -2.3 + i * 0.88, 0.38, z, PI / 2);
     s.box(5.2, 0.05, 0.5, SOOT, -0.2, 0.04, z);
   }
-  const turret = new THREE.CylinderGeometry(0.85, 1.25, 0.62, 9).scale(1.15, 1, 1);
-  s.add(turret, pose(-0.5, 1.5, 0.35, 0.18, 0.5, 0.12), green); s.rod(0.075, 4.2, SOOT, 7, 2.0, 1.5, -1.0, 0, 0.5, PI / 2 + 0.13); s.rod(0.3, 0.18, SOOT, 8, -0.7, 1.86, 0.5, 0.5);
+  if (turreted) {
+    const turret = new THREE.CylinderGeometry(0.85, 1.25, 0.62, 9).scale(1.15, 1, 1);
+    s.add(turret, pose(-0.5, 1.5, 0.35, 0.18, 0.5, 0.12), green); s.rod(0.075, 4.2, SOOT, 7, 2.0, 1.5, -1.0, 0, 0.5, PI / 2 + 0.13); s.rod(0.3, 0.18, SOOT, 8, -0.7, 1.86, 0.5, 0.5);
+  } else s.rod(0.98, 0.06, BLACK, 10, -0.5, 1.27, 0); // kule yuvası
   for (let i = 0; i < 7; i++) s.box(0.5, 0.06, 0.3, RUST, 3.3 + i * 0.27, 0.05, 1.45 + jit(0.12), 0, jit(0.4));
   return burnt(s, 0.03, glow);
 }

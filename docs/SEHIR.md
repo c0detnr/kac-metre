@@ -49,7 +49,8 @@ Intel UHD (Raptor Lake-P), başsız Chromium, 1080×608, aynı makinede `4030a8e
 - Yaya geçidi ve şerit yalnız yarı eni 3 m'den geniş sokaklarda var. Lambalar gündüz de yanık görünüyor.
 - Aynı 6 bina kalıbı dönerek tekrarlanıyor (3. aşama).
 - Çevre sokağının dış tarafında bina yok. Köşelerde boşluk kalabiliyor.
-- Savaş enkazı eski Ternograd'dan hâlâ seyrek ve rastgele (4. aşama).
+- Yeni bir şehrin enkaz planı ilk yaklaşımda bir kez yaklaşık 20–35 ms sürüyor; şehir planının süresine eklenir.
+- Botlar sabit enkazı ancak yakında eriyen siper bulamazsa seçiyor (`squad.js`).
 
 ## Aşamalar
 
@@ -58,7 +59,7 @@ Her aşamanın sonunda oyun açılır, testler geçer, görüntüler incelenir, 
 - [x] **1. Şehir planı.** 2026-12-25.
 - [x] **2. Sokaklar (`src/streets.js`).** 2026-12-25. Sürekli bordür, kaldırım ve meydan plakası, şerit, yaya geçidi, rögar, oluk suyu, direk, çift tel, trafik ışığı, tabela. Zemin malzemesinin kent dalı yalnız sonsuz dünyada derlenir, Ternograd'ın shader'ı aynı kaldı.
 - [ ] **3. Binalar.** Panel blok, köşe ve L biçimli apartman, dükkân, ev. Uzakta sade model.
-- [ ] **4. Savaş izi.** Hasar kümeleri, açık odalar, pusuya düşmüş konvoy, kavşakta tank, barikat.
+- [x] **4. Savaş izi (`src/wreckage.js`).** 2026-12-25. Altı sahne: pusuya düşmüş konvoy, kulesi uçmuş tank, barikat, çöken cephe, kontrol noktası ve ilk yardım, ateş başı. Aralarda yaklaşık 9 m'de bir siper; her sokakta araç geçidi açık. Açık odalar 3. aşamada.
 - [x] **5. Nehir (`src/river.js`).** 2026-12-25. Kentte nehir 38 m, iki yanda beton rıhtım, korkuluk ve basamak. Beş geçit yerine üç: bulvarda büyük köprü ve kontrol noktası, bir uçta çökmüş köprü, öteki yanda yaya köprüsü. Suda mavna, araç ve beton parçaları. Tohum 42, 7 ve 123'te iki yaka arası bot yolu testle sınanıyor.
 - [ ] **6. Çeşitlilik.** Sekiz karakter, kademeli çıkış, yankı, pus ve kül. En az 5 tohumda tarayıcı doğrulaması.
 
