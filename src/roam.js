@@ -650,7 +650,7 @@ export function createRoam(canvas, hudRoot) {
     const { x, y, z } = render.camera.position;
     ghost = { pos: new THREE.Vector3(x, y + 1, z), yaw: p.yaw, pitch: p.pitch };
     p.training = true; p.vx = p.vz = p.speed = 0; p.alert = 0;
-    hud.clear(); hud.hint('Serbest kamera. WASD: uç. Space, C: yüksel, alçal. Shift: hızlan. 0: askere dön.', 6);
+    render.clearEffects(); hud.clear(); hud.hint('Serbest kamera. WASD: uç. Space, C: yüksel, alçal. Shift: hızlan. 0: askere dön.', 6);
   }
   function drift(dt) {
     if (controls.events.splice(0).includes('ghost')) { toggleGhost(); return; }
@@ -765,7 +765,7 @@ export function createRoam(canvas, hudRoot) {
       if (clock > FREE.respawn) rejoin();
     }
     p.hurt = damp(p.hurt, hurtGoal, 2.5, dt);
-    render.setHurt(p.hurt); render.setSuppress(me.dead ? 0 : me.suppress);
+    render.setHurt(ghost ? 0 : p.hurt); render.setSuppress(me.dead || ghost ? 0 : me.suppress);
     audio.setHurt(phase === 'play' ? hurtGoal * 0.8 : 0);
     render.setFade(fade);
 
