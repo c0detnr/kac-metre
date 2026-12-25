@@ -1,4 +1,4 @@
-import { cityPlan, deckY } from './cityplan.js';
+import { characters, cityPlan, deckY } from './cityplan.js';
 // Metre cinsinden dünya planı. Komşuyu üretmeden de yol, kıyı ve yer kotu sorgulanabilir.
 export const SIZE = 64, HALF = SIZE / 2;
 export const DECK = .16; // kır köprüsünün tabliyesi
@@ -16,14 +16,14 @@ export function ease(a, b, x) {
   return t * t * (3 - 2 * t);
 }
 
-// Sis, gök ışığı, rüzgâr, metal yankısı, ufkun RGB çarpanları
+// Sis, gök ışığı, rüzgâr, metal yankısı, ufkun RGB çarpanları, uçuşan kül ve kâğıt, fabrika uğultusu. Şehirde karakterin `air` satırı geçerli.
 export const zones = {
-  city: ['Şehir merkezi', 1.17, .87, .48, .87, .99, .94, .89],
+  city: ['Şehir merkezi', 1.17, .87, .48, .87, .99, .94, .89, .3, .6],
   river: ['Taşkın ovası', 1.45, .94, .8, .2, .83, 1.08, 1.15],
   town: ['Banliyö', 1, .97, .62, .45, 1.06, 1, .92],
   station: ['Tren istasyonu', 1.09, .93, .9, 1, .91, .98, 1.12],
-  works: ['Sanayi kuşağı', 1.25, .88, .74, .9, 1.19, .95, .79],
-  pine: ['Yanmış çamlık', 1.28, .74, .44, 0, 1.08, .98, .87],
+  works: ['Sanayi kuşağı', 1.25, .88, .74, .9, 1.19, .95, .79, 0, 0, 1],
+  pine: ['Yanmış çamlık', 1.28, .74, .44, 0, 1.08, .98, .87, 1],
   farm: ['Çiftlik', .85, 1.09, 1.55, .04, 1.1, 1.07, .84],
   trench: ['Siper hattı', 1.14, .91, 1.12, .12, .95, .99, .94],
 };
@@ -46,6 +46,8 @@ export function geography(seed) {
   const rail = i => mod(i,LAP) === 7;
   // İlk oturum daima (0,0) bölgesinin kentinde, köprünün yakınında açılır.
   const regions = new Map();
+  // Karakterler tohumla karılır. Komşu sekiz bölgenin sırası bu katsayılarla hep farklıdır; (0,0) yoğun merkezdir.
+  const cast = ['center', ...Object.keys(characters).slice(1).map((name,n) => [hash(n,0,77),name]).sort((a,b) => a[0]-b[0]).map(a => a[1])];
   let last;
   function region(i,j) {
     const b = band(i), row = Math.floor((j+6)/LAP);
@@ -55,6 +57,7 @@ export function geography(seed) {
     const hub = row*LAP + (b || row ? (Math.floor(hash(b,row,44)*3)-1)*2 : 0), river = riverColumn(i);
     const sides = ['town','works','trench','pine','farm'].map((name,n) => [hash(b,row,50+n),name]).sort((a,b) => a[0]-b[0]).map(a => a[1]);
     const c = { b, row, i0:river-2, i1:river+2, j0:hub-2, j1:hub+2, river, hub, sides, seed:hash(b,row,49)*4294967296|0 };
+    c.character = cast[mod(b+3*row,cast.length)];
     // Kentte üç geçit: bulvarda büyük köprü, bir uçta çökmüş köprü, öteki yanda yaya köprüsü.
     const turn = hash(b,row,60) < .5 ? -1 : 1;
     c.crossings = { [hub]:'great', [hub+2*turn]:'broken', [hub-turn]:'foot' };
@@ -134,19 +137,20 @@ export function geography(seed) {
       if (shore<0 && shore>=-STEPS && stairs.some(s => s.side*dx>0 && Math.abs(z-s.z)<=2)) return mix(LIP, -.25, Math.min(1,-shore/3.4));
     };
   }
+  const facing = (c,i,j) => Math.abs(i-c.river) >= Math.abs(j-c.hub) ? (i<c.river ? 0 : 1) : (j<c.hub ? 2 : 3);
   function zone(i, j) {
     if (riverColumn(i) === i) return 'river';
     if (urban(i,j)) return 'city';
     // İki ana yoldan birinde peron kurulur. Ötekinde hat yolun içinden geçer.
     if (rail(i) && j % 2 === 0 && mod(j,4) === (hash(i,Math.floor(j/4),91)<.5 ? 0 : 2)) return 'station';
     // Kentin her çıkışı ayrı bir yere açılır. Uzaklaşınca kuşaklar yer değiştirir, tek tük parça karışır.
-    const c = region(i,j), dx = i-c.river, dz = j-c.hub, k = hash(i,j,4);
-    const side = Math.abs(dx) >= Math.abs(dz) ? (dx<0 ? 0 : 1) : (dz<0 ? 2 : 3);
+    const c = region(i,j), dx = i-c.river, dz = j-c.hub, k = hash(i,j,4), side = facing(c,i,j);
     const ring = Math.max(Math.abs(dx),Math.abs(dz)) > 5 || k > .88 ? 2 : 0;
     const type = c.sides[(side+ring)%5];
     // Yolu olmayan parçaya ev ve fabrika kurulmaz.
     return east(i,j) || (type!=='town' && type!=='works') ? type : type==='town' ? 'farm' : 'pine';
   }
+  const air = (i,j) => { const c = urban(i,j); return c ? characters[c.character].air ?? zones.city : zones[zone(i,j)]; };
   function label(i,j) {
     const type = zone(i,j);
     if (type==='river') return NAMES[crossingAt(i,j)?.type] ?? 'Rıhtım';
@@ -157,11 +161,11 @@ export function geography(seed) {
     const i = Math.floor(x/SIZE), j = Math.floor(z/SIZE);
     const u = ease(10,54,x-i*SIZE), v = ease(10,54,z-j*SIZE);
     const near = [[i,j],[i+1,j],[i,j+1],[i+1,j+1]], banks = near.map(([p,q]) => +(riverColumn(p)===p));
-    const [a,b,c,d] = near.map(([p,q]) => zones[urban(p,q) ? 'city' : zone(p,q)]); // kentte nehrin sisi de kentin
-    const at = k => mix(mix(a[k], b[k], u), mix(c[k], d[k], u), v);
-    const share = type => mix(mix(+(a===type), +(b===type), u), mix(+(c===type), +(d===type), u), v);
+    const [a,b,c,d] = near.map(p => air(...p)); // kentte nehrin sisi de kentin
+    const at = k => mix(mix(a[k] ?? 0, b[k] ?? 0, u), mix(c[k] ?? 0, d[k] ?? 0, u), v);
+    const town = mix(mix(+!!urban(...near[0]), +!!urban(...near[1]), u), mix(+!!urban(...near[2]), +!!urban(...near[3]), u), v);
     return { name: label(cell(x),cell(z)), fog: at(1), light: at(2), wind: at(3), echo: at(4),
-      r: at(5), g: at(6), b: at(7), ash:share(zones.pine), mill:share(zones.works), water:mix(mix(banks[0],banks[1],u),mix(banks[2],banks[3],u),v) };
+      r: at(5), g: at(6), b: at(7), ash:at(8), paper:at(9), mill:at(10), town, water:mix(mix(banks[0],banks[1],u),mix(banks[2],banks[3],u),v) };
   }
 
   function plan(i, j) {
@@ -174,7 +178,7 @@ export function geography(seed) {
     if (city) {
       const whole = cityOf(c);
       return {i,j,x,z,id:key(i,j),type,city,...whole.chunk(i,j),rails:[],track:null,river,crossing:null,...water,trench:[],
-        surface:whole.surface,seed:hash(i,j,29)*4294967296|0};
+        surface:whole.surface,verge:c.sides[facing(c,i,j)],seed:hash(i,j,29)*4294967296|0};
     }
     const left = east(i-1,j) ? -Infinity : x-23, right = east(i+1,j) ? Infinity : x+23;
     const width = main ? 3.45 : 2.15;
@@ -210,13 +214,18 @@ export function geography(seed) {
         if (sites.length >= (type === 'town' ? 3 + (hash(i,j,6) > .55) : type === 'works' ? 2 : 1)) break;
       }
     }
+    // Kentin hemen dışındaki tarla, çamlık ve siper hattında yol kenarında tek bir ev kalmış.
+    const rim = region(i,j), near = i===rim.i0-1 || i===rim.i1+1, off = trench.length ? -Math.sign(trench[0][1]-z) : sites.length ? -Math.sign(sites[0].z-z) : hash(i,j,83)<.5 ? -1 : 1;
+    if (near && east(i,j) && ['farm','pine','trench'].includes(type)) lot('house', (sites.length ? Math.sign(sites[0].x-x) : track!==null ? -1 : 1)*(-19), off*(18+hash(i,j,84)*3), 8+hash(i,j,85)*3, 6+hash(i,j,86)*2, 9);
     if (type === 'station') lot('station', -5, hash(i,j,7) < .5 ? -21 : 21, 14, 9, 0);
     // Toprak kotu ile yol boyası aynı veriden örneklenir.
     function surface(a,b) {
-      let road = north(i) ? Math.abs(a-roadX(i,b))-2.6 : 9;
+      let road = north(i) ? Math.abs(a-roadX(i,b))-2.6 : 9, dirt = 1-ease(0,3,road);
       if (east(i,j)) {
         const end = Math.max(0,left-a,a-right);
-        road = Math.min(road,Math.sqrt(end*end+(b-roadZ(j,a))**2)-width);
+        const lane = Math.sqrt(end*end+(b-roadZ(j,a))**2)-width;
+        dirt = main ? dirt*ease(-1,2,lane) : Math.max(dirt,1-ease(0,3,lane));
+        road = Math.min(road,lane);
       }
       let h = level(a,b), pad = 0, cut = 0;
       for (const s of sites) {
@@ -235,7 +244,7 @@ export function geography(seed) {
       h += ((noise(a,b,20,10)-.5)*1.35 + (noise(a,b,5,11)-.5)*.34) * ease(0,5,road) * (1-pad);
       h -= cut * 1.15;
       if (track !== null) h = mix(h,1.5,1-ease(4,10,Math.abs(a-track)));
-      return { ...(river ? carve(i,a,b,h) : {h,bank:0,shore:Infinity}), road, pad, cut };
+      return { ...(river ? carve(i,a,b,h) : {h,bank:0,shore:Infinity}), road, pad, cut, dirt };
     }
     return {i,j,x,z,id:key(i,j),type,city,sites,around:[],roads,rails,track,river,crossing:null,...water,trench,surface,seed:hash(i,j,29)*4294967296|0};
   }

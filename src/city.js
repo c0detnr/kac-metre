@@ -18,7 +18,7 @@ const LETTERS = {
   C:[[0,0,0,1],[0,1,1,1],[0,0,1,0]], E:[[0,0,0,1],[0,1,1,1],[0,.5,.8,.5],[0,0,1,0]], F:[[0,0,0,1],[0,1,1,1],[0,.5,.8,.5]],
   I:[[.5,0,.5,1]], K:[[0,0,0,1],[0,.45,1,1],[.3,.62,1,0]], M:[[0,0,0,1],[0,1,.5,.4],[.5,.4,1,1],[1,1,1,0]],
   N:[[0,0,0,1],[0,1,1,0],[1,0,1,1]], R:[[0,0,0,1],[0,1,.9,1],[.9,1,.9,.5],[.9,.5,0,.5],[.4,.5,1,0]],
-  T:[[.5,0,.5,1],[0,1,1,1]], Z:[[0,1,1,1],[1,1,0,0],[0,0,1,0]],
+  G:[[1,.85,.5,1],[.5,1,0,.8],[0,.8,0,.2],[0,.2,.5,0],[.5,0,1,.1],[1,.1,1,.5],[1,.5,.55,.5]], T:[[.5,0,.5,1],[0,1,1,1]], Z:[[0,1,1,1],[1,1,0,0],[0,0,1,0]],
 };
 function lettering(F, text, x, y, z, size, color) {
   [...text].forEach((c,n) => {
@@ -388,6 +388,51 @@ function shed(M, {cut, paint, chimney, open}) {
   rubble(M.detail,()=>.05,0,0,X-.35,Z-.25,0,46,.38);
 }
 
+/** Atölye: iri camlı tuğla gövde, testere dişli çatı ve baca */
+function mill(M, {floors=2, cut, paint, chimney=0, open, piles=[]}) {
+  const X=10, Z=7.5, W=wing(M,[0,0,0],{X,Z,floors,paint:paints[paint],top:cut,open,pitch:3.3,windows:[2.35,.7,2.55],doors:{front:[0,6.6],back:[0]},belt:2}), {both,F,D,cut:edge,eaves}=W;
+  for (const [a,b] of runs(X,x=>edge(x)>eaves)) for (let z=-Z+2.5;z<Z;z+=5) {
+    both(b-a,.12,5.1,shade(RUST,.75),(a+b)/2,eaves+.62,z,.33);
+    both(b-a,1.5,.1,SOOT,(a+b)/2,eaves+.55,z+2.4);
+    for (let x=a+1.2;x<b;x+=2.4) D.box(1.9,1.05,.04,rnd()<.4?STEEL:BLACK,x,eaves+.65,z+2.47);
+  }
+  if (chimney) {
+    for (const K of [F,W.Q]) K.add(new THREE.CylinderGeometry(.75,1.25,chimney,9,1,true),[.1,.052,.04,-.7],-7.4,chimney/2,-5);
+    for (let y=chimney*.45;y<chimney;y+=2.4) D.add(new THREE.CylinderGeometry(1.06-.3*y/chimney,1.08-.3*y/chimney,.14,9,1,true),RUST,-7.4,y,-5);
+    F.solid(-7.4,-5,1,1,0,0,chimney,'concrete');
+  }
+  for (const [x,z,r] of [[-5.6,3.4,.1],[5.2,-3.6,-.08],[5.8,2.6,1.5]]) { // tezgâh ve makine gövdesi
+    F.box(2.7,.95,1.2,[.05,.075,.066,.4],x,.48,z,0,r).solid(x,z,1.35,.6,r,0,1,'metal'); D.box(.8,.75,.7,SOOT,x-.5,1.3,z,0,r).box(1.1,.1,.1,STEEL,x+.5,1.15,z,0,r);
+  }
+  rubble(M.detail,()=>.05,0,0,X-.4,Z-.4,0,60,.36);
+  for (const p of piles) heap(M,...p);
+}
+/** Gar: geniş kemerli hol, saatli kule */
+function terminal(M) {
+  const X=10, Z=7.5, W=wing(M,[0,0,0],{X,Z,floors:2,paint:paints[8],roof:'gable',steep:.3,pitch:3.1,windows:[1.7,.6,2.6],doors:{front:[0,-6.4],back:[0]},open:[hole(-6.2,4.4,1,1,.3)],top:notch(-6.2,2.6,4.6)}), {both,D,eaves}=W;
+  pitchedRoof(W,X,Z,shade(STEEL,.5),{burnt:.15});
+  both(5.4,3.4,1,paints[8],0,eaves+1.2,Z-.1); both(5.9,.3,1.5,shade(CONCRETE,.9),0,eaves+2.95,Z-.1);
+  for (const K of [D,W.Q]) K.add(new THREE.CylinderGeometry(1.05,1.05,.08,18),WHITE,0,eaves+1.75,Z+.45,PI/2);
+  D.box(.09,.75,.05,BLACK,0,eaves+2.02,Z+.52).box(.55,.09,.05,BLACK,.22,eaves+1.75,Z+.52); // durmuş saat
+  both(5,.95,.14,[.035,.05,.075,.3],0,3.25,Z+.32); lettering(D,'GAR',0,2.93,Z+.44,.66,WHITE);
+  both(8,.14,2.4,shade(CONCRETE,.8),0,2.72,Z+1.2);
+  for (const k of [-3.6,3.6]) W.F.box(.2,2.7,.2,CONCRETE,k,1.35,Z+2.2);
+  heap(M,-6.3,Z+1.4,2.2,1,.95); flatFurniture(M,X,Z);
+}
+/** Hükümet konağı: yüksek sütunlar, alınlık, bayrak direği */
+function palace(M) {
+  const X=10, Z=5.5, at=[0,-2,0], W=wing(M,at,{X,Z,floors:4,paint:paints[4],roof:'flat',pitch:2.5,windows:[1.05,.8,2.45],doors:{front:[0],back:[0]},top:fallen(1,12.6,6,1.3,8.6),open:[hole(-6.3,4.2,2,1)],stairs:-1}), {both,F}=W;
+  flatRoof(W,X,Z);
+  for (const x of [-7.5,-4.6,-1.75,1.75,4.6,7.5]) {
+    for (const K of [F,W.Q]) K.add(new THREE.CylinderGeometry(.42,.5,x>7?4.4:8.7,9,1,true),shade(ASH,1.15),x,x>7?2.2:4.35,Z+3);
+    both(1.25,.35,1.25,CONCRETE,x,.17,Z+3); F.solid(x,Z+3,.45,.45,0,0,x>7?4.4:8.7,'concrete');
+  }
+  both(13.5,.9,3.6,shade(ASH,.95),-1.6,9.1,Z+1.7,0,0,0); both(14,.25,3.9,CONCRETE,-1.6,9.65,Z+1.7);
+  both(.12,5.5,.12,STEEL,-1.6,12.4,Z+1.7,0,0,.12);
+  for (let n=0;n<2;n++) F.box(19,.14*(2-n),3.9-n*.5,shade(CONCRETE,.8),0,.07*(2-n),Z+1.95-n*.25);
+  heap(M,7.4,Z-.2+1.1,1.7,.9,1.2); flatFurniture(M,X,Z);
+}
+
 // Her satır başka bir hasar öyküsü. Sıra: kat, yıkık eğri, açılan oda, sıva, çatı.
 const [green,ochre,blue]=[[.082,.1,.086,.05],[.135,.102,.066,.05],[.08,.092,.106,.05]];
 const blueprints = [
@@ -437,14 +482,21 @@ const blueprints = [
     [shed,{paint:7}],
     [shed,{paint:6,chimney:7,cut:fallen(1,3.2,3.2,.6,1.5)}],
   ],
+  [ // Atölye
+    [mill,{paint:5,chimney:21}],
+    [mill,{paint:3,floors:3,cut:fallen(1,14,2.5,1.5,3),piles:[[7.4,8.8,2,1,1.2]]}],
+    [mill,{paint:7,floors:3}],
+    [mill,{paint:5,chimney:17,cut:notch(3.5,4.2,3.4)}],
+  ],
+  [[terminal,{}],[palace,{}]], // Meydanın anıt yapısı; hangisi olduğunu plan söyler (`s.model`)
 ];
 
-export const cityKit = () => blueprints.map((list,i)=>list.map(([build,spec],n)=>model(i*10+n,M=>build(M,spec))));
+export const cityKit = () => blueprints.map((list,i)=>list.map(([build,spec],n)=>({...model(i*10+n,M=>build(M,spec)),ruined:!!(spec.cut || spec.wingCut || spec.burnt>.5)})));
 
-/** Binanın kalıbı ve aynası. Kalıplar yapılış sırasıyla döner; köşe binası kanadını yan sokağa çevirir. */
+/** Binanın kalıbı ve aynası. Kalıplar yapılış sırasıyla döner, `s.hurt` varsa yalnız yıkıklar ya da sağlamlar arasında; köşe binası kanadını yan sokağa çevirir. */
 export function looks(s, palette, surface) {
-  const list=palette.city[s.style], c=Math.cos(s.rot), b=Math.sin(s.rot), road=k=>surface(s.x+k*(s.w/2+2)*c,s.z-k*(s.w/2+2)*b).road;
-  const flip = s.style===2 ? false : s.style===3 ? road(-1)<road(1) : Math.floor(s.n/list.length)%2===1;
+  const all=palette.city[s.style], list=s.model!==undefined ? [all[s.model]] : s.hurt===undefined ? all : all.filter(m=>m.ruined===s.hurt), c=Math.cos(s.rot), b=Math.sin(s.rot), road=k=>surface(s.x+k*(s.w/2+2)*c,s.z-k*(s.w/2+2)*b).road;
+  const flip = s.style===2 || s.style===7 ? false : s.style===3 ? road(-1)<road(1) : Math.floor(s.n/list.length)%2===1;
   return {model:list[s.n%list.length],flip:flip?-1:1};
 }
 

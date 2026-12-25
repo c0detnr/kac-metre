@@ -68,7 +68,9 @@ export function buildStreets(t, { put, box, fine, yAt, wires }) {
       put(post,x+c*half,y+stand*.45+.1,z-s*half,r,half*2,r,shade(STEEL,.7),rot+lean,0,-Math.PI/2-Math.atan2(stand*.9,half*2));
     } else if (kind==='lamp') {
       const top = y+h;
-      arm(.95,0,h-.1,.09,.09,2,SOOT); arm(1.8,0,h-.05,.3,.12,.72,SOOT); arm(1.8,0,h-.125,.22,.04,.55,rnd()<.3?lamp:ASH);
+      const lit = rnd()<t.lit;
+      arm(.95,0,h-.1,.09,.09,2,SOOT); arm(1.8,0,h-.05,.3,.12,.72,SOOT); arm(1.8,0,h-.125,.22,.04,.55,lit?lamp:ASH);
+      if (lit) t.lamps.push({ x:x+tz*side*1.8, y:top-.3, z:z-tx*side*1.8 });
       standing.push({x,z,top,street:o.street});
     } else if (kind==='signal') {
       arm(.02,0,h-.1,.34,1.02,.3,SOOT);

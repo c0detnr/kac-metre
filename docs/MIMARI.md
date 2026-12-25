@@ -46,6 +46,8 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 ## Sonsuz dünya: src/geography.js, src/cityplan.js, src/landscape.js, src/scenery.js
 - `geography(seed)` saf dünya planıdır. `plan(i,j)` 64 m'lik parçanın `sites, roads, rails, river, crossing, trench, surface(x,z)` verisini döndürür. Komşu parçalar sınırda aynı yüksekliği ve yolu vermelidir.
 - `cityPlan(c, {...})` bir şehrin bütün planıdır; `chunk(i,j)` parçanın payını verir. Alanlar ve kurallar [SEHIR.md](SEHIR.md) içinde.
+- Şehrin karakteri `region().character`, ayarları `cityplan.js` `characters` tablosundadır; yeni ayar oraya alan olarak eklenir. `air` satırı `zones` ile aynı düzendedir ve `climate()` içinde komşuyla karışır (`ash, paper, mill, town` dahil). `town` 0..1 kent payıdır: pus ve sokak yankısı ona bağlı.
+- `cityOf(c).props` meydan eşyasıdır, `wreckage.js` ilk sırada yerleştirir. `edge` binalar çevre sokağının dışındadır, `garden` olanın çitini `scenery.js` çizer. `surface().dirt` toprak yol payıdır. `t.verge` kentin o yanındaki kır türüdür.
 - Bina `sites` içinde `{x, z, w, d, rot, y}`; `rot` Three.js y dönüşüdür, ön yüz yerel +z. Yerel noktayı `place(s,u,v)`, uzaklığı `boxDistance(s,x,z)` verir.
 - Komşuya taşan duvar `around` üzerinden iki parçaya da eklenir; `t.solids` parçanın bütün katılarını içermelidir.
 
@@ -62,8 +64,8 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - `wreckKit()` ortak modelleri `createPalette()` içinde kurar; ayrı malzeme yoktur. `near` modeller yalnız yakındaki `detail` ağına girer.
 
 ### src/city.js — `cityKit()`, `addBlock(t, s, palette, { stains, drapes, distant })`, `addWalls(t, s, palette)`
-- `cityKit()[style][n]` kalıptır: `{ main, detail, far, cloth, solids, soots, roofs }`, yerel koordinatta, ön yüz +z. Stil: 0 panel blok, 1 bitişik apartman, 2 dükkânlı apartman, 3 köşe/L (20×15 m), 4 küçük ev, 5 avlu yapısı; ölçüleri `cityplan.js` ile aynı kalmalı.
-- `looks(s, palette, surface)` kalıbı `s.n` sırasından seçer ve aynalar; köşe binası kanadını yola yakın yanına çevirir. Sonuç parçadan bağımsızdır.
+- `cityKit()[style][n]` kalıptır: `{ main, detail, far, cloth, solids, soots, roofs }`, yerel koordinatta, ön yüz +z. Stil: 0 panel blok, 1 bitişik apartman, 2 dükkânlı apartman, 3 köşe/L (20×15 m), 4 küçük ev, 5 avlu yapısı, 6 atölye, 7 gar ve hükümet konağı (20×15 m); ölçüleri `cityplan.js` ile aynı kalmalı.
+- `looks(s, palette, surface)` kalıbı `s.n` sırasından seçer ve aynalar; `s.hurt` varsa yalnız `ruined` değeri ona eşit kalıplar arasından, `s.model` varsa doğrudan onu alır; köşe binası kanadını yola yakın yanına çevirir. Sonuç parçadan bağımsızdır.
 - `far` modeller parçada tek ağda birleşir (`t.far`). Parça 44 m'den uzaksa `t.buildings` yerine o çizilir.
 - `t.roofs` yalnız döşemesi duran alanı içerir; yıkık uç iç mekân sayılmaz. Yeni kalıpta x = 0 geçişi iki kapı arasında boş kalmalı (`city.test.js`).
 

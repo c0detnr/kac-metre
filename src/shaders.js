@@ -8,6 +8,7 @@ export const mood = {
   uSunDir: { value: { x: -0.42, y: 0.40, z: -0.82, w: 26 } }, // güneş ya da ay; w: hâlenin darlığı
   uSunGlow: { value: { x: 0, y: 0, z: 0 } },
   uFrost: { value: 0 },
+  uLamp: { value: 1 }, // sokak lambası: 0 gündüz sönük, 1 gece
   uWet: { value: { x: 1, y: 1 } }, // ıslaklık, yağmur halkası
 };
 const MOOD_FOG = { uMoodFog: mood.uMoodFog, uFogAir: mood.uFogAir, uSunDir: mood.uSunDir, uSunGlow: mood.uSunGlow };

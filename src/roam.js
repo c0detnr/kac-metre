@@ -1036,12 +1036,13 @@ export function createRoam(canvas, hudRoot) {
   const samples = new THREE.Group(), under = -60;
   const blocks = ['wood', 'sandbag', 'concrete', 'log', 'metal', 'trunk'].map((material) => covers.add({ x: me.x, y: under, z: me.z, w: 1, h: 1, material, both: true }));
   const crowd = ['enemy', 'ally'].map((side) => createSoldier({ side, seed: 3, groundY: () => under }));
-  addSmoke(samples, [[0, under, 0, 1, 1, 1]], { value: 0 }); addFlames(samples, [[0, under, 0, 1, 1, 1]], { value: 0 });
+  // Işıksız malzeme fenerin açık olup olmadığını ilk çizimde sabitler: iki hâl için ayrı örnek gerekir.
+  const plume = () => { addSmoke(samples, [[0, under, 0, 1, 1, 1]], { value: 0 }); addFlames(samples, [[0, under, 0, 1, 1, 1]], { value: 0 }); };
   scene.add(samples, ...crowd.map((s) => s.group));
-  render.setTorch(eye, look); render.render(); render.setTorch(null); render.render();
+  plume(); render.setTorch(eye, look); render.render(); plume(); render.render(); render.setTorch(null); render.render();
   for (const b of blocks) covers.remove(b);
   for (const s of crowd) s.dispose();
-  scene.remove(samples); samples.children.forEach((o) => { o.geometry.dispose(); o.material.dispose(); });
+  scene.remove(samples); samples.children.forEach((o) => o.geometry.dispose()); // malzeme bırakılmaz: programı da silinirdi
   audio.ready.then(() => { phase = 'title'; clock = 0; hud.card(null); });
 
   return {

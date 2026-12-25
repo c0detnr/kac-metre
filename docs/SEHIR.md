@@ -46,11 +46,14 @@ Intel UHD (Raptor Lake-P), başsız Chromium, 1080×608, aynı makinede `4030a8e
 
 - Rıhtım sokakları ve rıhtım duvarı dümdüz. Köprü tabliyesinin asfaltında zemindeki çatlak ayrıntısı yok.
 - Tabliye tek yükseklik olarak bilinir: köprünün altından geçen mermi ve dron tabliyeye çarpmış sayılır.
-- Yaya geçidi ve şerit yalnız yarı eni 3 m'den geniş sokaklarda var. Lambalar gündüz de yanık görünüyor.
+- Yaya geçidi ve şerit yalnız yarı eni 3 m'den geniş sokaklarda var.
 - Binalar 34 kalıptan gelir ve dönüşümlü aynalanır; 90 binalık şehirde aynı kalıp 2–4 kez geçer. Tabelalı dükkânlar aynalanmaz.
 - Üst katlara çıkılmaz: merdivenler kırık, oyun zemini tek katlı.
 - Kapalı pencereli üst kat duvarı mermiye tek parça katıdır; yalnız patlamayla açılmış odalar gerçekten boştur.
-- Çevre sokağının dış tarafında bina yok. Köşelerde boşluk kalabiliyor.
+- Dış mahalle evi kent sınırına 5,6 m'den fazla yaklaşamaz; çevre sokağının sınıra yakın geçtiği yerlerde dış yan yine boş kalıyor.
+- Sisin yuttuğu uzak binalar gökyüzünden farklı renkte düz siluet olarak görünüyor.
+- Başlangıç noktasında dört yönün toplam üçgeni en çok %3 arttı, ama tek bir yönde artış %9'u, çizim çağrısında %15'i bulabiliyor (tohum 123, köprünün tersi).
+- Hayalet şehirde yıkık kalıp az olduğundan aynı bina daha sık tekrarlanır.
 - Yeni bir şehrin enkaz planı ilk yaklaşımda bir kez yaklaşık 20–35 ms sürüyor; şehir planının süresine eklenir.
 - Botlar sabit enkazı ancak yakında eriyen siper bulamazsa seçiyor (`squad.js`).
 
@@ -63,6 +66,21 @@ Her aşamanın sonunda oyun açılır, testler geçer, görüntüler incelenir, 
 - [x] **3. Binalar (`src/city.js`).** 2026-12-25. Panel blok, bitişik apartman, köşe ve L, dükkân, ev, avlu yapısı. Açık odalar, moloz, uzakta sade model.
 - [x] **4. Savaş izi (`src/wreckage.js`).** 2026-12-25. Altı sahne: pusuya düşmüş konvoy, kulesi uçmuş tank, barikat, çöken cephe, kontrol noktası ve ilk yardım, ateş başı. Aralarda yaklaşık 9 m'de bir siper; her sokakta araç geçidi açık. Açık odalar 3. aşamada.
 - [x] **5. Nehir (`src/river.js`).** 2026-12-25. Kentte nehir 38 m, iki yanda beton rıhtım, korkuluk ve basamak. Beş geçit yerine üç: bulvarda büyük köprü ve kontrol noktası, bir uçta çökmüş köprü, öteki yanda yaya köprüsü. Suda mavna, araç ve beton parçaları. Tohum 42, 7 ve 123'te iki yaka arası bot yolu testle sınanıyor.
-- [ ] **6. Çeşitlilik.** Sekiz karakter, kademeli çıkış, yankı, pus ve kül. En az 5 tohumda tarayıcı doğrulaması.
+- [x] **6. Çeşitlilik.** 2026-12-25. Sekiz karakter (`cityplan.js` `characters` tablosu), bahçeli dış mahalle, toprak kır yolu, pus, kül, kâğıt, gece göz kırpan lamba, sokak yankısı, metal gıcırtısı. Tohum 42, 7, 123, 2024 ve 31337'de görüntülendi. [Sekiz karakter](sehir-karakter.jpg)
+
+## Karakterler
+
+`(0,0)` bölgesi hep yoğun merkezdir. Öteki yedi karakterin sırasını dünya tohumu belirler; komşu sekiz bölge hep farklıdır, doğuya doğru art arda sekiz şehir sekiz ayrı karakterdir. Tabloda yazılmayan alan merkezinkidir: bina stilleri, ada ve sokak ölçüsü, boşluk, yıkık payı, meydan türü, ağaç, yanan lamba, enkaz sahnelerinin sıklığı, hava.
+
+| Karakter | Ayırt eden |
+|---|---|
+| `center` yoğun merkez | Bugünkü başlangıç şehri, pazar meydanı |
+| `old` eski nehir | Küçük ada, dar sokak, bitişik 3–5 kat, mavi sis |
+| `ghost` hayalet | Neredeyse her bina yıkık, sık çökmüş cephe, lamba yok, kül |
+| `industry` sanayi | Testere çatılı atölye, baca, tank ve vagonlu depo meydanı, kızıl pus |
+| `station` istasyon | Gar, ray, vagon, peron |
+| `suburb` banliyö | Alçak bahçeli ev, çit, ağaç |
+| `civic` idari | Geniş sokak ve ada, hükümet konağı ve anıtlı iki meydan |
+| `evacuated` tahliye | Sağlam binalar, bekleyen otobüsler, terk edilmiş araba ve eşya, uçuşan evrak |
 
 Deneme sayfası: `dev/city.html?seed=42&x=0&z=0&yaw=0&time=&weather=`. Konsolda `snap([...])` görüntü, `cost([...])` maliyet verir. Zaman adımı en az 1e-3 olmalı, yoksa `space.raycast` sonsuz döngüye giriyor.

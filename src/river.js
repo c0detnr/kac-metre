@@ -63,7 +63,7 @@ export function buildRiver(t, palette, { put, box, block, main, fine, yAt }) {
       const y = yAt(x,z), down = rnd()<.25, h = down ? 1.3 : 4.1;
       put(post,x,y+h/2-.1,z,.1,h+.2,.1,SOOT);
       solids.push({x,z,hw:.1,hd:.1,rot:0,y0:y-.3,y1:y+h,material:'metal',thin:true});
-      if (!down) for (const k of [-1,1]) { box(x,y+h-.06,z+k*.34,.06,.06,.7,SOOT); box(x,y+h+.1,z+k*.62,.26,.3,.26,rnd()<.22?lamp:ASH); }
+      if (!down) for (const k of [-1,1]) { box(x,y+h-.06,z+k*.34,.06,.06,.7,SOOT); box(x,y+h+.1,z+k*.62,.26,.3,.26,rnd()<t.lit*.75?lamp:ASH); }
       if (n%2 === (side>0?1:0)) continue;
       const bz = z+3.2, by = yAt(x,bz);
       block(x,by+.24,bz,.5,.5,2,shade(TIMBER,1.1),'wood');
@@ -142,7 +142,7 @@ export function buildRiver(t, palette, { put, box, block, main, fine, yAt }) {
       put(post,c.x+u,y+h/2,cz+v,.12,h,.12,SOOT);
       solids.push({x:c.x+u,z:cz+v,hw:.12,hd:.12,rot:0,y0:y-.3,y1:y+h,material:'metal',thin:true});
       if (lost) continue;
-      box(c.x+u,y+h,cz+v-k*.7,.08,.08,1.6,SOOT); box(c.x+u,y+h-.05,cz+v-k*1.4,.3,.14,.6,rnd()<.4?lamp:ASH);
+      box(c.x+u,y+h,cz+v-k*.7,.08,.08,1.6,SOOT); box(c.x+u,y+h-.05,cz+v-k*1.4,.3,.14,.6,rnd()<t.lit*1.3?lamp:ASH);
     }
     // Terk edilmiş araçlar iki yana kaçışmış, orta çizgi yürünür kalır.
     const flee = rnd()<.5 ? -1 : 1, side = -flee;

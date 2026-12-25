@@ -25,10 +25,10 @@ const GAP = 0.4, SKIN = 0.25; // kameranın duvarla arasında istenen ve asla a�
 
 // fog/gap/cloud: ufuk, bulut aralığı, bulut. sun: yön + hâlenin darlığı. density: asker boyunda metre başına sis.
 const TIMES = {
-  morning: { fog: [0.077, 0.109, 0.147], gap: [0.045, 0.071, 0.11], cloud: [0.106, 0.143, 0.18], sun: [0.40, 0.30, -0.87, 5], glow: [0.050, 0.048, 0.040], key: 0xbfdaf7, power: 1.0, hemi: 3.0, density: 0.028, haze: 9, fire: 0.25 },
-  noon: { fog: [0.104, 0.110, 0.110], gap: [0.078, 0.084, 0.086], cloud: [0.128, 0.134, 0.134], sun: [-0.35, 0.80, -0.50, 3], glow: [0.020, 0.020, 0.019], key: 0xdde2e0, power: 1.3, hemi: 3.6, density: 0.017, haze: 16, fire: 0.15 },
-  evening: { fog: [0.062, 0.057, 0.051], gap: [0.026, 0.029, 0.032], cloud: [0.076, 0.069, 0.061], sun: [0.24, 0.17, -0.96, 34], glow: [0.56, 0.206, 0.073], key: 0xf0c098, power: 5, hemi: 1.4, density: 0.019, haze: 12, fire: 0.5 },
-  night: { fog: [0.040, 0.050, 0.052], gap: [0.005, 0.008, 0.0105], cloud: [0.062, 0.078, 0.081], sun: [-0.42, 0.40, -0.82, 26], glow: [0.075, 0.095, 0.105], key: 0xccdff5, power: 1.7, hemi: 1.5, density: 0.020, haze: 22, fire: 1 },
+  morning: { fog: [0.077, 0.109, 0.147], gap: [0.045, 0.071, 0.11], cloud: [0.106, 0.143, 0.18], sun: [0.40, 0.30, -0.87, 5], glow: [0.050, 0.048, 0.040], key: 0xbfdaf7, power: 1.0, hemi: 3.0, density: 0.028, haze: 9, fire: 0.25, lamp: 0 },
+  noon: { fog: [0.104, 0.110, 0.110], gap: [0.078, 0.084, 0.086], cloud: [0.128, 0.134, 0.134], sun: [-0.35, 0.80, -0.50, 3], glow: [0.020, 0.020, 0.019], key: 0xdde2e0, power: 1.3, hemi: 3.6, density: 0.017, haze: 16, fire: 0.15, lamp: 0 },
+  evening: { fog: [0.062, 0.057, 0.051], gap: [0.026, 0.029, 0.032], cloud: [0.076, 0.069, 0.061], sun: [0.24, 0.17, -0.96, 34], glow: [0.56, 0.206, 0.073], key: 0xf0c098, power: 5, hemi: 1.4, density: 0.019, haze: 12, fire: 0.5, lamp: 0.7 },
+  night: { fog: [0.040, 0.050, 0.052], gap: [0.005, 0.008, 0.0105], cloud: [0.062, 0.078, 0.081], sun: [-0.42, 0.40, -0.82, 26], glow: [0.075, 0.095, 0.105], key: 0xccdff5, power: 1.7, hemi: 1.5, density: 0.020, haze: 22, fire: 1, lamp: 1 },
 };
 // light: bulutun geçirdiği ışık, sun: güneş/ay ve hâlesi
 const WEATHERS = {
@@ -162,7 +162,7 @@ export function createRender(canvas, { torch = false } = {}) {
   const dirt = finalPass.uniforms.uDirt.value.set(0,0,0,0);
   const tone = new THREE.Color(), fromKey = new THREE.Color(), toKey = new THREE.Color();
   let night = 1, fogAmount = 0, storm = 0;
-  const climate = { snow: 0, gust: 0, dust: 0, wet: 0 };
+  const climate = { snow: 0, gust: 0, dust: 0, wet: 0, ash: 0, paper: 0 };
   let bolt = 0, nextBolt = 6, twin = false;
   let flareAge = FLARE_TIME, flareX = 0, flareY = 0, flareZ = -13;
   let nextBlast = 4, blast = 0, warmed = false, sheltered = false, gloom = 0, ghosting = false;
@@ -278,7 +278,7 @@ export function createRender(canvas, { torch = false } = {}) {
   let region = null;
   function setFog() {
     const d = density * (region?.fog ?? 1);
-    Object.assign(mood.uMoodFog.value, { x: d * 0.4, y: d * 1.35, z: THREE.MathUtils.lerp(sun.haze,4,fogAmount), w: 41 - fogAmount * 14 });
+    Object.assign(mood.uMoodFog.value, { x: d * 0.4, y: d * 1.35 * (1 + .22 * (region?.town ?? 0)), z: THREE.MathUtils.lerp(sun.haze,4,fogAmount), w: 41 - fogAmount * 14 });
   }
 
   const correction = new THREE.Vector2();
@@ -423,6 +423,7 @@ export function createRender(canvas, { torch = false } = {}) {
     air = { wet:mix(c.wet,d.wet), wind:mix(c.wind,d.wind), rain:Math.round(mix(c.rain,d.rain)),
       sun:mix(c.sun,d.sun), light:mix(c.light,d.light), density:mix(c.density,d.density) };
     night = mix(a === TIMES.night,b === TIMES.night);
+    mood.uLamp.value = mix(a.lamp,b.lamp);
     fogAmount = mix(c === WEATHERS.fog,d === WEATHERS.fog);
     storm = mix(c.wind > 4, d.wind > 4);
     climate.gust = mix(c === WEATHERS.gale,d === WEATHERS.gale);
@@ -655,6 +656,7 @@ export function createRender(canvas, { torch = false } = {}) {
     setRegion(next) {
       region = next;
       climate.ash = sheltered ? 0 : region.ash;
+      climate.paper = sheltered ? 0 : region.paper * (1 - .7 * finalPass.uniforms.uDrizzle.value); // yağmur kâğıdı yere yapıştırır
       mood.uFogAir.value.z = 1;
       setFog();
       rainUniforms.uWind.value = air.wind * region.wind;
