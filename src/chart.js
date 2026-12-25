@@ -22,7 +22,7 @@ function district(world,i,j) {
   const chart = { rivers:[], roads:[], rails:[], crossings:[], trenches:[], sites:[], labels:[] };
   for (let b=j-3;b<=j+3;b++) for (let a=i-3;a<=i+3;a++) {
     const p = world.plan(a,b);
-    if (p.river) { chart.rivers.push({line:p.river,half:6.6}); chart.crossings.push(p.crossing); }
+    if (p.river) { chart.rivers.push({line:p.river,half:p.half(p.z)}); if (p.crossing) chart.crossings.push(p.crossing); }
     chart.roads.push(...p.roads); chart.sites.push(...p.sites); chart.rails.push(...p.rails);
     if (p.trench.length) chart.trenches.push(p.trench);
     const name = world.label(a,b); // yan yana aynı adı bir kez yaz

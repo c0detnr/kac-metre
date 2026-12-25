@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { cell, geography, HALF, key, SIZE } from './geography.js';
+import { cell, DECK, geography, HALF, key, SIZE } from './geography.js';
 import { boxDistance } from './cityplan.js';
 import { buildScenery, createPalette } from './scenery.js';
 
-const N = SIZE + 1, STRIDE = N + 2, WATER = -.42, DECK = .16;
+const N = SIZE + 1, STRIDE = N + 2, WATER = -.42;
 const square = x => x*x;
 const distance = (t,x,z) => Math.hypot(Math.max(0, Math.abs(t.x-x)-HALF), Math.max(0, Math.abs(t.z-z)-HALF));
 
@@ -28,13 +28,13 @@ const nearIndex = triangles(1), farIndex = triangles(2);
 
 // Bir metre aralıklı ortak köşeler. Dıştaki fazladan sıra iki yanda da aynı normali verir.
 export function terrain(plan, scars = []) {
-  const x0 = plan.x-HALF, z0 = plan.z-HALF, c = plan.crossing;
+  const x0 = plan.x-HALF, z0 = plan.z-HALF, street = plan.paving && new Float32Array(N*N*4);
   const heights = new Float32Array(STRIDE*STRIDE), paint = new Float32Array(N*N*3);
   const positions = new Float32Array(N*N*3), normals = new Float32Array(N*N*3);
   for (let j=-1; j<=N; j++) for (let i=-1; i<=N; i++) {
     const x = x0+i, z = z0+j, s = plan.surface(x,z);
     let y = s.h;
-    if (s.pad < .05 && (!c || Math.abs(x-c.x)>14)) {
+    if (s.pad < .05 && s.shore > 6) {
       for (const h of scars) {
         const d = (square(x-h.x)+square(z-h.z))/square(h.r);
         if (d < 1) y = Math.max(s.h-.85,y-.26*h.r*square(1-d));
@@ -46,6 +46,7 @@ export function terrain(plan, scars = []) {
     positions[a*3] = i-HALF; positions[a*3+1] = y; positions[a*3+2] = j-HALF;
     paint[a*3] = Math.min(1, s.pad*.32 + s.cut*.7 + (s.town ?? 0)*.3);
     paint[a*3+1] = Math.min(1, Math.max(0,(s.road+4)/8)); paint[a*3+2] = s.bank;
+    street?.set(plan.paving(x,z), a*4);
   }
   for (let j=0; j<N; j++) for (let i=0; i<N; i++) {
     const p = (j+1)*STRIDE+i+1, n = (j*N+i)*3;
@@ -54,9 +55,11 @@ export function terrain(plan, scars = []) {
   }
   const geo = new THREE.BufferGeometry();
   for (const [name,data] of [['position',positions],['normal',normals],['color',paint]]) geo.setAttribute(name,new THREE.BufferAttribute(data,3));
+  if (street) geo.setAttribute('street',new THREE.BufferAttribute(street,4));
   geo.setIndex(nearIndex);
   function groundY(x,z) {
-    if (c?.bridge && Math.abs(z-c.z)<=c.d/2 && Math.abs(x-c.x)<=c.w/2) return DECK;
+    const y = plan.platform?.(x,z);
+    if (y !== undefined) return y;
     const a = Math.min(SIZE,Math.max(0,x-x0)), b = Math.min(SIZE,Math.max(0,z-z0));
     const i = Math.min(SIZE-1,Math.floor(a)), j = Math.min(SIZE-1,Math.floor(b));
     const p = (j+1)*STRIDE+i+1, u = a-i, v = b-j;

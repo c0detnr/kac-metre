@@ -1,6 +1,12 @@
-import { cityPlan } from './cityplan.js';
+import { cityPlan, deckY } from './cityplan.js';
 // Metre cinsinden dünya planı. Komşuyu üretmeden de yol, kıyı ve yer kotu sorgulanabilir.
 export const SIZE = 64, HALF = SIZE / 2;
+export const DECK = .16; // kır köprüsünün tabliyesi
+/** Kentteki nehir: su kıyısının eksene uzaklığı, rıhtım kotu, taş kaplamanın eni, basamakların suya uzanışı. */
+export const QUAY = 19, LIP = 1.15, COPING = 3, STEPS = 4.6;
+const CREEK = 6.6; // kırdaki yarı genişlik
+const SPANS = { great:[44,10.4], broken:[44,8], foot:[44,2.6], bridge:[20,7], ford:[20,6] };
+const NAMES = { great:'Büyük köprü', broken:'Çökmüş köprü', foot:'Yaya köprüsü', bridge:'Köprü', ford:'Sığlık' };
 export const cell = x => Math.floor((x + HALF) / SIZE);
 export const key = (i, j) => i + ',' + j;
 const mod = (a, n) => (a % n + n) % n;
@@ -49,6 +55,9 @@ export function geography(seed) {
     const hub = row*LAP + (b || row ? (Math.floor(hash(b,row,44)*3)-1)*2 : 0), river = riverColumn(i);
     const sides = ['town','works','trench','pine','farm'].map((name,n) => [hash(b,row,50+n),name]).sort((a,b) => a[0]-b[0]).map(a => a[1]);
     const c = { b, row, i0:river-2, i1:river+2, j0:hub-2, j1:hub+2, river, hub, sides, seed:hash(b,row,49)*4294967296|0 };
+    // Kentte üç geçit: bulvarda büyük köprü, bir uçta çökmüş köprü, öteki yanda yaya köprüsü.
+    const turn = hash(b,row,60) < .5 ? -1 : 1;
+    c.crossings = { [hub]:'great', [hub+2*turn]:'broken', [hub-turn]:'foot' };
     if (regions.size > 64) regions.clear();
     regions.set(id,c);
     return last = c;
@@ -69,9 +78,15 @@ export function geography(seed) {
   // Tek numaralı yollar yalnız sığlığa iner ve iki kuzey yoluna bağlanır.
   const east = (i,j) => { const k = Math.floor(riverColumn(i)/3)*3; return j%2===0 || (i>=k && i<=k+3); };
   const north = i => i%3===0;
+  /** 0 kırdaki dere, 1 iki rıhtım arasındaki geniş nehir. */
+  const widen = (i, z) => {
+    const c = region(i,cell(z));
+    return ease(4, 20, Math.min(z-c.j0*SIZE+HALF, c.j1*SIZE+HALF-z));
+  };
+  const riverHalf = (i, z) => mix(CREEK, QUAY, widen(i,z));
   const riverX = (i, z) => {
     const j = Math.floor(z / SIZE);
-    return i * SIZE + 24 * (mix(hash(i,j,1), hash(i,j+1,1), ease(12,52,z-j*SIZE)) - .5);
+    return i * SIZE + 24 * (1-widen(i,z)) * (mix(hash(i,j,1), hash(i,j+1,1), ease(12,52,z-j*SIZE)) - .5);
   };
   const roadX = (i, z) => i * SIZE + 14 * (noise(i*SIZE,z,48,2) - .5);
   // Geçişin iki başı aynı eksende. Köprünün hemen önünde viraj yok.
@@ -84,11 +99,40 @@ export function geography(seed) {
   }
   /** Nehir yatağı ve kıyısı. Kır ve kent aynı oyuğu kullanır. */
   function carve(i, a, b, h) {
-    const j = cell(b), main = j%2===0, r = Math.abs(a-riverX(i,b)), dz = Math.abs(b-j*SIZE);
     const valley = 1-ease(22,31,Math.abs(a-i*SIZE));
-    const bed = main ? -1.65 : mix(-.55,-1.65,ease(3,7,dz));
-    const lip = main ? .16 : mix(.04,.16,ease(3,9,dz));
-    return { h:mix(h,mix(bed,lip,ease(4,9,r)),valley), bank:(1-ease(6,11,r))*ease(2,5,dz) };
+    if (!valley) return { h, bank:0, shore:Infinity };
+    const j = cell(b), main = j%2===0, t = widen(i,b), wall = ease(.9,1,t), dz = Math.abs(b-j*SIZE);
+    const shore = Math.abs(a-riverX(i,b)) - mix(CREEK,QUAY,t);
+    const bed = mix(main ? -1.65 : mix(-.55,-1.65,ease(3,7,dz)), -2.6, t);
+    const lip = mix(main ? .16 : mix(.04,.16,ease(3,9,dz)), LIP, t);
+    // Rıhtımda toprak taş kaplamanın altında dikçe iner, yarığı kaplama örter.
+    const rise = mix(ease(-2.6,2.4,shore), Math.min(1,Math.max(0,shore-1)), wall);
+    return { h:mix(h,mix(bed,lip,rise),valley), bank:(1-ease(-.6,4.4,shore))*ease(2,5,dz)*(1-wall), shore };
+  }
+  function crossingAt(i, j) {
+    const type = urban(i,j) ? region(i,j).crossings[j] : j%2 ? 'ford' : 'bridge';
+    if (!type) return null;
+    const z = j*SIZE, [w,d] = SPANS[type];
+    return { type, x:riverX(i,z), z, bridge:type!=='ford', w, d, rot:0 };
+  }
+  /** Her yakada parça başına en çok bir merdiven. z çift sayıdır, ikişer metrelik su katılarıyla örtüşür. */
+  function stairsAt(i, j) {
+    const out = [];
+    if (urban(i,j)) for (const side of [-1,1]) {
+      const z = j*SIZE + (hash(i,j,side<0?71:72)<.5 ? -1 : 1)*(12+2*Math.floor(hash(i,j,side<0?73:74)*6));
+      if (widen(i,z-6)===1 && widen(i,z+6)===1) out.push({ side, z });
+    }
+    return out;
+  }
+  /** Toprağın üstündeki yapılar: tabliye, rıhtım taşı ve suya inen basamaklar. Yoksa undefined. */
+  function platform(i, c, stairs) {
+    return (x, z) => {
+      if (c?.bridge && Math.abs(z-c.z)<=c.d/2 && Math.abs(x-c.x)<=c.w/2) return c.type==='bridge' ? DECK : deckY(c,x-c.x);
+      if (widen(i,z) < 1) return;
+      const dx = x-i*SIZE, shore = Math.abs(dx)-QUAY;
+      if (shore>=0 && shore<=COPING) return LIP;
+      if (shore<0 && shore>=-STEPS && stairs.some(s => s.side*dx>0 && Math.abs(z-s.z)<=2)) return mix(LIP, -.25, Math.min(1,-shore/3.4));
+    };
   }
   function zone(i, j) {
     if (riverColumn(i) === i) return 'river';
@@ -105,18 +149,19 @@ export function geography(seed) {
   }
   function label(i,j) {
     const type = zone(i,j);
-    if (type==='river') return j%2 ? 'Sığlık' : 'Köprü';
+    if (type==='river') return NAMES[crossingAt(i,j)?.type] ?? 'Rıhtım';
     if (type!=='city') return zones[type][0];
     return cityOf(urban(i,j)).label(i,j);
   }
   function climate(x, z) {
     const i = Math.floor(x/SIZE), j = Math.floor(z/SIZE);
     const u = ease(10,54,x-i*SIZE), v = ease(10,54,z-j*SIZE);
-    const a = zones[zone(i,j)], b = zones[zone(i+1,j)], c = zones[zone(i,j+1)], d = zones[zone(i+1,j+1)];
+    const near = [[i,j],[i+1,j],[i,j+1],[i+1,j+1]], banks = near.map(([p,q]) => +(riverColumn(p)===p));
+    const [a,b,c,d] = near.map(([p,q]) => zones[urban(p,q) ? 'city' : zone(p,q)]); // kentte nehrin sisi de kentin
     const at = k => mix(mix(a[k], b[k], u), mix(c[k], d[k], u), v);
     const share = type => mix(mix(+(a===type), +(b===type), u), mix(+(c===type), +(d===type), u), v);
     return { name: label(cell(x),cell(z)), fog: at(1), light: at(2), wind: at(3), echo: at(4),
-      r: at(5), g: at(6), b: at(7), ash:share(zones.pine), mill:share(zones.works), water:share(zones.river) };
+      r: at(5), g: at(6), b: at(7), ash:share(zones.pine), mill:share(zones.works), water:mix(mix(banks[0],banks[1],u),mix(banks[2],banks[3],u),v) };
   }
 
   function plan(i, j) {
@@ -124,10 +169,11 @@ export function geography(seed) {
     const main = j % 2 === 0, c = urban(i,j), city = !!c;
     const line = fn => Array.from({length: 33}, (_, n) => fn(n*2 - HALF));
     const river = type === 'river' ? line(t => [riverX(i,z+t), z+t]) : null;
-    const crossing = river && { x: riverX(i,z), z, bridge: main, w: 20, d: main ? 7 : 6, rot: 0 };
+    const crossing = river && crossingAt(i,j), stairs = river && stairsAt(i,j);
+    const water = river && { crossing, stairs, half:z=>riverHalf(i,z), platform:platform(i,crossing,stairs) };
     if (city) {
       const whole = cityOf(c);
-      return {i,j,x,z,id:key(i,j),type,city,...whole.chunk(i,j),rails:[],track:null,river,crossing,trench:[],
+      return {i,j,x,z,id:key(i,j),type,city,...whole.chunk(i,j),rails:[],track:null,river,crossing:null,...water,trench:[],
         surface:whole.surface,seed:hash(i,j,29)*4294967296|0};
     }
     const left = east(i-1,j) ? -Infinity : x-23, right = east(i+1,j) ? Infinity : x+23;
@@ -189,10 +235,10 @@ export function geography(seed) {
       h += ((noise(a,b,20,10)-.5)*1.35 + (noise(a,b,5,11)-.5)*.34) * ease(0,5,road) * (1-pad);
       h -= cut * 1.15;
       if (track !== null) h = mix(h,1.5,1-ease(4,10,Math.abs(a-track)));
-      return { ...(river ? carve(i,a,b,h) : {h,bank:0}), road, pad, cut };
+      return { ...(river ? carve(i,a,b,h) : {h,bank:0,shore:Infinity}), road, pad, cut };
     }
-    return {i,j,x,z,id:key(i,j),type,city,sites,around:[],roads,rails,track,river,crossing,trench,surface,seed:hash(i,j,29)*4294967296|0};
+    return {i,j,x,z,id:key(i,j),type,city,sites,around:[],roads,rails,track,river,crossing:null,...water,trench,surface,seed:hash(i,j,29)*4294967296|0};
   }
   const { start } = cityOf(urban(0,0));
-  return {hash,zone,label,climate,plan,roadZ,roadX,riverX,riverColumn,urban,cityOf,start};
+  return {hash,zone,label,climate,plan,roadZ,roadX,riverX,riverHalf,riverColumn,urban,cityOf,start};
 }

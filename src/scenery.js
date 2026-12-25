@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { groundMaterial } from './bridge.js';
 import { addBlock, addWalls, cityKit } from './city.js';
 import { boxDistance, place } from './cityplan.js';
+import { buildRiver } from './river.js';
+import { buildStreets } from './streets.js';
 import { grimy, noiseTexture } from './shaders.js';
 import {
   ASH, BLACK, CONCRETE, FIRES, RUST, SOOT, STEEL, TIMBER, WHITE, Soup, addFlames, addSmoke, addSoot,
@@ -28,7 +30,7 @@ export function createPalette() {
   };
   return {time,water,grass,fires,tuft:tuftGeometry(6,.28),cars:[carWreck(false),carWreck(true)],
     city:cityKit(),tank:tankWreck(.55),bus:busWreck(.2),
-    ground:groundMaterial(time,fires),hard:hardMaterial(time,fires),cloth:clothMaterial(time)};
+    ground:groundMaterial(time,fires,true),hard:hardMaterial(time,fires),cloth:clothMaterial(time)};
 }
 
 export function buildScenery(t,palette,{WATER,DECK}) {
@@ -119,30 +121,14 @@ export function buildScenery(t,palette,{WATER,DECK}) {
   /** Nokta bir katının r kadar yakınında mı? */
   const blocked = (x,z,r) => solids.some(o => boxDistance({x:o.x,z:o.z,rot:o.rot,w:2*o.hw,d:2*o.hd},x,z)<r);
   if (t.city) {
-    const ground=(x,z)=>yAt(x+cx,z+cz), wires=[], drapes=new Soup(), poles=[];
+    const ground=(x,z)=>yAt(x+cx,z+cz), wires=[], drapes=new Soup();
     const doors=roofs.flatMap(s=>s.style===undefined ? [] : [-1,1].map(k=>place(s,0,k*(s.d/2+1))));
     // Sokak eşyası bina kapılarını ve parça sınırını açık bırakır.
     const open=(x,z,r)=>Math.max(Math.abs(x-cx),Math.abs(z-cz))<31-r && !blocked(x,z,r) && !doors.some(([a,b])=>Math.hypot(a-x,b-z)<r+.7);
     const beside=(p,off)=>[p.x-p.tz*off,p.z+p.tx*off];
     const junction=(p,r)=>t.roads.some(([line,w,street])=>street!==p.street && line.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<w+r));
 
-    // Sokak lambaları, aralarında sarkan tel
-    for (const p of t.stations) {
-      if (p.n%13!==6) continue;
-      const side=(p.street+(p.n-6)/13)%2 ? 1 : -1, [x,z]=beside(p,side*(p.w+1.5));
-      if (!open(x,z,.3) || t.surface(x,z).road<1.2) continue;
-      const rot=Math.atan2(-p.tz,p.tx), arm=(off,y,w,h,d,color)=>{
-        const [a,b]=beside(p,side*(p.w+1.5-off)); box(a,y,b,w,h,d,color,rot);
-      };
-      const top=pole(x,z,5.7,.092,STEEL,'metal');
-      arm(.91,top-.12,.11,.11,2.1,SOOT); arm(1.7,top-.07,.39,.13,.76,SOOT); arm(1.7,top-.16,.31,.076,.61,rnd()<.4?lamp:ASH);
-      const last=poles.findLast(q=>q.street===p.street);
-      if (last) {
-        const drop=range(.93,2);
-        for(let n=0;n<12;n++) for(const u of [n/12,(n+1)/12]) wires.push(last.x+(x-last.x)*u-cx,last.top+(top-last.top)*u-.12-4*drop*u*(1-u),last.z+(z-last.z)*u-cz);
-      }
-      poles.push({x,z,top,street:p.street});
-    }
+    const poles=buildStreets(t,{put,box,fine,yAt,wires});
     for (const s of sites) {
       if (s.kind!=='block') continue;
       if (s.style===2) {
@@ -244,11 +230,6 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     }
     for (const p of t.stations) {
       if (rnd()<.06) rubble(fine,ground,p.x-cx,p.z-cz,4,2.4,0,18,.23);
-      for(const k of [-1,1]) {
-        const [x,z]=beside(p,k*(p.w+.25));
-        if (rnd()<.2 || t.surface(x,z).road<.15) continue;
-        box(x,yAt(x,z)+.055,z,1.89,.18,.25,shade(ASH,range(.56,.96)),Math.atan2(-p.tz,p.tx)+jit(.05),0,jit(.04),fine);
-      }
     }
     if(stains.length) {
       addSoot(detail,stains);
@@ -256,23 +237,17 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     }
   }
 
-  if (c) {
+  if (t.river) {
     const water = new THREE.Mesh(new THREE.PlaneGeometry(48,64).rotateX(-Math.PI/2),palette.water);
     water.position.y=WATER; t.group.add(water);
-    if (t.city) for (const k of [-1,1]) for (let n=0;n<16;n++) {
-      if(n===7 || n===8 || n===6 || n===9 || rnd()<.21) continue;
-      const [a,b]=t.river[n*2], [u,v]=t.river[n*2+2], x=(a+u)/2+k*9, z=(b+v)/2;
-      const rot=Math.atan2(b-v,u-a), len=Math.hypot(u-a,v-b);
-      block(x,yAt(x,z)-.32,z,len+.06,1.96,.57,shade(CONCRETE,.63),'concrete',rot);
-      box(x,yAt(x,z)+.69,z,len,.14,.76,ASH,rot);
-    }
-    for (let n=1;n<t.river.length;n++) {
+    if (t.city) buildRiver(t,palette,{put,box,block,main,fine,yAt});
+    else for (let n=1;n<t.river.length;n++) {
       const [a,b]=t.river[n-1], [x,z]=t.river[n];
       if (Math.abs(z-1-cz)<4) continue;
       const extra = Math.abs(z-1-cz)===5 ? (c.bridge ? .5 : 1) : 0;
       solids.push({x:(a+x)/2,z:b+1-Math.sign(b+1-cz)*extra/2,hw:6.65+Math.abs(a-x)/2,hd:1.01+extra/2,rot:0,y0:-4,y1:2,material:'water'});
     }
-    if (c.bridge) {
+    if (!t.city && c.bridge) {
       box(c.x,DECK-.26,cz,c.w,.52,c.d,shade(ASH,.54));
       for (const side of [-1,1]) {
         const z = cz+side*3.34;
@@ -289,7 +264,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
         for(let k=-8;k<9;k+=4) box(c.x+k,DECK+.009,cz+side*.06,2,.012,.055,shade(WHITE,.6));
         for(let k=-9;k<=9;k+=2) box(c.x+k,DECK+.46,z-side*.18,.22,.55,.035,k%4===1?WHITE:SOOT,0,0,.3);
       }
-    } else for (const side of [-1,1]) for (const k of [-8,-4,4,8]) {
+    } else if (!t.city) for (const side of [-1,1]) for (const k of [-8,-4,4,8]) {
       const x=c.x+k,z=cz+side*3.5;
       pole(x,z,1.4,.1,TIMBER); box(x,yAt(x,z)+1.28,z,.28,.15,.28,WHITE);
     }
@@ -342,7 +317,8 @@ export function buildScenery(t,palette,{WATER,DECK}) {
   function clear(x,z,r) {
     const s = t.surface(x,z);
     if (s.road<r || s.pad>.01 || s.cut>0 || (track!==null && Math.abs(x-track)<r+3)) return false;
-    if (c && Math.abs(x-t.river[Math.round((z-cz+32)/2)][0])<11+r) return false;
+    if (t.river && s.shore<4.4+r) return false;
+    if (t.fringe && t.paving(x,z)[2]>.2) return false; // kent içinde orman yok
     return !blocked(x,z,r);
   }
   // Yol kenarı direkleri ve sarkan tel
@@ -417,9 +393,10 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     else break;
   }
   for(let i=0;i<(type==='farm'?2000:t.city?(t.fringe?740:180):740);i++) {
-    const z=cz+jit(32), x=c && i%2 ? t.river[Math.round((z-cz+32)/2)][0]+(i%4===1?1:-1)*range(6.8,10) : cx+jit(32);
+    const z=cz+jit(32), x=t.river && i%2 ? t.river[Math.round((z-cz+32)/2)][0]+(i%4===1?1:-1)*(t.half(z)+range(.2,3.4)) : cx+jit(32);
     const s=t.surface(x,z);
     if(s.road<.6 || s.pad>.1 || s.cut>.02 || s.h<WATER || (track!==null && Math.abs(x-track)<1.8)) continue;
+    if(t.city && i%6 && t.paving(x,z)[2]>.6) continue; // plaka arasında seyrek ot
     const reed=s.bank>.08, wheat=type==='farm' && Math.sin((x+z*.24)*.53)>-.57;
     const h=range(.6,1.35)*(reed?1.52:wheat?1.25:.68);
     grass.push({x:x-cx,y:yAt(x,z)-.05,z:z-cz,h,tint:shade(wheat?[.21,.143,.04]:reed?[.094,.092,.04]:[.058,.054,.027],range(.58,1.33))});

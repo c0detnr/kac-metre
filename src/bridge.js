@@ -239,11 +239,62 @@ export function createBridge(scene) {
   };
 }
 
-/** Çamurun üstünde kırık asfalt, moloz tozu ve ıslak kıyı. */
-export function groundMaterial(uTime, uFires) {
-  const material = mudMaterial(uTime);
+// Kent dalı. street: [sokağa dik uzaklık, sokak boyu, kaplama (0 toprak, .5 avlu, 1 plaka), kavşağa uzaklık (eksi: yaya geçidi yok)].
+const STREET = {
+  road: /* glsl */`
+      float city = smoothstep(0.08, 0.40, vStreet.z), near40 = 1.0 - smoothstep(28.0, 44.0, mudDepth);
+      road = mix(road, smoothstep(0.05, -0.05, edge + (fine.r - 0.5) * 0.12) * (1.0 - smoothstep(0.46, 0.56, dust * 0.9 + (nB.a - 0.5) * 0.7)), city);
+      // Oluk: bordür dibinde biriken su ve tortu
+      float gutter = smoothstep(-0.95, -0.45, edge + (nB.r - 0.5) * 0.7) * smoothstep(0.04, -0.06, edge) * city;
+      puddle = max(puddle * mix(1.0, smoothstep(0.62, 0.70, mudA.a * 0.6 + (1.0 - mudB.r) * 0.4 + 0.07 * road), city), gutter * smoothstep(0.50, 0.58, nA.a * 0.55 + nB.a * 0.45 + 0.10 * uWet.x) * near40);`,
+  silt: /* glsl */`
+      silt *= 1.0 - 0.62 * city;
+      silt = max(silt, gutter * 0.55 * (1.0 - puddle));
+      // Şerit ve yaya geçidi: asfaltla birlikte aşınır
+      vec2 lane = vStreet.xy, laneW = fwidth(lane) + 0.0001;
+      float whole = step(length(laneW), 3.0 * length(fwidth(rp)) + 0.002), mouth = abs(vStreet.w); // iki sokağın birleştiği gözde koordinat kopar
+      float dash = smoothstep(0.075 + laneW.x, 0.075, abs(lane.x)) * step(fract(lane.y / 6.4), 0.46) * smoothstep(4.5, 4.8, mouth);
+      float zebra = smoothstep(1.2, 1.3, vStreet.w) * smoothstep(4.1, 4.0, vStreet.w) * smoothstep(0.24 - laneW.x, 0.24 + laneW.x, abs(fract(lane.x / 1.05) - 0.5)) * step(edge, -0.35);
+      float wear = smoothstep(0.43, 0.66, nB.r * 0.45 + nA.r * 0.25 + fine.r * 0.35) * (1.0 - crack) * (1.0 - puddle) * whole * city;
+      tar = mix(tar, vec3(0.235, 0.230, 0.212) * (0.55 + 0.6 * fine.r), wear * max(dash, zebra) * 0.6);
+      // Rögar kapağı
+      vec2 hole = vec2(lane.x - 1.25, mod(lane.y + 9.0, 31.0) - 15.5);
+      float lid = length(hole), iron = smoothstep(0.37, 0.35, lid) * whole * city * step(0.6, mouth);
+      tar = mix(tar, vec3(0.030, 0.026, 0.022) * (0.6 + 0.8 * step(0.5, fract(hole.x * 9.0)) * step(0.5, fract(hole.y * 9.0))), iron);
+      tar *= 1.0 - 0.6 * smoothstep(0.05, 0.0, abs(lid - 0.38)) * whole * city * step(0.6, mouth);
+      silt *= 1.0 - iron;`,
+  soil: /* glsl */`
+      // Avlu: ezilmiş toprak, cüruf ve moloz tozu. Orman rengi yok.
+      float clay = smoothstep(0.42, 0.62, nA.a * 0.6 + nB.r * 0.4);
+      vec3 yard = mix(vec3(0.074, 0.070, 0.062), vec3(0.044, 0.038, 0.030), clay) * (0.35 + 1.25 * fine.r) * mix(0.75, 1.2, nA.r);
+      soil = mix(soil, mix(yard, vec3(0.012, 0.012, 0.011), puddle * 0.85), city * 0.94);
+      // Plakalar: kaldırımda sokağı izleyen küçük taş, meydanda ve rıhtımda büyük beton
+      float curb = step(edge, 3.3);
+      vec2 tile = mix(rp / 2.2, lane / 0.75, curb), tileW = fwidth(tile), spot = fract(tile), gapTo = min(spot, 1.0 - spot);
+      float seen = 1.0 - smoothstep(0.12, 0.42, max(tileW.x, tileW.y)), size = mix(0.005, 0.014, curb);
+      float joint = (1.0 - min(smoothstep(size, size * 2.0 + tileW.x, gapTo.x), smoothstep(size, size * 2.0 + tileW.y, gapTo.y))) * seen;
+      vec3 own = fract(sin(vec3(dot(floor(tile), vec2(127.1, 311.7)), dot(floor(tile), vec2(269.5, 183.3)), dot(floor(tile), vec2(419.2, 371.9)))) * 43758.5453);
+      own = mix(vec3(0.5), own, seen * mix(1.0, step(length(tileW), 5.0 * length(fwidth(rp)) + 0.01), curb));
+      float slab = smoothstep(0.60, 0.70, vStreet.z + (nB.r - 0.5) * 0.35) * (1.0 - road) * city;
+      slab *= 1.0 - step(own.x, 0.03 + 0.42 * smoothstep(0.50, 0.66, nA.a + dust * 0.3)); // sökülmüş taş
+      vec3 stone = mix(vec3(0.098, 0.096, 0.089), vec3(0.082, 0.077, 0.068), own.y) * (0.72 + 0.5 * fine.r) * (0.82 + 0.36 * own.z) * mix(0.72, 1.18, nA.r);
+      stone *= (1.0 - 0.5 * joint) * (1.0 - 0.72 * wideTex.g * (1.0 - curb)) * (1.0 - 0.45 * fine.g * step(0.62, own.y)) * (1.0 - 0.45 * clay);
+      stone = mix(stone, vec3(0.011, 0.012, 0.012), puddle * 0.85);
+      soil = mix(soil, stone, slab);
+      soil = mix(soil, vec3(0.125, 0.122, 0.112) * (0.5 + 0.7 * nB.r), smoothstep(0.30, 0.24, edge) * (1.0 - road) * city * 0.8 * (1.0 - puddle)); // uzaktan bordür
+      paved = max(paved, slab * 0.999);
+      vec3 ground = mix(soil, tar, road * (1.0 - silt));`,
+};
+
+/** Çamurun üstünde kırık asfalt, moloz tozu ve ıslak kıyı. town: sonsuz dünyanın sokak kaplaması; `street` özniteliğini okur. */
+export function groundMaterial(uTime, uFires, town = false) {
+  const material = mudMaterial(uTime), base = material.onBeforeCompile;
   material.vertexColors = true;
-  return extend(material, { uAsphalt: { value: asphaltTexture() }, uFires }, `uniform sampler2D uAsphalt;\n${FIRELIGHT}`, {
+  if (town) material.onBeforeCompile = (shader) => {
+    base(shader);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 street;\nvarying vec4 vStreet;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvStreet = street;');
+  };
+  return extend(material, { uAsphalt: { value: asphaltTexture() }, uFires }, `${town ? 'varying vec4 vStreet;\n' : ''}uniform sampler2D uAsphalt;\n${FIRELIGHT}`, {
     roughnessmap_fragment: /* glsl */`
       vec2 rp = vFogWorld.xz;
       vec4 nA = texture2D(uNoise, rp * 0.071 + 0.2), nB = texture2D(uNoise, rp.yx * 0.43);
@@ -251,21 +302,22 @@ export function groundMaterial(uTime, uFires) {
       float edge = vColor.g * 8.0 - 4.0, dust = vColor.r, shore = vColor.b;
       float road = smoothstep(0.10, -0.10, edge + 0.22 + (nB.r - 0.5) * 1.5 + (nA.a - 0.5) * 1.5 + (fine.r - 0.5) * 0.25);
       road *= 1.0 - smoothstep(0.42, 0.52, dust * 0.9 + (nB.a - 0.5) * 0.7);
-      road *= 1.0 - smoothstep(0.2, 0.6, shore);
+      road *= 1.0 - smoothstep(0.2, 0.6, shore);${town ? STREET.road : ''}
       float tyre = smoothstep(0.24, 0.14, abs(abs(edge + 2.0 + 0.35 * sin(rp.x * 0.13 + rp.y * 0.17)) - 0.86)) * smoothstep(0.30, 0.48, nA.a + 0.10);
       float crack = max(fine.g * 0.75, wideTex.g);
       vec3 tar = vec3(0.064, 0.063, 0.060) * (0.35 + 1.35 * fine.r) * mix(0.62, 1.25, nA.r) * (1.0 - 0.5 * wideTex.b - 0.35 * fine.b);
       tar *= 1.0 - 0.85 * crack;
       tar = mix(tar, vec3(0.010, 0.011, 0.011), puddle * 0.85);
       float silt = smoothstep(0.50, 0.63, nA.r * 0.45 + nB.a * 0.55 + 0.16 * smoothstep(-1.6, 0.0, edge));
-      silt = max(silt * 0.85, tyre * 0.6);
+      silt = max(silt * 0.85, tyre * 0.6);${town ? STREET.silt : ''}
       float paved = road * (1.0 - silt);
       float gravel = max(smoothstep(1.7, 0.2, edge + (nB.a - 0.5) * 2.0), smoothstep(0.25, 0.8, dust + (nB.r - 0.5) * 0.8)) * (1.0 - puddle) * (1.0 - shore);
       vec3 soil = mix(diffuseColor.rgb, mix(vec3(0.085, 0.078, 0.066), vec3(0.115, 0.108, 0.096), dust) * (0.15 + 1.5 * fine.r * fine.r), gravel * 0.65);
       soil = mix(soil, vec3(0.060, 0.050, 0.028) * (0.4 + 1.1 * nB.r), smoothstep(0.50, 0.62, nA.a) * (1.0 - gravel) * (1.0 - road) * (1.0 - puddle) * 0.6); // ölü ot
       soil *= 1.0 - 0.5 * tyre * (1.0 - road);
       soil = mix(soil, vec3(0.020, 0.016, 0.011) * (0.5 + nB.r), shore * 0.8);
-      diffuseColor.rgb = mix(soil, tar, paved);
+      ${town ? STREET.soil : ''}
+      diffuseColor.rgb = ${town ? 'ground' : 'mix(soil, tar, paved)'};
       wetness = mix(max(wetness, max(tyre, shore) * uWet.x), uWet.x * (0.45 + 0.55 * nB.r), paved);`,
     clearcoat_normal_fragment_begin: /* glsl */`
       vec2 grit = (texture2D(uNoise, rp * 1.9).gb - 0.5) * 0.5 + (texture2D(uNoise, rp * 0.31).gb - 0.5) * 0.25;
