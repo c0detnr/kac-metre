@@ -19,6 +19,7 @@ const VIEWS = {
   dead: [0.45, 0.5, 2.7, 45, 40, 0.24],
   walk: [0.48, 1.85, 3.1, 47, 43, 0],
   high: [0.62, 1.8, 3.3, 45, 41, 0],
+  tank: [0, 4.1, 11.4, 50, 46, 0],
 };
 const PEEK_FOV = 42;
 const GAP = 0.4, SKIN = 0.25; // kameranın duvarla arasında istenen ve asla aşılmayan pay (m)

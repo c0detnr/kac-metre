@@ -212,6 +212,7 @@ async function loadBank() {
     }
     bank[name] = { list: ok, last: -1 };
   }));
+  bank.engine = { list: [prepare([filt(noise(3), 'lp', 900, 0.5)], { loop: 0.5 })], last: -1 }; // kayıt yok: süzülmüş gürültü
   bank.phone = { list: [toBuffer([phoneRing()])], last: -1 };
   if (missing.length) console.warn('Açılamayan sesler:', missing.join(', '));
   return bank;
@@ -232,7 +233,7 @@ const NO_DRONE = { set() {}, stop() {} };
 export function createAudio({ ctx = null, ambient = true, regions = false } = {}) {
   const offline = !!ctx;
   let bank = null, paused = false;
-  let out, world, yard, muffle, echo, wanderBuf, loops = null;
+  let out, world, yard, muffle, echo, wanderBuf, loops = null, motor = null;
   const voices = new Set(), drones = new Set();
   let hurt = 0, deaf = 0, lastMuffle = -1, breathLevel = 0, lastBreath = -1, heartT = 0, ringVoice = null, track = null;
   let weather = 'rain', fireLevel = 0, piloted = false, windT = 0, quiet = 0, voicesT = rnd(14, 34), groanT = 0;
@@ -674,6 +675,34 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
         v.pan.linearRampToValueAtTime(.85*direction,v.t0+8);
       }
     },
+    /** Tank motoru ve paleti: set(devir 0..1, hız 0..1), stop(). Dizel iki osilatör, palet süzülmüş gürültü. */
+    engine() {
+      if (!ctx || !bank) return NO_DRONE;
+      const low = ctx.createOscillator(), high = ctx.createOscillator(), rough = bufferSource(pick('engine'), true), tone = ctx.createBiquadFilter(), grit = ctx.createBiquadFilter();
+      const body = ctx.createGain(), whine = ctx.createGain(), track = ctx.createGain(), amp = ctx.createGain();
+      low.type = 'sawtooth'; high.type = 'triangle'; tone.type = 'lowpass'; grit.type = 'bandpass'; grit.Q.value = 0.9;
+      amp.gain.value = 0; amp.gain.setTargetAtTime(1, ctx.currentTime, 0.4);
+      low.connect(tone).connect(body).connect(amp); high.connect(whine).connect(amp); rough.connect(grit).connect(track).connect(amp).connect(yard);
+      const nodes = [low, high, rough, tone, grit, body, whine, track, amp];
+      low.onended = () => { for (const n of nodes) n.disconnect(); };
+      const handle = {
+        set(rev, speed) {
+          const t = ctx.currentTime, hz = 32 + 46 * rev, go = (param, v) => param.setTargetAtTime(v, t, 0.12);
+          go(low.frequency, hz); go(high.frequency, hz * 2.02); go(tone.frequency, 150 + 330 * rev);
+          go(body.gain, 0.16 + 0.12 * rev); go(whine.gain, 0.02 + 0.03 * rev); go(grit.frequency, 210 + 420 * speed); go(track.gain, 0.05 + 0.5 * speed);
+        },
+        stop() {
+          if (motor !== handle) return;
+          motor = null;
+          const t = ctx.currentTime;
+          amp.gain.setTargetAtTime(0, t, 0.25);
+          for (const s of [low, high, rough]) s.stop(t + 1.5);
+        },
+      };
+      motor?.stop(); motor = handle; handle.set(0, 0);
+      for (const s of [low, high, rough]) s.start();
+      return handle;
+    },
     stone(x,z) { play('impact_concrete', { x,z, gain: rnd(.08,.16), rate: rnd(1.38,1.82), send: .02, prio: 0 }); },
     ready, unlock, update, shot, impact, explosion, whistle, drone, radio, ring, thunder,
     bolt() { play('bolt', { gain: 0.35, rate: rnd(0.97, 1.04), send: 0.03, prio: 3 }); },
@@ -739,6 +768,7 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
       loops?.feed?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
       for (const v of [...voices]) kill(v, 0.08);
       for (const d of [...drones]) d.stop();
+      motor?.stop();
       music(null, 0.3);
     },
   };

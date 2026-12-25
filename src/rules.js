@@ -74,6 +74,8 @@ export const BLASTS = {
   crash: { fx: 0.35, sound: 0.2, size: 0.5, covers: [0.3, 1], flash: 90, shake: 0.3, cause: 'Düşen dron üstüne geldi.' },
   grenade: { fx: 0.8, sound: 0.45, size: 1.25, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'El bombası ayağının dibindeydi.' },
   rocket: { fx: 1.1, sound: 0.6, size: 2.1, covers: [1.2, 6], flash: 350, shake: 0.6, cause: 'Kendi roketi çok yakındı.' },
+  cannon: { fx: 1.5, sound: 0.8, size: 2.5, covers: [1.7, 9], flash: 500, shake: 0.7, cause: 'Kendi top mermin çok yakındı.' },
+  tank: { fx: 1.8, sound: 1, size: 1.6, covers: [1.4, 6], flash: 600, shake: 1, burn: 60, cause: 'Tank içindeyken patladı.' },
   barrel: { fx: 1.3, sound: 0.7, size: 1.9, covers: [1.2, 5], flash: 420, shake: 0.8, burn: 14, cause: 'Yanındaki varil patladı.' },
   crate: { fx: 1.4, sound: 0.8, size: 2.2, covers: [1.3, 6], flash: 450, shake: 0.9, burn: 6, cause: 'Yanındaki mühimmat patladı.' },
   vehicle: { fx: 1.8, sound: 1, size: 2.6, covers: [1.6, 7], flash: 600, shake: 1, burn: 40, cause: 'Yanındaki araç patladı.' },
