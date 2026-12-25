@@ -430,7 +430,7 @@ export function createGame(canvas, hudRoot) {
   function dash(way) {
     const goal = nextCover(map.spots, p.index, way, standingCover, allies.taken);
     if (goal < 0) return;
-    p.mode = 'run'; p.way = way; p.index = me.index = goal; p.goal = map.spots[goal].x; p.stepped = me.x;
+    p.mode = 'run'; p.way = way; p.index = me.index = goal; p.goal = map.spots[goal].x; p.stepped = soldier.steps;
     p.hole = null; controls.closeSight(); learned('dash');
   }
 
@@ -541,7 +541,7 @@ export function createGame(canvas, hudRoot) {
       me.x += Math.sign(d) * step;
       p.tired = Math.min(1, p.tired + dt * 0.3);
       soldier.setFacing(d >= 0 ? 0 : Math.PI);
-      if (Math.abs(me.x - p.stepped) > 1) { p.stepped = me.x; audio.step(); }
+      if (soldier.steps !== p.stepped) { p.stepped = soldier.steps; audio.step(); }
       if (Math.abs(p.goal - me.x) < 0.01) { p.mode = 'cover'; p.speed = 0; p.check = 0; audio.step(); soldier.setFacing(Math.PI / 2); }
     } else p.tired = Math.max(0, p.tired - dt * 0.12);
     me.y = groundY(me.x);

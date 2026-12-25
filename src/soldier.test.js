@@ -32,7 +32,7 @@ function slip(state, move, { seconds = 5, seed = 5, side = 0, aim } = {}) {
 const go = (speed, angle, face = Math.PI / 2) => () => [Math.cos(angle) * speed, -Math.sin(angle) * speed, face];
 const far = new Vector3(0, 1.3, -400), N = Math.PI / 2;
 const cases = {
-  'yürüyüş 1.5': ['walk', go(1.5, N)], 'yürüyüş 2.1': ['walk', go(2.1, N)], 'yürüyüş 3': ['walk', go(3, N)], 'koşu 5.2': ['run', go(5.2, N)],
+  'yürüyüş 1.5': ['walk', go(1.5, N)], 'yürüyüş 2.1': ['walk', go(2.1, N)], 'yürüyüş 3': ['walk', go(3, N)], 'koşu 3.9': ['run', go(3.9, N)], 'koşu 5.4': ['run', go(5.4, N)],
   'koşu zikzak': ['run', (t) => { const a = Math.floor(t / 1.2) % 2 ? N + 1.57 : N; return [Math.cos(a) * 5.2, -Math.sin(a) * 5.2, a]; }],
   'nişan ileri': ['aim', go(2, N), { aim: far }], 'nişan geri': ['aim', go(2, -N), { aim: far }], 'nişan sağ': ['aim', go(2, 0), { aim: far }], 'nişan sol': ['aim', go(2, Math.PI), { aim: far }],
   'nişan sağ geri': ['aim', go(2, -N / 2), { aim: far }], 'nişan sol ileri': ['aim', go(2, N * 1.5), { aim: far }],
@@ -43,6 +43,25 @@ test('basan ayak kaymaz', () => {
     const r = slip(...args);
     if (process.env.SLIP) console.log(name.padEnd(18), r.n, r.mean.toFixed(3), r.p95.toFixed(3));
     assert.ok(r.n > 20 && r.mean < (name === 'koşu zikzak' ? 0.8 : 0.25), `${name}: ${JSON.stringify(r)}`);
+  }
+});
+
+test('koşu: tempo insan sınırında, itiş bacağı kalçanın arkasına uzanır, eller silahta kalır', () => {
+  for (const speed of [3.9, 5.4]) {
+    const s = createSoldier({ seed: 5 }), J = s.joints; s.setState('run'); s.setFacing(0, true);
+    let from = 0, back = 0, knee = 0, near = 9, far = 0;
+    for (let t = 0; t < 7; t += DT) {
+      s.group.position.x += speed * DT; s.update(DT);
+      if (t < 2) { from = s.steps; continue; }
+      back = Math.min(back, J[12].x - J[1].x);
+      knee = Math.max(knee, Math.PI - J[1].clone().sub(J[10]).angleTo(J[12].clone().sub(J[10])));
+      const grip = J[8].distanceTo(J[21]); near = Math.min(near, grip); far = Math.max(far, grip);
+    }
+    const cadence = (s.steps - from) * 12;
+    assert.ok(cadence >= 155 && cadence <= 200, `${speed} m/sn: dakikada ${cadence} adım`);
+    assert.ok(back < -0.3 && knee < 2.2, `${speed} m/sn: ${back} m geri, diz ${knee}`);
+    assert.ok(far - near < 0.005, `sol el silahta ${far - near} m kaydı`);
+    s.dispose();
   }
 });
 

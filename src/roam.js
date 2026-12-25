@@ -272,7 +272,7 @@ export function createRoam(canvas, hudRoot) {
     scene.add(soldier.group);
     p = {
       zoom: 1, scope: false, open: 0, hits: 0, hurt: 0, stagger: 0, tired: 0, kills: 0,
-      vx: 0, vz: 0, speed: 0, stride: 0, low: false, hold: null, out: 0, heading: yaw, alert: 0,
+      vx: 0, vz: 0, speed: 0, steps: soldier.steps, low: false, hold: null, out: 0, heading: yaw, alert: 0,
       cool: 0, streak: 0, bloom: 0, jam: false, busy: 0, busyWith: null, clicked: false, seated: false, look: 0, looked: false, // look: şarjör ne kadar elde (0..1) · looked: V bırakılmadan yeniden çıkmaz
       yaw, pitch: 0, kickYaw: 0, kickPitch: 0, pose: 0, hole: null, check: 0, blocked: false, onEnemy: false,
       bleed: 0, wrap: 0, cause: '', training: false, torch: false, drag: null, mend: 0, saved: 0, drones: FPV.start,
@@ -788,7 +788,7 @@ export function createRoam(canvas, hudRoot) {
     if (p.speed > 0.4) p.heading = Math.atan2(me.x - x, z - me.z);
     p.tired = clamp(p.tired + dt * (run ? 0.12 : -0.1), 0, 1);
     if (p.speed > 1) learned('move');
-    if ((p.stride += p.speed * dt) > (p.speed > 3 ? 1.35 : 0.85)) { p.stride = 0; audio.step(); }
+    if (soldier.steps !== p.steps) { p.steps = soldier.steps; audio.step(); }
   }
 
   function updatePlayer(dt, now) {
