@@ -582,5 +582,12 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     rumor.enemy.age = rumor.ally.age = Infinity;
   }
 
-  return { list, dead, spawn, update, wounded, mend, hit, suppress, blast, kill, count, clear, hear, setSight(metre) { sight = metre; } };
+  function retire(player) {
+    for (const group of [list,dead]) for (let i=group.length-1;i>=0;i--) {
+      const e=group[i];
+      if (e.drag || e.bound || gap(e,player)<106 || (player.air && gap(e,player.air)<58)) continue;
+      e.dead=true; e.s.dispose(); group.splice(i,1);
+    }
+  }
+  return { list, dead, spawn, update, wounded, mend, hit, suppress, blast, kill, count, clear, hear, retire, setSight(metre) { sight = metre; } };
 }

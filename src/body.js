@@ -14,9 +14,10 @@ const EPS = 1e-4;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function createSpace({ solids = [], bounds }) {
-  const { x0, x1, z0, z1 } = bounds;
+  const { x0, x1, z0, z1 } = bounds, sparse = !Number.isFinite(x0);
+  const ox = sparse ? 0 : x0, oz = sparse ? 0 : z0;
   const cols = Math.max(1, Math.ceil((x1 - x0) / CELL)), rows = Math.max(1, Math.ceil((z1 - z0) / CELL));
-  const cells = Array.from({ length: cols * rows }, () => []);
+  const cells = sparse ? new Map() : Array.from({ length: cols * rows }, () => []);
   const records = new Map();
   const found = []; // gather() sonucu
   const candidates = [], probe = { x: 0, z: 0 };
@@ -25,14 +26,21 @@ export function createSpace({ solids = [], bounds }) {
   let count = 0, stamp = 0, outX = 0, outZ = 0;
 
   // Sınır dışındaki katı kenar hücresine yazılır, dışarıdaki sorgu da oraya bakar.
-  const col = (x) => clamp(Math.floor((x - x0) / CELL), 0, cols - 1);
-  const row = (z) => clamp(Math.floor((z - z0) / CELL), 0, rows - 1);
+  const col = (x) => sparse ? Math.floor(x / CELL) : clamp(Math.floor((x - x0) / CELL), 0, cols - 1);
+  const row = (z) => sparse ? Math.floor(z / CELL) : clamp(Math.floor((z - z0) / CELL), 0, rows - 1);
+  const empty = [];
+  const lookup = (i,j) => sparse ? cells.get(i + ',' + j) ?? empty : cells[j * cols + i];
 
   function eachCell(r, fn) {
     const { s, cos, sin } = r;
     const ex = Math.abs(cos) * s.hw + Math.abs(sin) * s.hd, ez = Math.abs(sin) * s.hw + Math.abs(cos) * s.hd;
     for (let j = row(s.z - ez); j <= row(s.z + ez); j++)
-      for (let i = col(s.x - ex); i <= col(s.x + ex); i++) fn(cells[j * cols + i]);
+      for (let i = col(s.x - ex); i <= col(s.x + ex); i++) {
+        if (!sparse) { fn(cells[j * cols + i]); continue; }
+        const id = i + ',' + j, bucket = cells.get(id) ?? [];
+        fn(bucket);
+        if (bucket.length) cells.set(id,bucket); else cells.delete(id);
+      }
   }
 
   function add(s) {
@@ -53,7 +61,7 @@ export function createSpace({ solids = [], bounds }) {
     count = 0; stamp++;
     const i1 = col(x + r), j1 = row(z + r);
     for (let j = row(z - r); j <= j1; j++) for (let i = col(x - r); i <= i1; i++) {
-      const cell = cells[j * cols + i];
+      const cell = lookup(i,j);
       for (let k = 0; k < cell.length; k++) {
         const rec = cell[k];
         if (rec.stamp !== stamp) { rec.stamp = stamp; found[count++] = rec; }
@@ -154,14 +162,14 @@ export function createSpace({ solids = [], bounds }) {
 
   function raycast(from, to, { covers = false } = {}) {
     const dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
-    let i = Math.floor((from.x - x0) / CELL), j = Math.floor((from.z - z0) / CELL);
+    let i = Math.floor((from.x - ox) / CELL), j = Math.floor((from.z - oz) / CELL);
     const si = dx > 0 ? 1 : -1, sj = dz > 0 ? 1 : -1;
     const di = dx ? CELL / Math.abs(dx) : Infinity, dj = dz ? CELL / Math.abs(dz) : Infinity;
-    let ti = dx ? (x0 + (i + (dx > 0)) * CELL - from.x) / dx : Infinity;
-    let tj = dz ? (z0 + (j + (dz > 0)) * CELL - from.z) / dz : Infinity;
+    let ti = dx ? (ox + (i + (dx > 0)) * CELL - from.x) / dx : Infinity;
+    let tj = dz ? (oz + (j + (dz > 0)) * CELL - from.z) / dz : Infinity;
     hit.solid = null; hit.t = Infinity; stamp++;
     for (;;) {
-      const cell = cells[clamp(j, 0, rows - 1) * cols + clamp(i, 0, cols - 1)];
+      const cell = sparse ? lookup(i,j) : cells[clamp(j, 0, rows - 1) * cols + clamp(i, 0, cols - 1)];
       for (let k = 0; k < cell.length; k++) {
         const r = cell[k];
         if (r.stamp === stamp) continue;

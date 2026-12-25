@@ -141,11 +141,12 @@ function drift(scene) {
   const seeds = Array.from({length:1100},()=> [rand(0,32),rand(0,14),rand(0,23),rand(.6,1.5)]);
   // Serbest kipte kutu bakışın önünde gezer, taneler dünyada durur; yoksa dönünce kar da ekranla sürüklenir.
   const wrap = (v,center,size)=>center+THREE.MathUtils.euclideanModulo(v-center+size/2,size)-size/2;
-  return (t,me,{snow,gust})=>{
+  return (t,me,{snow,gust,ash=0})=>{
     const x=me.x, free=me.yaw!==undefined, cx=x+10*Math.sin(me.yaw??0), cz=(me.z??0)-10*Math.cos(me.yaw??0);
+    flakes.material.color.set(0xbecbd0).lerp(tint.set(0x847869),ash*(1-snow));
     for(const mesh of batches) {
       const ice=mesh===flakes;
-      mesh.count=Math.round((ice ? snow : gust)*mesh.instanceMatrix.count);
+      mesh.count=Math.round((ice ? Math.max(snow,ash*.19) : gust)*mesh.instanceMatrix.count);
       for(let i=0;i<mesh.count;i++) {
         const [a,b,c,s]=seeds[mesh===scraps ? i+68 : i], k=t*s;
         const dy = ice ? 13-(b+k)%14 : (mesh===scraps ? .52 : 1) * (1.2+.34*b+Math.sin(k*3+a));

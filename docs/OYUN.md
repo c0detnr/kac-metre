@@ -2,6 +2,8 @@
 
 Bu belge web sürümünü anlatır. Godot sürümünün güncel kapsamı [Godot tasarımında](GODOT.md), tamamlanan işler [ilerleme kaydında](DURUM.md) bulunur.
 
+**Serbest oyunun sonraki aşaması** için [sonsuz dünya, fiziksel şarjör kontrolü, ağır çatışma ve yerinde kurtarma](SONSUZ-DUNYA.md) planlandı. Aşağıdaki kontroller mevcut sürüme aittir.
+
 **Tek cümle:** Siperin eriyor, karşıdan geliyorlar, ne kadar dayanırsın?
 Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgusal. Bayrak yalnızca oyuncunun görünümünü değiştirir.
 

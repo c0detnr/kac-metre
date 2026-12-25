@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deneme: sonsuz dünyanın şehirleri</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+<canvas></canvas>
+<script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+// ?seed=42&x=0&z=0&yaw=1&time=night&weather=storm. Fare: bakış, WASD: gezinme (çarpışmasız), Q/E: alçal, yüksel.
+// Konsol: snap([{ x, z, yaw, pitch, h, fov, clear, time, weather }]) (h: serbest kamera yüksekliği, clear: sissiz), cost([...]) kare süresi ve çizim.
+import * as THREE from 'three';
+import { createRender } from '../src/render.js';
+import { createCovers } from '../src/covers.js';
+import { createProps } from '../src/props.js';
+import { createSoldier } from '../src/soldier.js';
+import { createLandscape } from '../src/landscape.js';
+import { createSpace } from '../src/body.js';
+import { mood } from '../src/shaders.js';
+
+const query = new URLSearchParams(location.search), num = (k, d) => Number(query.get(k) ?? d), canvas = document.querySelector('canvas'), rig = createRender(canvas);
+const began = performance.now(), map = createLandscape(rig.scene, num('seed', 42)), setup = Math.round(performance.now() - began), { groundY } = map;
+const view = { x: num('x', map.start.x), z: num('z', map.start.z), yaw: num('yaw', map.start.yaw), pitch: num('pitch', 0), h: num('h', 0), mode: 'walk' };
+rig.setMood({ time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'storm' });
+addEventListener('resize', rig.resize);
+
+const covers = createCovers(rig.scene, {}), props = createProps(rig.scene, { groundY }), space = createSpace({ bounds: map.bounds }), loads = [];
+map.bind({
+  enter(t) {
+    t.solids.forEach(space.add);
+    t.drawn = [...t.covers.map((c) => covers.add({ ...c, y: groundY(c.x, c.z) - 0.04, rot: c.rot ?? 0, both: true })), ...t.props.map((p) => props.add(p))];
+  },
+  leave(t) { t.solids.forEach(space.remove); t.drawn.forEach((o, i) => (i < t.covers.length ? covers.remove(o) : props.take(o))); },
+});
+const man = createSoldier({ side: 'player', seed: 7, groundY });
+rig.scene.add(man.group);
+rig.setObstacle((a, b) => space.raycast(a, b)?.t ?? 1);
+
+let time = 100;
+function step(dt) {
+  time += dt;
+  const t = performance.now(), waiting = map.pending;
+  map.update(dt, time, view.x, view.z);
+  if (waiting) loads.push(performance.now() - t);
+  covers.update(dt); props.update(dt); rig.setRegion(map.region); rig.setShelter(!view.h && map.indoor(view.x, view.z));
+  const y = groundY(view.x, view.z);
+  man.group.visible = !view.h; man.group.position.set(view.x, y, view.z); man.setFacing(Math.PI / 2 - view.yaw, true); man.setState('idle'); man.update(dt);
+  rig.setView({ x: view.x, y, z: view.z, yaw: view.yaw, pitch: view.pitch, mode: view.mode, free: true }); rig.update(dt, time);
+  if (view.h) { rig.camera.position.set(view.x, y + view.h, view.z); rig.camera.rotation.set(view.pitch, -view.yaw, 0, 'YXZ'); if (view.fov) { rig.camera.fov = view.fov; rig.camera.updateProjectionMatrix(); } rig.camera.updateMatrixWorld(); }
+}
+const go = (v) => { live = false; if (v.time) rig.setMood(v); Object.assign(view, { pitch: 0, h: 0, fov: 0, mode: 'walk' }, v); let n = 0; do step(1 / 30); while (map.pending && n++ < 90); for (let i = 0; i < 40; i++) step(1 / 30); };
+function snap(list) { return list.map((v) => { go(v); const fog = { ...mood.uMoodFog.value }; if (v.clear) Object.assign(mood.uMoodFog.value, { x: 0, y: 0 }); rig.render(); Object.assign(mood.uMoodFog.value, fog); return canvas.toDataURL('image/jpeg', 0.85); }); }
+/** Kare süresi: gl.finish ile işlemci ve ekran kartı birlikte ölçülür. */
+function cost(list, frames = 40) {
+  const gl = rig.renderer.getContext(), px = new Uint8Array(4);
+  return list.map((v) => {
+    go(v); const ms = [];
+    for (let i = 0; i < frames; i++) { const t = performance.now(); step(1 / 60); rig.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); ms.push(performance.now() - t); }
+    ms.sort((a, b) => a - b); const { calls, triangles } = rig.renderer.info.render;
+    return { x: Math.round(v.x), z: Math.round(v.z), median: +ms[frames >> 1].toFixed(1), p95: +ms[Math.floor(frames * 0.95)].toFixed(1), calls, triangles, chunks: map.chunks.size };
+  });
+}
+Object.assign(window, { rig, map, view, snap, cost, covers, props, space, loads, setup, THREE });
+
+const keys = new Set(); let live = true, last = performance.now();
+addEventListener('keydown', (e) => keys.add(e.code)); addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('pointermove', (e) => { if (e.buttons) { view.yaw += e.movementX * 0.005; view.pitch -= e.movementY * 0.004; } });
+function frame(now) {
+  const dt = Math.max(1e-3, Math.min((now - last) / 1000, 1 / 30)), walk = (keys.has('KeyW') - keys.has('KeyS')) * 9 * dt, side = (keys.has('KeyD') - keys.has('KeyA')) * 9 * dt; last = now;
+  view.x += Math.sin(view.yaw) * walk + Math.cos(view.yaw) * side; view.z += -Math.cos(view.yaw) * walk + Math.sin(view.yaw) * side; view.h = Math.max(0, view.h + (keys.has('KeyE') - keys.has('KeyQ')) * 12 * dt);
+  if (live) { step(dt); rig.render(); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</html>

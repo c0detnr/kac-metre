@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { grimy } from './shaders.js';
 import { Mesher, RIFLES, buildRifle, buildRail, buildOptic, buildDrone, ROTORS, ROTOR_Y } from './rifle.js';
 
-const MAX = 128;
+const MAX = 384; // serbest kamera ve askerin çevresi aynı anda yüklü olabilir
 const PI = Math.PI;
 // Yarı boyutlar (m): mermi bu kutuya çarpar. Yerel x aracın boyudur, burnu +x'te.
 const SIZE = { barrel: [0.3, 0.45, 0.3], crate: [0.5, 0.42, 0.3], vehicle: [3.1, 1.25, 1.1] };
@@ -254,9 +254,10 @@ export function createProps(scene, { groundY = () => 0 } = {}) {
   }
 
   function take(pickup) {
-    const i = pickups.indexOf(pickup);
+    const collection = pickup.type ? list : pickups;
+    const i = collection.indexOf(pickup);
     if (i < 0) return;
-    pickups.splice(i, 1);
+    collection.splice(i, 1);
     mesh.deleteInstance(pickup.id);
   }
 

@@ -1,4 +1,5 @@
-// Asker haritası: sağ altta bakışa göre dönen yıpranmış kâğıt; M ile bütünü açılır. Zemin bir kez çizilir.
+// Asker haritası: sağ altta bakışa göre dönen yıpranmış kâğıt. M ile bölge açılır.
+import { cell, SIZE as TILE } from './geography.js';
 const PX = 7, PAD = 14; // taban çizimi: metre başına piksel, sınırın dışındaki kâğıt payı (m)
 const RANGE = 45, SIZE = 172; // küçük haritada görülen yarıçap (m) ve kenar (px)
 const FADE = 3; // düşman işaretinin ömrü (sn)
@@ -17,7 +18,18 @@ export function createMarks(life = FADE) {
   };
 }
 
-function drawBase({ bounds: { x0, x1, z0, z1 }, chart }) {
+function district(world,i,j) {
+  const chart = { rivers:[], roads:[], rails:[], crossings:[], trenches:[], sites:[], labels:[] };
+  for (let b=j-3;b<=j+3;b++) for (let a=i-3;a<=i+3;a++) {
+    const p = world.plan(a,b);
+    if (p.river) { chart.rivers.push({line:p.river,half:6.6}); chart.crossings.push(p.crossing); }
+    chart.roads.push(...p.roads); chart.sites.push(...p.sites); chart.rails.push(...p.rails);
+    if (p.trench.length) chart.trenches.push(p.trench);
+    if (p.city || p.river || world.zone(a-1,b)!==p.type) chart.labels.push([p.x,p.z,world.label(a,b)]);
+  }
+  return { chart, bounds:{x0:(i-3)*TILE, x1:(i+3)*TILE, z0:(j-3)*TILE,z1:(j+3)*TILE} };
+}
+function drawBase({ bounds: { x0, x1, z0, z1 }, chart }, PX=7) {
   const c = document.createElement('canvas'), g = c.getContext('2d');
   c.width = (x1 - x0 + PAD * 2) * PX; c.height = (z1 - z0 + PAD * 2) * PX;
   let seed = 7;
@@ -37,11 +49,20 @@ function drawBase({ bounds: { x0, x1, z0, z1 }, chart }) {
   g.globalAlpha = 0.16; for (let k = Math.ceil((x0 - PAD) / 20) * 20; k <= x1 + PAD; k += 20) stroke([[k, z0 - PAD], [k, z1 + PAD]], 0.16, INK.line);
   for (let k = Math.ceil((z0 - PAD) / 20) * 20; k <= z1 + PAD; k += 20) stroke([[x0 - PAD, k], [x1 + PAD, k]], 0.16, INK.line);
   g.globalAlpha = 1;
-  stroke(chart.river.line, chart.river.half * 2 + 1.4, INK.shore); stroke(chart.river.line, chart.river.half * 2, INK.water);
-  g.setLineDash([1.6, 1.6]); stroke(chart.lane, 0.8, INK.road); g.setLineDash([]);
+  for (const river of chart.rivers ?? [chart.river]) {
+    stroke(river.line, river.half * 2 + 1.4, INK.shore); stroke(river.line, river.half * 2, INK.water);
+  }
+  if (chart.lane) { g.setLineDash([1.6, 1.6]); stroke(chart.lane, 0.8, INK.road); g.setLineDash([]); }
   for (const [line, half] of chart.roads) stroke(line, half * 2, INK.road);
-  for (const b of [chart.bridge, chart.ford]) box(b, (w, d) => { g.fillStyle = INK.road; g.fillRect(-w / 2, -d / 2, w, d); g.fillStyle = INK.line; g.fillRect(-w / 2, -d / 2, w, 0.5); g.fillRect(-w / 2, d / 2 - 0.5, w, 0.5); });
-  stroke(chart.trench, 2.2, INK.line); g.setLineDash([0.4, 1.3]); stroke(chart.trench, 3.6, INK.line); g.setLineDash([]);
+  for (const b of chart.crossings ?? [chart.bridge, chart.ford]) box(b, (w, d) => {
+    if (b.bridge===false) {
+      g.setLineDash([1,1.5]); stroke([[-w/2,0],[w/2,0]],d,INK.water); g.setLineDash([]); return;
+    }
+    g.fillStyle = INK.road; g.fillRect(-w / 2, -d / 2, w, d); g.fillStyle = INK.line; g.fillRect(-w / 2, -d / 2, w, 0.5); g.fillRect(-w / 2, d / 2 - 0.5, w, 0.5);
+  });
+  for (const line of [...(chart.trenches ?? [chart.trench]), ...chart.rails ?? []]) {
+    stroke(line, 1.3, INK.line); g.setLineDash([0.4, 1.3]); stroke(line, 3.6, INK.line); g.setLineDash([]);
+  }
   for (const s of chart.sites) box(s, (w, d) => {
     g.fillStyle = s.open ? INK.roof : INK.house; g.fillRect(-w / 2, -d / 2, w, d);
     g.lineWidth = 0.5; g.strokeStyle = INK.line; g.strokeRect(-w / 2, -d / 2, w, d);
@@ -60,7 +81,15 @@ function drawBase({ bounds: { x0, x1, z0, z1 }, chart }) {
 export function createChart(root, map) {
   const box = document.createElement('div'), canvas = document.createElement('canvas'), g = canvas.getContext('2d');
   box.className = 'chart'; box.append(canvas); root.append(box);
-  const base = drawBase(map), marks = createMarks(), { x0, x1, z0, z1 } = map.bounds;
+  const marks = createMarks(), px = map.world ? 3 : PX;
+  let { x0, x1, z0, z1 } = map.bounds, base, page, seed;
+  function center(x,z) {
+    if (base && (!map.world || (map.seed===seed && cell(x)===cell((x0+x1)/2) && cell(z)===cell((z0+z1)/2)))) return;
+    page = map.world ? district(map.world,cell(x),cell(z)) : map;
+    ({ x0, x1, z0, z1 } = page.bounds);
+    seed = map.seed; base = drawBase(page,px);
+  }
+  center(map.start.x,map.start.z);
   let big = false, wait = 0, time = 0, size = 0, tall = 0;
 
   function resize() {
@@ -71,12 +100,22 @@ export function createChart(root, map) {
   }
 
   function draw(view) {
-    const scale = big ? size / (x1 - x0 + PAD * 2) : size / 2 / RANGE, turn = big ? 0 : -view.yaw, dpr = canvas.width / size;
-    const mx = big ? (x0 + x1) / 2 : view.x, mz = big ? (z0 + z1) / 2 : view.z, sin = Math.sin(turn), cos = Math.cos(turn), half = size / 2, mid = tall / 2;
+    center(view.x,view.z);
+    const scale = big ? size / (map.world ? TILE*5 : x1 - x0 + PAD * 2) : size / 2 / RANGE, turn = big ? 0 : -view.yaw, dpr = canvas.width / size;
+    const mx = big && !map.world ? (x0 + x1) / 2 : view.x, mz = big && !map.world ? (z0 + z1) / 2 : view.z, sin = Math.sin(turn), cos = Math.cos(turn), half = size / 2, mid = tall / 2;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = INK.paper; g.fillRect(0, 0, size, tall);
-    g.save(); g.translate(half, mid); g.rotate(turn); g.scale(scale / PX, scale / PX);
-    g.drawImage(base, (x0 - PAD - mx) * PX, (z0 - PAD - mz) * PX); g.restore();
+    g.save(); g.translate(half, mid); g.rotate(turn); g.scale(scale / px, scale / px);
+    g.drawImage(base, (x0 - PAD - mx) * px, (z0 - PAD - mz) * px); g.restore();
+    if (big && map.world) {
+      g.textAlign='center'; g.font='italic 12px Georgia, serif'; g.lineWidth=2.5;
+      g.strokeStyle='#26251e'; g.fillStyle='#d0c4a3';
+      for (const [x,z,label] of page.chart.labels) {
+        const u=half+(x-mx)*scale, v=mid+(z-mz-9)*scale;
+        if (u<40 || u>size-40 || v<20 || v>tall-15) continue;
+        g.strokeText(label,u,v); g.fillText(label,u,v);
+      }
+    }
     /** Dünya noktasında çizer; pin: çerçeve dışındaysa kenara oturur. */
     const at = (x, z, pin, fn) => {
       const dx = (x - mx) * scale, dz = (z - mz) * scale;

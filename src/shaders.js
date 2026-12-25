@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // Vakit ve hava. Düz nesneler: three.js uniform klonlarken bunları kopyalamaz, bütün malzemeler aynı değeri okur.
 export const mood = {
   uMoodFog: { value: { x: 0.012, y: 0.05, z: 22, w: 41 } }, // sabit yoğunluk, alçak yoğunluk, ufuk pusunun inceliği, fon pusunun başladığı uzaklık
-  uFogAir: { value: { x: 0, y: 0 } }, // x: 1 iken kamera drondadır, sis kameradan uzaklıkla koyulaşır. y: serbest kipte sisin kameradan kaç metre sonra başladığı, 0 = eski harita
+  uFogAir: { value: { x: 0, y: 0, z: 0 } }, // x: dron, y: serbest kipte kameranın sis payı, z: parçalı dünya
   uSunDir: { value: { x: -0.42, y: 0.40, z: -0.82, w: 26 } }, // güneş ya da ay; w: hâlenin darlığı
   uSunGlow: { value: { x: 0, y: 0, z: 0 } },
   uFrost: { value: 0 },
@@ -29,7 +29,7 @@ const glsl = (list) => list.map((v) => `vec${v.length}(${v.map((n) => n.toFixed(
 
 // Yangınlar z=-130 düzleminde; hem gökyüzü hem sis aynı fonksiyonu kullanır ki dikiş görünmesin.
 const FIRE = /* glsl */`
-uniform vec2 uFogAir;
+uniform vec3 uFogAir;
 float fireBlob(vec2 p, vec3 f) { // f: x, genişlik, güç
   float d = (p.x - f.x) / f.y;
   return f.z * exp(-d * d) * exp(-max(p.y + 2.0, 0.0) / (f.y * 0.6))
@@ -103,6 +103,7 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
     // w'den sonra yerdeki pus koyulaşır: uzak düşman çamura değil açık fona düşer.
     float amount = 1.0 - exp(-(behind * uMoodFog.x + (behind + 2.5 * max(behind - uMoodFog.w, 0.0)) * uMoodFog.y * low * drift + edge));
     amount = max(amount, 0.10 * drift * exp(-max(vFogWorld.y, 0.0) * 2.5) * (uFogAir.y > 0.0 ? smoothstep(1.5, 3.5, length(away)) : step(vFogWorld.z, 2.0)));
+    amount = max(amount, uFogAir.z * smoothstep(76.0, 105.0, length(away.xz)));
     vec3 look = normalize(away);
     vec3 tint = fogColor + glow * (FIRE_COLOR * fogFar * fireGlow(cameraPosition, look) + 0.55 * sunGlow(look));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, tint, amount);
@@ -344,7 +345,7 @@ export const finalShader = {
     uniform vec3 uCam, uLightPos[${LIGHTS}], uLightColor[${LIGHTS}], uFlarePos, uFlareColor;
     uniform vec4 uDirt;
     uniform float uDrizzle;
-    uniform vec2 uFogAir;
+    uniform vec3 uFogAir;
     uniform float uTime, uHurt, uSuppress, uFade, uAspect;
     varying vec2 vUv;
 

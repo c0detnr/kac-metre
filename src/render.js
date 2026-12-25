@@ -228,7 +228,7 @@ export function createRender(canvas, { torch = false } = {}) {
   function setView({ x: atX = view.x, y: atY = 0, z: atZ = 0, free = false, pos, roll = 0, signal = 1, mode = 'cover', yaw = 0, pitch = 0, weapon = 'm416', optic = 'sniper', zoom: by = mode === 'scope' ? OPTICS[optic].zoom : 1 }) {
     view.x = atX; view.y = atY; view.mode = mode; view.yaw = yaw; view.pitch = pitch; view.zoom = by; view.optic = optic;
     view.z = atZ; view.free = free;
-    mood.uFogAir.value.y = free && mode !== 'ghost' ? rig[2] + .8 : 0;
+    mood.uFogAir.value.y = free ? (mode === 'ghost' ? .01 : rig[2] + .8) : 0;
     if (free !== baked && !transition) bake();
     view.weapon = weapon; view.roll = roll; view.signal = signal;
     if (pos) view.pos.copy(pos);
@@ -271,8 +271,9 @@ export function createRender(canvas, { torch = false } = {}) {
     zoom = scoped ? view.zoom : 1;
   }
 
+  let region = null;
   function setFog() {
-    const d = density;
+    const d = density * (region?.fog ?? 1);
     Object.assign(mood.uMoodFog.value, { x: d * 0.4, y: d * 1.35, z: THREE.MathUtils.lerp(sun.haze,4,fogAmount), w: 41 - fogAmount * 14 });
   }
 
@@ -389,8 +390,9 @@ export function createRender(canvas, { torch = false } = {}) {
     const lift = skyUniforms.uLift.value.copy(FLARE_TINT).multiplyScalar(0.036 * power);
     lift.r += BOLT_TINT.r * 0.16 * bolt; lift.g += BOLT_TINT.g * 0.16 * bolt; lift.b += BOLT_TINT.b * 0.16 * bolt;
     scene.fog.color.setRGB(...sun.fog).multiplyScalar(air.light).add(lift);
+    if (region) scene.fog.color.multiply(region);
     rainUniforms.uRainColor.value.copy(scene.fog.color).multiplyScalar(0.5);
-    const dim = 1 - 0.72 * gloom; // çatı altında gökten ışık gelmez
+    const dim = (1 - 0.72 * gloom) * (region?.light ?? 1); // çatı altında gökten ışık gelmez
     hemi.intensity = (sun.hemi * air.light + 5 * bolt) * dim;
     scene.environmentIntensity = (1 + 0.5 * power + 2 * bolt) * dim;
   }
@@ -637,6 +639,13 @@ export function createRender(canvas, { torch = false } = {}) {
   resize();
   const api = {
     settings, track, climate,
+    setRegion(next) {
+      region = next;
+      climate.ash = sheltered ? 0 : region.ash;
+      mood.uFogAir.value.z = 1;
+      setFog();
+      rainUniforms.uWind.value = air.wind * region.wind;
+    },
     soil(blood,mud,dust) {
       if (Math.max(dirt.x,dirt.y,dirt.z) < .05) dirt.w = Math.random()*7;
       dirt.set(Math.max(dirt.x,blood),Math.max(dirt.y,mud),Math.max(dirt.z,dust),dirt.w);

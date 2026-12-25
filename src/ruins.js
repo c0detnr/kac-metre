@@ -1,4 +1,4 @@
-// Yıkık kasabanın parçaları: geometri çorbası, duvar, enkaz, ağaç, eşya ve ortak malzemeler. Yalnız bridge.js kullanır.
+// Ternograd ve sonsuz dünyanın ortak duvar, enkaz, bitki ve malzemeleri.
 import * as THREE from 'three';
 import { noiseTexture } from './shaders.js';
 

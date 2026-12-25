@@ -2,7 +2,7 @@ import { createPanel } from './panel.js';
 import { createWardrobe } from './wardrobe.js';
 const query = new URLSearchParams(location.search).get('map');
 // Dokunmatikte yürüme düğmesi yok: telefon eski siper oyununu açar. ?map=trench|forest|convoy eski haritalardır.
-const free = query ? query === 'bridge' : !matchMedia('(pointer: coarse)').matches;
+const free = query ? query === 'bridge' || query === 'world' : !matchMedia('(pointer: coarse)').matches;
 const create = free ? (await import('./roam.js')).createRoam : (await import('./game.js')).createGame;
 
 const STEP = 1 / 30; // en uzun adım: takılan karede asker siperin içinden atlamasın

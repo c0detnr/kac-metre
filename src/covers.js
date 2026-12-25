@@ -353,9 +353,9 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
   const shared = {};
   let nextSeed = 1;
 
-  function add({ x, y, z = 0, w, h, material, coarse = false, rot = 0, both = false }) {
+  function add({ x, y, z = 0, w, h, material, coarse = false, rot = 0, both = false, seed, random }) {
     if (material === 'trunk') return addTrunk({ x, y, z, w, h, coarse });
-    const grid = new CoverGrid({ x, y, z, w, h, material, coarse, rot }), debris = coarse ? DEBRIS_COARSE : DEBRIS;
+    const grid = new CoverGrid({ x, y, z, w, h, material, coarse, rot, random }), debris = coarse ? DEBRIS_COARSE : DEBRIS;
     const mats = shared[material] ??= buildMaterials(material);
     const cap = grid.total + debris + 4;
     const geo = coarse ? new THREE.BoxGeometry(1, 1, 1) : new THREE.BoxGeometry(1, 1, 1, 2, 2, 1);
@@ -367,7 +367,7 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
     };
     geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array([grid.cw, grid.ch, grid.cd, grid.depth / (both ? -2 : 2)]), 4, false, 1e6));
     const cover = {
-      x, y, z, w, h, rot, both, material, coarse, grid, seed: nextSeed++ * 7.3,
+      x, y, z, w, h, rot, both, material, coarse, grid, seed: seed ?? nextSeed++ * 7.3,
       attrs: [attr('aRest'), attr('aUnitC'), attr('aUnitH'), attr('aC0'), attr('aC1')],
       sag: new Float32Array(grid.total), // çöken hücrenin görünen yüksekliği hedefin ne kadar üstünde
       corners: new Float32Array((grid.nx + 1) * (grid.ny + 1) * grid.nz * 2),

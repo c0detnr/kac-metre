@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { createRender } from './render.js';
 import { createBridge } from './bridge.js';
+import { createLandscape } from './landscape.js';
+import { cell, HALF } from './geography.js';
 import { createProps } from './props.js';
 import { createCovers } from './covers.js';
 import { createFx } from './fx.js';
@@ -64,8 +66,10 @@ export function createRoam(canvas, hudRoot) {
   const force = parseForce(location.search, []);
   const practice = { invincible: false, ammo: false, freeze: false, recoil: 1, dynamic: true };
   const nextMan = createBag(SOLDIERS), nextGun = createBag(Object.keys(WEAPONS).filter((w) => w !== START_GUN));
-  const map = createBridge(scene), { groundY } = map;
-  const audio = createAudio(), controls = createControls({ free: true }), hud = createHud(hudRoot, (name, down) => controls.pad(name, down));
+  const query = new URLSearchParams(location.search);
+  const nextSeed = () => query.has('seed') ? Number(query.get('seed')) >>> 0 : crypto.getRandomValues(new Uint32Array(1))[0];
+  const map = query.get('map') === 'bridge' ? createBridge(scene) : createLandscape(scene,nextSeed()), { groundY } = map;
+  const audio = createAudio({regions:!!map.world}), controls = createControls({ free: true }), hud = createHud(hudRoot, (name, down) => controls.pad(name, down));
   const chart = createChart(hudRoot, map);
   render.onAim = hud.moveAim;
 
@@ -106,7 +110,8 @@ export function createRoam(canvas, hudRoot) {
   let soldier, man, mood, p, gear, tempo, uniform = loadAppearance();
 
   furnish();
-  const nav = createNav({ space, bounds: map.bounds, groundY });
+  const nav = createNav({ space, bounds: map.bounds, groundY, loaded: map.loaded });
+  map.bind?.({ enter: enterChunk, leave: leaveChunk });
   const threats = createThreats({ scene, groundY, fx, audio, render, onBlast: blast, space });
   const squad = createSquad({ scene, space, nav, covers, fx, sound, render, createSoldier, groundY, spots, onShot: squadShot, toss: enemyGrenade });
   const atmosphere = createAtmosphere({ scene, map: { coverSpots: [], ...map }, me, audio: near, fx, render });
@@ -154,19 +159,65 @@ export function createRoam(canvas, hudRoot) {
 
   // ---- Dünya ----
   /** Yıkılabilir siperler ve prop'lar: hem çizim hem yürüme engeli. */
-  function furnish() {
-    for (const s of spots) {
+  function furnish(places = spots, objects = map.props) {
+    for (const s of places) {
       if (s.solid) space.remove(s.solid);
       const y = groundY(s.x, s.z) - 0.04, trunk = s.material === 'trunk';
-      s.cover = covers.add({ x: s.x, y, z: s.z, w: s.w, h: s.h, material: s.material, coarse: false, rot: s.rot ?? 0, both: true });
+      s.cover = covers.add({ ...s, y, rot: s.rot ?? 0, both: true });
       s.solid = { x: s.x, z: s.z, hw: s.w / 2, hd: trunk ? s.w / 2 : (s.cover.grid.depth ?? 0.36) / 2, rot: s.rot ?? 0, y0: y, y1: y + s.h, material: s.material, cover: s.cover, thin: trunk };
       space.add(s.solid);
     }
-    for (const c of map.props) {
-      const prop = props.add(c), [hw, h, hd] = PROP_BOX[c.type];
+    for (const c of objects) {
+      const prop = c.instance = props.add(c), [hw, h, hd] = PROP_BOX[c.type];
       prop.solid = { x: c.x, z: c.z, hw, hd, rot: c.rot ?? 0, y0: prop.y, y1: prop.y + h, material: c.type === 'crate' ? 'wood' : 'metal', cover: c.type === 'vehicle' ? undefined : prop };
       space.add(prop.solid);
     }
+  }
+  function enterChunk(t) {
+    t.solids.forEach(space.add);
+    t.covers.forEach((s,i) => {
+      let n = 0;
+      s.seed = map.world.hash(t.i,t.j,200+i)*5000;
+      s.random = () => map.world.hash(t.i,t.j,1000+i*10000+n++);
+    });
+    furnish(t.covers,t.props);
+    spots.push(...t.covers);
+    for (const {i,grid} of t.state.damage ?? []) {
+      const s = t.covers[i];
+      Object.assign(s.cover.grid,grid); s.cover.dirty = true;
+      if (covers.integrity(s.cover)<.12) { space.remove(s.solid); s.solid = null; }
+    }
+    for (const {i,hp,dead} of t.state.props ?? []) {
+      const obj = t.props[i].instance;
+      obj.hp = hp;
+      if (dead) { props.explode(obj); space.remove(obj.solid); }
+    }
+    for (const item of t.state.items ?? t.loot) Object.assign(props.drop(item),item);
+    nav.refresh(t.x,t.z,HALF+1);
+  }
+  function leaveChunk(t) {
+    t.solids.forEach(space.remove);
+    const damage = [], objects = [];
+    t.covers.forEach((s,i) => {
+      const { hp, hp0, src, cols, count, total } = s.cover.grid;
+      if (count<total || hp.some((v,k)=>v!==hp0[k])) damage.push({i,grid:{hp,hp0,src,cols,count}});
+      if (s.solid) space.remove(s.solid);
+      covers.remove(s.cover); spots.splice(spots.indexOf(s),1);
+    });
+    t.props.forEach(({instance:o},i) => {
+      if (o.dead || o.lit || o.hp != null) objects.push({i,hp:o.hp,dead:o.dead || o.lit});
+      const fuse = fuses.findIndex(f=>f.prop===o);
+      if (fuse>=0) fuses.splice(fuse,1);
+      space.remove(o.solid); props.take(o);
+    });
+    const items = [];
+    for (const k of [...props.pickups]) if (cell(k.x)===t.i && cell(k.z)===t.j) {
+      const {weapon,x,z,state,left,optic} = k;
+      items.push({weapon,x,z,state,left,optic}); props.take(k);
+    }
+    t.state.damage = damage; t.state.props = objects;
+    t.state.items = items.length===t.loot.length && items.every((p,i)=>p.weapon===t.loot[i].weapon && p.x===t.loot[i].x && !p.state) ? null : items;
+    nav.refresh(t.x,t.z,HALF+1);
   }
   function unblock(solid) {
     space.remove(solid); nav.refresh(solid.x, solid.z, Math.max(solid.hw, solid.hd) + 1);
@@ -193,6 +244,10 @@ export function createRoam(canvas, hudRoot) {
 
   /** Oyunun başı: dünya, birlikler ve tempo sıfırdan. */
   function reset() {
+    if (soldier && map.restart) {
+      soldier.dispose(); bodies.splice(0).forEach(s=>s.dispose());
+      ghost = null; chart.marks.clear(); map.restart(nextSeed());
+    }
     front.reset(); atmosphere.clear(); render.clearEffects(); map.clearCraters();
     threats.clear(); squad.clear(); fx.clear(); hud.clear(); controls.reset(); audio.stopAll();
     rockets.length = fuses.length = fires.length = arrivals.length = 0;
@@ -200,7 +255,7 @@ export function createRoam(canvas, hudRoot) {
     weather(force.time ?? TIMES[Math.floor(rnd() * TIMES.length)], force.weather ?? WEATHERS[Math.floor(rnd() * WEATHERS.length)]);
     tempo = createTempo({ rnd });
     enlist(map.start.x, map.start.z, map.start.yaw);
-    for (const spot of map.loot) props.drop({ weapon: rnd() < 0.6 ? 'ammo' : rnd() < 0.2 ? 'fpv' : nextGun(), x: spot.x, z: spot.z });
+    if (!map.world) for (const spot of map.loot) props.drop({ weapon: rnd() < 0.6 ? 'ammo' : rnd() < 0.2 ? 'fpv' : nextGun(), x: spot.x, z: spot.z });
     for (let i = 0; i < 2; i++) reinforce('ally');
     for (let i = 0; i < 3; i++) reinforce('enemy');
     render.update(5, time); // kamera yerine sıçrar; ekran o sırada siyah
@@ -489,7 +544,7 @@ export function createRoam(canvas, hudRoot) {
   function rejoin() {
     bodies.push(soldier);
     if (bodies.length > 3) bodies.shift().dispose();
-    let best = map.posts.ally[0], cost = Infinity;
+    let best = map.posts.ally[0] ?? me, cost = Infinity;
     for (const post of map.posts.ally) {
       let c = Math.hypot(post.x - me.x, post.z - me.z);
       for (const e of squad.list) if (!e.dead && e.side === 'enemy') {
@@ -914,7 +969,7 @@ export function createRoam(canvas, hudRoot) {
   }
   /** Sessizlikte uzaktaki boş ganimet yerlerinden biri dolar: mermi hep yürüme mesafesinde. */
   function resupply() {
-    if (props.pickups.length > 14) return;
+    if (props.pickups.filter(k=>Math.hypot(k.x-me.x,k.z-me.z)<65).length > 14) return;
     let best = null, gap = Infinity;
     for (const l of map.loot) {
       const d = Math.hypot(l.x - me.x, l.z - me.z);
@@ -1008,6 +1063,10 @@ export function createRoam(canvas, hudRoot) {
     const now = performance.now() / 1000;
     let fade = 1, hurtGoal = 0;
     if (phase === 'title' || phase === 'loading') {
+      if (map.world && arrivals.length) {
+        const a = arrivals.shift();
+        squad.spawn(a.side, a.x, a.z);
+      }
       if (phase === 'title') fade = 1 - smoothstep(clock, 0, .55);
       if (controls.events.splice(0).some((e) => e === 'tap' || e === 'cover') && phase === 'title') begin();
     } else if (phase === 'play') {
@@ -1046,7 +1105,12 @@ export function createRoam(canvas, hudRoot) {
       s.cover.mesh.visible = d < SEEN; s.cover.mesh.castShadow = d < 13; // eriyen siper gölge geçişinde pahalı
     }
     for (const c of fallen) c.s.group.visible = Math.hypot(c.x - sx, c.z - sz) < 30;
-    map.update(dt, time, sx, sz);
+    map.update(dt, time, sx, sz, me);
+    if (map.world) {
+      render.setRegion(map.region); audio.setRegion(map.region);
+      squad.retire(me);
+    }
+    for (let i=fires.length-1;i>=0;i--) if (fires[i].end<=time) fires.splice(i,1);
     updateGloom();
     render.update(dt, time, true);
     audio.setFire(fires.reduce((d, f) => (f.end > time ? Math.min(d, Math.hypot(f.x - me.x, f.z - me.z)) : d), Infinity));

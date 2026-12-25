@@ -4,6 +4,10 @@
 
 ## Three.js web | Aktif geliştirme
 
+- [ ] Devam ediyor — 2026-12-25 · Sonsuz dünya 5–7. Tohumlu arazi ve parça yükleme, yollar, nehirler, yerleşimler ve bölgesel atmosfer.
+
+**25 Aralık 2026 — [Sonsuz açık dünya planı](SONSUZ-DUNYA.md).** Her oturumda yeni savaş, serbest hedef seçimi, fiziksel şarjör kontrolü, yoğun siper baskısı, daha sık dron ve hareketsiz oyuncunun düştüğü yerde garantili kurtarılması kaydedildi. Mevcut web akışlarıyla karşılaştırıldı. Yol uzunluğu hedefi, tuşlar ve süreler öneri aşamasında. Oyun kodu değişmedi, oynanış testi yapılmadı.
+
 - [x] Tamamlandı — 2026-12-25 · Fiziksel şarjör kontrolü (sonsuz dünya, 1. adım), serbest harita. Mermi sayıları ekrandan kalktı. V basılı: şarjörü çıkarıp bak, R: en dolu yedeği tak. Her şarjör kendi sayısını taşır, boş silah kendiliğinden dolmaz. Altı silahın beslemesi modelde görünür. Chrome’da M416 gündüz ve gece dolu, yarım, son fişek ve boş ayırt edildi. İnceleme, yarıda kesme, vurulma, ölüm, silah değiştirme, bırakıp geri alma ve ikmal betikle denendi, sayılar korundu. Eski üç harita açılıyor. Node 106/106.
 - [x] Tamamlandı — 2026-12-25 · Şarjöre bakarken şarjör gövdeye ve kaskın önündeki yuvaya girmiyor. Ayakta, yürürken, çömelik, alçak siper ve yüksek siperin iki ucu Chrome’da görüntülendi. Altı kask ve ekipman düzeni denendi. Pompalı ve RPG ayakta da okunuyor. Node 106/106.
 - [ ] Şarjör kontrolü: yüksek siperde kask RPG roketinin bir kısmını örtüyor; çıkarma ve takma sesi kulakla dinlenmedi, kare süresi ölçülmedi, karanlık iç mekânda okunurluk ve elle oynanış hissi denenmedi.

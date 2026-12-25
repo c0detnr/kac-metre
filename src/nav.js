@@ -5,13 +5,17 @@ const SUB = 5;
 const DX = [1, 1, 0, -1, -1, -1, 0, 1], DZ = [0, 1, 1, 1, 0, -1, -1, -1]; // karşı yön: (d + 4) % 8
 const DIAG = Math.SQRT2 - 1;
 
-export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = () => 0 }) {
-  const { x0, x1, z0, z1 } = bounds, gap = step / SUB;
+export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = () => 0, loaded }) {
+  // Sonsuz arazide yalnız aranan yolun hücrelerini örnekle. Pencere kayınca diziler yeniden kullanılır.
+  let { x0, x1, z0, z1 } = bounds;
+  const gap = step / SUB;
+  if (loaded) { x0 = z0 = -96; x1 = z1 = 96; }
   const nx = Math.ceil((x1 - x0) / step), nz = Math.ceil((z1 - z0) / step), cells = nx * nz;
   const fx = nx * SUB, fz = nz * SUB;
   const spot = new Uint8Array(fx * fz); // 0 dolu, 1 boş, 2 hücrenin durağı
   const anchor = new Int32Array(cells).fill(-1); // hücreyi temsil eden örnek
   const link = new Uint8Array(cells), bent = new Uint8Array(cells); // yön bitleri; bent: düz çizgiyle geçilmez
+  const sampled = new Uint8Array(cells), linked = new Uint8Array(cells);
   const prev = new Int32Array(fx * fz), seen = new Int32Array(fx * fz), queue = new Int32Array(9 * SUB * SUB);
   const cost = new Float64Array(cells), came = new Int8Array(cells), state = new Int32Array(cells);
   const region = new Int32Array(cells), stack = new Int32Array(cells); // bağlantılı bölge: kapalı alan aramadan anlaşılır
@@ -23,7 +27,17 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
 
   const xOf = (i) => x0 + ((i % fx) + 0.5) * gap, zOf = (i) => z0 + (Math.floor(i / fx) + 0.5) * gap;
   const cellOf = (i) => Math.floor(Math.floor(i / fx) / SUB) * nx + Math.floor((i % fx) / SUB);
-  const free = (x, z) => space.open(x, z, radius, groundY(x, z));
+  const free = (x, z) => (!loaded || loaded(x,z)) && space.open(x, z, radius, groundY(x, z));
+  function ensure(cx,cz) {
+    if (cx >= 0 && cx < nx && cz >= 0 && cz < nz && !sampled[cz*nx+cx]) sample(cx,cz);
+  }
+  function neighbors(cx,cz) {
+    for (let j=cz-1; j<=cz+1; j++) for (let i=cx-1; i<=cx+1; i++) ensure(i,j);
+  }
+  function occupied(i) {
+    if (loaded) { const c = cellOf(i); ensure(cols[c],rows[c]); }
+    return !spot[i];
+  }
 
   // İki örnek arası düz yürünür mü: çizginin iki yanındaki örnekler boş olmalı.
   function clear(a, b) {
@@ -33,7 +47,7 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
     const slope = (wide ? dz : dx) / n;
     for (let k = 1; k < n; k++) {
       const m = slope * k, lo = Math.floor(m + 1e-6), i = a + major * k + lo * minor;
-      if (!spot[i] || (m - lo > 1e-6 && !spot[i + minor])) return false;
+      if (occupied(i) || (m - lo > 1e-6 && occupied(i + minor))) return false;
     }
     return true;
   }
@@ -62,8 +76,9 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
   };
 
   function sample(cx, cz) {
+    sampled[cz*nx+cx] = 1;
     const x = x0 + (cx + 0.5) * step, z = z0 + (cz + 0.5) * step, half = step / 2 + radius;
-    const empty = !space.near(x, z, half * Math.SQRT2, solids).length && x - half >= x0 && x + half <= x1 && z - half >= z0 && z + half <= z1;
+    const empty = (!loaded || loaded(x,z)) && !space.near(x, z, half * Math.SQRT2, solids).length && x - half >= x0 && x + half <= x1 && z - half >= z0 && z + half <= z1;
     let best = -1, bestD = Infinity;
     for (let v = 0; v < SUB; v++) for (let u = 0; u < SUB; u++) {
       const i = (cz * SUB + v) * fx + cx * SUB + u, d = Math.hypot(u - (SUB - 1) / 2, v - (SUB - 1) / 2);
@@ -76,7 +91,7 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
 
   function connect(cx, cz, d) {
     const u = cx + DX[d], v = cz + DZ[d];
-    if (u < 0 || u >= nx || v >= nz) return;
+    if (u < 0 || u >= nx || v < 0 || v >= nz) return;
     const a = cz * nx + cx, b = v * nx + u, back = (d + 4) % 8, p = anchor[a], q = anchor[b];
     const some = p >= 0 && q >= 0, straight = some && clear(p, q), curved = some && !straight && between(a, b, p, q) >= 0;
     const mark = (map, on) => {
@@ -115,6 +130,15 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
   // Katı önce space'ten çıkarılır ya da eklenir, sonra çevresi burada yenilenir.
   function refresh(x, z, r) {
     const e = r + radius, c = (v, o) => Math.floor((v - o) / step);
+    if (loaded) {
+      for (let j=Math.max(0,c(z-e,z0)-1); j<=Math.min(nz-1,c(z+e,z0)+1); j++) {
+        for (let i=Math.max(0,c(x-e,x0)-1); i<=Math.min(nx-1,c(x+e,x0)+1); i++) {
+          const k = j*nx+i;
+          sampled[k] = linked[k] = 0;
+        }
+      }
+      return;
+    }
     rebuild(c(x - e, x0), c(z - e, z0), c(x + e, x0), c(z + e, z0));
   }
 
@@ -127,7 +151,7 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
         const skip = Math.abs(v - cz) === r ? 1 : 2 * r;
         for (let u = cx - r; u <= cx + r; u += skip) {
           const i = v * fx + u;
-          if (u < 0 || u >= fx || !spot[i]) continue;
+          if (u < 0 || u >= fx || occupied(i)) continue;
           const d = Math.hypot(xOf(i) - p.x, zOf(i) - p.z);
           if (d < bestD) { bestD = d; best = i; last = Math.min(last, Math.ceil(r * Math.SQRT2) + 1); }
         }
@@ -138,6 +162,7 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
 
   const door = (i) => { // örneğin bağlandığı hücre durağı
     const c = cellOf(i), cx = c % nx, cz = Math.floor(c / nx);
+    if (loaded) neighbors(cx,cz);
     return spread(i, -1, cx - 1, cz - 1, cx + 1, cz + 1);
   };
 
@@ -171,9 +196,14 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
     size = 0; cost[goal] = 0; state[goal] = opened; put(goal, 0);
     while (size) {
       const c = take();
-      if (c === start) return;
+      if (c === start) return true;
       if (state[c] === closed) continue;
       state[c] = closed;
+      if (loaded && !linked[c]) {
+        neighbors(cols[c],rows[c]);
+        for (let d=0; d<8; d++) connect(cols[c],rows[c],d);
+        linked[c] = 1;
+      }
       const links = link[c], bends = bent[c];
       for (let d = 0; d < 8; d++) {
         if (!(links >> d & 1)) continue;
@@ -190,6 +220,15 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
 
   // İlk nokta başlangıcın kendisidir. Dolu uçlar en yakın boş yere oturur.
   function path(from, to, out = []) {
+    if (loaded) {
+      if (!loaded(from.x,from.z) || !loaded(to.x,to.z)) return null;
+      if ([from,to].some(p => p.x<x0+24 || p.z<z0+24 || p.x>x1-24 || p.z>z1-24)) {
+        x0 = Math.round((from.x+to.x)/64)*32-96; z0 = Math.round((from.z+to.z)/64)*32-96;
+        x1 = x0+192; z1 = z0+192;
+        sampled.fill(0); linked.fill(0); link.fill(0); bent.fill(0);
+      }
+      if ([from,to].some(p => p.x<x0 || p.z<z0 || p.x>=x1 || p.z>=z1)) return null;
+    }
     const a = nearest(from), b = nearest(to);
     if (a < 0 || b < 0) return null;
     raw.length = tail.length = 0;
@@ -203,9 +242,8 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
       raw.reverse();
       const goal = cellOf(last);
       let c = cellOf(first);
-      if (stale) label();
-      if (region[goal] !== region[c]) return null;
-      astar(goal, c);
+      if (!loaded && stale) label();
+      if (region[goal] !== region[c] || !astar(goal, c)) return null;
       while (c !== goal) {
         const d = came[c], n = c + shift[d];
         if (bent[c] >> d & 1) {
@@ -238,6 +276,6 @@ export function createNav({ space, bounds, step = 1, radius = 0.35, groundY = ()
     return out;
   }
 
-  rebuild(0, 0, nx - 1, nz - 1);
+  if (!loaded) rebuild(0, 0, nx - 1, nz - 1);
   return { free, path, refresh };
 }

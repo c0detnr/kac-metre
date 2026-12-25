@@ -114,6 +114,7 @@ export function createPanel(game, canvas, wardrobe) {
       start=now; frames=0;
       const info=game.render.renderer.info.render;
       get('stats').textContent=`${fps} FPS   /   ${info.calls} çizim   /   ${Math.round(info.triangles/1000)} bin üçgen`;
+      if (game.map.world) get('stats').textContent += ` · ${game.map.region.name} · Tohum ${game.map.seed} · ${game.map.chunks.size} parça`;
     }
     return !panel.hidden;
   };

@@ -240,7 +240,7 @@ export function createBridge(scene) {
 }
 
 /** Çamurun üstünde kırık asfalt, moloz tozu ve ıslak kıyı. */
-function groundMaterial(uTime, uFires) {
+export function groundMaterial(uTime, uFires) {
   const material = mudMaterial(uTime);
   material.vertexColors = true;
   return extend(material, { uAsphalt: { value: asphaltTexture() }, uFires }, `uniform sampler2D uAsphalt;\n${FIRELIGHT}`, {

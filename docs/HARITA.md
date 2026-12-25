@@ -1,6 +1,6 @@
 # Ternograd | Açık harita planı
 
-2026-12-25 · Yerleşimi kullanıcı onayladı. Kod yazılmadı. Ölçüler, asker yoğunluğu ve performans denenmedi. [İlerleme kaydı](DURUM.md) · [Mevcut oyun](OYUN.md)
+2026-12-25 · 140 × 120 m köprü kesiti oynanıyor. Aşağıdaki 600 × 600 m sabit yerleşim, bölge tasarımları için referans olarak korunuyor. Yeni hedef [her oturumda üretilen sonsuz dünya](SONSUZ-DUNYA.md). Bu hedef, aşağıdaki sabit sınır, zorunlu temas süresi ve yeniden doğma önerilerinin yerini alıyor. [İlerleme kaydı](DURUM.md) · [Mevcut oyun](OYUN.md)
 
 **Amaç:** WASD ile serbest gezilen, Ukrayna Savaşı'ndan esinlenen tek harita. Oyuncu gezdikçe çatışmaya katılır, aksiyon kesilmez. Ternograd kurgusal bir çalışma adıdır. Sivil yoktur, her yer boşaltılmıştır.
 

@@ -229,7 +229,7 @@ const RAIN = { dry: 0, fog: 0, rain: 0.085, storm: 0.19, gale: 0.09, winter: 0 }
 const NO_DRONE = { set() {}, stop() {} };
 
 // ctx ve ambient yalnızca dev/audio.html'deki ölçüm içindir; oyun parametresiz çağırır.
-export function createAudio({ ctx = null, ambient = true } = {}) {
+export function createAudio({ ctx = null, ambient = true, regions = false } = {}) {
   const offline = !!ctx;
   let bank = null, paused = false;
   let out, world, yard, muffle, echo, wanderBuf, loops = null;
@@ -237,6 +237,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   let hurt = 0, deaf = 0, lastMuffle = -1, breathLevel = 0, lastBreath = -1, heartT = 0, ringVoice = null, track = null;
   let weather = 'rain', fireLevel = 0, piloted = false, windT = 0, quiet = 0, voicesT = rnd(14, 34), groanT = 0;
   let indoor = false, shelter = 0, dripT = 0, deafFor = 0; // çatı altı; sağırlığın azalmadan sürdüğü süre
+  let localWind = 1, reflection = 1, lastMill = -1, lastWater = -1;
 
   const ready = (shared ??= loadBank()).then(b => { bank = b; startLoops(); });
 
@@ -289,7 +290,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     const v = { input: filter, pan: panner.pan, gain: amp, g, prio, t0: ctx.currentTime + delay + d / SOUND_SPEED, sources: [], nodes: [filter, amp, panner] };
     if (send) {
       const s = ctx.createGain();
-      s.gain.value = send * (1 + d / 80);
+      s.gain.value = send * (1 + d / 80) * reflection;
       amp.connect(s).connect(echo);
       v.nodes.push(s);
     }
@@ -356,16 +357,20 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   function startLoops() {
     if (!ctx || !bank || loops) return;
     loops = {};
-    const start = (name, gain, bus) => {
+    const start = (name, gain, bus, id=name, rate=1) => {
       const buffer = pick(name);
       if (!buffer) return;
-      const src = bufferSource(buffer, true), amp = ctx.createGain();
+      const src = bufferSource(buffer, true, rate), amp = ctx.createGain();
       amp.gain.value = gain;
       src.connect(amp).connect(bus);
       src.start(0, rnd(buffer.duration));
-      loops[name] = { src, gain: amp.gain };
+      loops[id] = { src, gain: amp.gain };
     };
     if (ambient) { start('rain', RAIN[weather], yard); start('wind', 0.02, yard); start('fire', 0, yard); start('helmet', indoor ? 0 : RAIN[weather] * .68, world); start('wire', 0, yard); }
+    if (ambient && regions) {
+      start('wire',0,yard,'mill',.36);
+      start('rain',0,yard,'bank',.54);
+    }
     start('feed', 0, out);
     start('breath_calm', 0, out);
     start('breath_panic', 0, out);
@@ -424,7 +429,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       const storm = weather === 'gale' || weather === 'storm';
       const gust = rnd() ** 2; // çoğu zaman dingin, ara sıra sert
       windT = rnd(2, 6);
-      loops.wind?.gain.setTargetAtTime((storm ? .13 : .022) + .15 * gust, now, windT / 3);
+      loops.wind?.gain.setTargetAtTime(((storm ? .13 : .022) + .15 * gust)*localWind, now, windT / 3);
       loops.wire?.gain.setTargetAtTime((storm ? .09 : .024) * (.2 + gust), now, windT / 3);
     }
     quiet -= dt; groanT -= dt;
@@ -614,6 +619,19 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       else unlock();
     },
     hush(seconds) { quiet = seconds; },
+    setRegion({wind,echo,mill,water}) {
+      localWind = wind;
+      reflection = .56 + echo * (indoor ? 1.15 : .85);
+      if (!ambient || !loops) return;
+      if (Math.abs(lastMill-mill)>.01) {
+        loops.mill?.gain.setTargetAtTime(mill*.085,ctx.currentTime,.34);
+        lastMill=mill;
+      }
+      if (Math.abs(lastWater-water)>.01) {
+        loops.bank?.gain.setTargetAtTime(water*.11,ctx.currentTime,.34);
+        lastWater=water;
+      }
+    },
     /** Çatı altı: dışarısı boğulur, adım betona basar, su damlar. */
     setIndoor(on) {
       if (on === indoor) return;
