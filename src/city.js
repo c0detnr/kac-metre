@@ -9,7 +9,7 @@ const FLOOR = 2.9, PI = Math.PI;
 const paints = [[.16,.137,.105,-.34],[.13,.135,.131,-.18],[.124,.132,.112,-.28],[.165,.122,.09,-.46],
   [.144,.146,.139,-.44],[.102,.079,.064,-.82],[.121,.129,.132,-.3],[.152,.112,.098,-.36],[.172,.163,.138,-.22]];
 const inside = [.078,.077,.066,-1.22], warm = [.088,.052,.026,1.14], hollow = [.026,.025,.024,.1];
-const papers = [[.15,.125,.075,.02],[.075,.105,.095,.02],[.14,.085,.075,.02],[.1,.11,.135,.02],[.16,.15,.125,.02]];
+const papers = [[.15,.125,.075,.02],[.088,.104,.092,.02],[.14,.085,.075,.02],[.108,.113,.122,.02],[.16,.15,.125,.02]];
 const glass = ['dark','frame','burnt','empty','boards','burnt','frame'];
 
 // Tabela harfleri: birim karede çizgi parçaları
@@ -43,8 +43,13 @@ function runs(X, ok) {
 /** Duvarın yakın, uzak ve katı hâli. Üst katların katısı yıkık kenarı ve açılmış odaları izler. */
 function facade(M, F, D, Q, seg, {top, holes, paint, h}) {
   const [x0,z0,x1,z1]=seg, l=Math.hypot(x1-x0,z1-z0), alongX=Math.abs(x1-x0)>Math.abs(z1-z0), start=alongX?x0:z0, dir=Math.sign(alongX?x1-x0:z1-z0);
-  const height=s=>Math.min(h,top(start+dir*s)), own=holes.map(o=>({...o,s:Math.abs(o.p-start)}));
-  const W=wall(F,seg,{h,top,holes,out:paint,inn:inside,soots:M.soots,storey:FLOOR});
+  const height=s=>Math.min(h,top(start+dir*s)), own=holes.map(o=>({...o,s:Math.abs(o.p-start)})), sooty=M.soots.length;
+  const W=wall(F,seg,{h,top,holes,out:paint,inn:inside,soots:M.soots,storey:FLOOR}), base=W.matrix(0,0,0).invert();
+  // İs duvarın üst kenarından havaya taşmasın.
+  for (let n=M.soots.length-1;n>=sooty;n--) {
+    const e=base.clone().multiply(M.soots[n]).elements, room=height(Math.min(l,Math.max(0,e[12])))-e[13], tall=Math.hypot(e[4],e[5],e[6]);
+    if (room<.7) M.soots.splice(n,1); else if (tall*.5>room) M.soots[n].scale(new THREE.Vector3(1,room*2/tall,1));
+  }
   const gap=(s,y=0)=>own.find(o=>o.kind==='blast' && Math.abs(s-o.s)<o.w/2 && y<o.y1);
   const angle=Math.atan2(z0-z1,x1-x0), at=(s,y,z)=>Q.matrix(x0,0,z0,0,angle).multiply(pose(s,y,z));
   if (M.solids.at(-1).y0===FLOOR) M.solids.pop();
@@ -86,13 +91,15 @@ function facade(M, F, D, Q, seg, {top, holes, paint, h}) {
 }
 
 /** Açılmış cephenin ardındaki odalar: duvar kâğıdı, bölme, eşya, sarkan demir. */
-function rooms(M, at, F, D, Q, {X, Z, back, o}) {
+function rooms(M, at, F, D, Q, {X, Z, back, o, sky}) {
   const from=Math.round(o.y0/FLOOR), a=Math.max(-X+.2,o.p-o.w/2-.7), b=Math.min(X-.2,o.p+o.w/2+.7);
   for (let n=from;n*FLOOR<o.y1-.8;n++) {
     const y=n*FLOOR+.22, high=FLOOR-.24, split=o.p+jit(o.w*.18);
     for (const [l,r] of [[a,split],[split,b]]) {
       const paper=pick(papers), mid=(l+r)/2, w=r-l, G=createFrame(M.main,[],...pose(at[0],0,at[1],0,at[2]).multiply(pose(mid,y,0)).elements.slice(12,15),at[2],M.detail);
-      for (const K of [F,Q]) K.box(w,high,.05,paper,mid,y+high/2,back+.13);
+      F.box(w,high,.05,paper,mid,y+high/2,back+.13);
+      // Uzak cephede delik yoktur: oda, duvarın önünde koyu bir pano olur.
+      if (sky) Q.box(w,high,.05,paper,mid,y+high/2,back+.13); else Q.box(w-.9,high*.72,.03,shade(paper,.62),mid,y+high*.45,Z+.24);
       for (let k=0;k<w/.42;k++) D.box(.13,high-.12,.02,shade(paper,.68),l+.2+k*.42,y+high/2,back+.165);
       D.box(w,.16,.04,TIMBER,mid,y+.08,back+.17);
       D.box(.62,.5,.05,shade(TIMBER,.7),mid+jit(.6),y+1.6,back+.2,0,0,jit(.3)).box(.48,.36,.055,papers[n%5],mid,y+1.6,back+.205);
@@ -104,8 +111,8 @@ function rooms(M, at, F, D, Q, {X, Z, back, o}) {
       else shelf(G,-w/5,z-.3,jit(.05));
       if (rnd()<.6) shelf(G,w/2-.5,z+1.1,-PI/2,false); else table(G,0,z+1.6,jit(1),rnd()<.6);
     }
-    for (const x of [a,split,b]) for (const K of [F,Q]) K.box(.15,high,Z-back-.3,inside,x,y+high/2,(Z+back)/2-.1);
-    for (let k=0;k<7;k++) D.box(.035,range(.4,1.3),.035,RUST,range(a+.5,b-.5),y-.35,Z+range(-.1,.15),jit(.6),0,jit(.5));
+    for (const x of [a,split,b]) for (const K of sky ? [F,Q] : [F]) K.box(.15,high,Z-back-.3,inside,x,y+high/2,(Z+back)/2-.1);
+    for (let k=0;k<7;k++) D.box(.024,range(.4,1.3),.024,shade(RUST,.6),range(a+.5,b-.5),y-.35,Z+range(-.1,.15),jit(.6),0,jit(.5));
     if (n>from && rnd()<.75) for (const K of [F,Q]) K.box(range(1.2,2.2),.2,1.5,shade(CONCRETE,.7),o.p+jit(o.w*.22),y-.72,Z-.1,range(.6,1.1),jit(.15),jit(.2)); // sarkan döşeme
   }
   F.solid((a+b)/2,back,(b-a)/2,.1,0,FLOOR,o.y1,'concrete');
@@ -138,7 +145,7 @@ function wing(M, at, spec) {
           if (rnd()<.82) both(pitch-.36,.86,.07,rail,x+jit(.05),y+.6,Z+1.16,jit(.12),0,jit(.06));
           for (const k of [-1,1]) if (rnd()<.85) F.box(.06,.9,1.14,rail,x+k*(pitch/2-.18),y+.6,Z+.6);
           if (rnd()<.4) D.box(1.25,1.12,.05,shade(TIMBER,1.2),x,y+1.5,Z+.24,.1,0,jit(.1));
-        } else for (let k=0;k<5;k++) D.box(.035,range(.5,1.2),.035,RUST,x+jit(1),y-.3,Z+range(.2,1),jit(.6),0,jit(.6));
+        } else for (let k=0;k<5;k++) D.box(.024,range(.5,1.2),.024,shade(RUST,.6),x+jit(1),y-.3,Z+range(.2,1),jit(.6),0,jit(.6));
       } else if (n && kind!=='dark' && kind!=='boards' && rnd()<.2) drape(M,F,x,y+hi-.05,side*(Z+.2),side,w);
     }
     facade(M,F,D,Q,[-X*side,side*Z,X*side,side*Z],{top:cut,holes,paint,h:eaves});
@@ -170,7 +177,7 @@ function wing(M, at, spec) {
       for (const [edge,k,on] of [[a,-1,torn[0]],[b,1,torn[1]]]) {
         if (!on) continue;
         if (n>1 && rnd()<.8) both(range(1.6,2.8),.2,range(2.5,5),shade(CONCRETE,.7),edge+k*.75,y-.75,jit(Z*.35),jit(.15),jit(.2),-k*range(.6,1.2));
-        for (let i=0;i<9;i++) D.box(.035,range(.6,1.7),.035,RUST,edge+k*range(0,.5),y-.3,jit(Z-.3),jit(.6),0,k*range(.1,1));
+        for (let i=0;i<9;i++) D.box(.024,range(.6,1.7),.024,shade(RUST,.6),edge+k*range(0,.5),y-.3,jit(Z-.3),jit(.6),0,k*range(.1,1));
       }
       // Yıkığa bakan oda bölmesi: iç yüzler açıkta kalır
       if (n>1 && (torn[0] || torn[1])) for (const [edge,k,on] of [[a,1,torn[0]],[b,-1,torn[1]]]) if (on && b-a>4) {
@@ -187,7 +194,7 @@ function wing(M, at, spec) {
     if (cut(a+.2)<eaves || cut(b-.2)<eaves || cut((a+b)/2)<eaves) wall(F,[a,back,b,back],{h:eaves-.4,t:.16,base:FLOOR,top:peak,out:inside,solid:null});
     else F.box(b-a,eaves-.4-FLOOR,.16,inside,(a+b)/2,(eaves-.4+FLOOR)/2,back);
   }
-  for (const o of open) rooms(M,at,F,D,Q,{X,Z,back,o});
+  for (const o of open) rooms(M,at,F,D,Q,{X,Z,back,o,sky:top(o.p)<o.y1+.3});
 
   // Zemin kat: bölmeler, kırık merdiven ve eşya orta geçişi açık bırakır.
   if (layout) {
@@ -208,7 +215,7 @@ function wing(M, at, spec) {
 
 /** Pencereden dışarı sarkan perde. Bütün perdeler parçada tek çizim olur. */
 function drape(M, F, x, y, z, side, w) {
-  const h=range(1.1,2.3), wide=w*range(.4,.8), tone=pick([[.17,.16,.137],[.072,.055,.039],[.076,.091,.088],[.12,.045,.04]]);
+  const h=range(1.1,2.3), wide=w*range(.4,.8), tone=pick([[.17,.16,.137],[.072,.055,.039],[.076,.091,.088],[.13,.12,.1],[.06,.062,.06],[.1,.045,.04]]);
   const cloth=new THREE.PlaneGeometry(wide,h,3,3), p=cloth.attributes.position, colors=[];
   for (let k=0;k<p.count;k++) {
     const u=k%4, v=Math.floor(k/4)/3;
@@ -294,7 +301,7 @@ function panel(M, {floors, cut, open, paint, accent, balconies, extra, piles=[]}
   flatRoof(W,X,Z);
   W.both(3.4,.16,1.7,CONCRETE,0,2.75,Z+.85,.03); // giriş saçağı
   for (const k of [-1,1]) W.F.box(.14,2.75,.14,CONCRETE,k*1.5,1.37,Z+1.5);
-  W.F.box(1.3,1.25,.03,warm,-2.75,4.6,Z-.1);
+  if (!open && rnd()<.7) W.F.box(1.3,1.25,.03,warm,pick([-5.5,-2.75,2.75]),pick([1,2,3])*FLOOR+1.7,Z-.1);
   flatFurniture(M,X,Z);
   for (const p of piles) heap(M,...p);
 }
@@ -426,6 +433,9 @@ const blueprints = [
     [shed,{paint:5,chimney:9}],
     [shed,{paint:4,cut:fallen(-1,3.2,2.6,.45,1.6)}],
     [shed,{paint:1,chimney:5}],
+    [shed,{paint:0,cut:notch(2.8,2.2,1.6)}],
+    [shed,{paint:7}],
+    [shed,{paint:6,chimney:7,cut:fallen(1,3.2,3.2,.6,1.5)}],
   ],
 ];
 

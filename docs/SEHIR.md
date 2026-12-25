@@ -45,7 +45,9 @@ Intel UHD (Raptor Lake-P), başsız Chromium, 1080×608, aynı makinede `4030a8e
 ## Bilinen kusurlar
 
 - Nehrin iki kıyısı boş ve rıhtım sokakları dümdüz. Her 64 m'de bir köprü veya sığlık var (5. aşama).
-- Aynı 6 bina kalıbı dönerek tekrarlanıyor (3. aşama).
+- Binalar 34 kalıptan gelir ve dönüşümlü aynalanır; 90 binalık şehirde aynı kalıp 2–4 kez geçer. Tabelalı dükkânlar aynalanmaz.
+- Üst katlara çıkılmaz: merdivenler kırık, oyun zemini tek katlı.
+- Kapalı pencereli üst kat duvarı mermiye tek parça katıdır; yalnız patlamayla açılmış odalar gerçekten boştur.
 - Çevre sokağının dış tarafında bina yok. Köşelerde boşluk kalabiliyor.
 - Savaş enkazı eski Ternograd'dan hâlâ seyrek ve rastgele (4. aşama).
 
@@ -55,7 +57,7 @@ Her aşamanın sonunda oyun açılır, testler geçer, görüntüler incelenir, 
 
 - [x] **1. Şehir planı.** 2026-12-25.
 - [ ] **2. Sokaklar (`src/streets.js`).** Kaldırım taşı, sürekli bordür, şerit ve yaya geçidi, rögar, oluk suyu, daha çok direk ve kablo. Zemin malzemesinde kent dalı; eski haritanın renkleri bozulmamalı.
-- [ ] **3. Binalar.** Panel blok, köşe ve L biçimli apartman, dükkân, ev. Uzakta sade model.
+- [x] **3. Binalar (`src/city.js`).** 2026-12-25. Panel blok, bitişik apartman, köşe ve L, dükkân, ev, avlu yapısı. Açık odalar, moloz, uzakta sade model.
 - [ ] **4. Savaş izi.** Hasar kümeleri, açık odalar, pusuya düşmüş konvoy, kavşakta tank, barikat.
 - [ ] **5. Nehir.** Rıhtım, büyük köprü, çökmüş köprü, yaya köprüsü. Köprü sayısı azalacak.
 - [ ] **6. Çeşitlilik.** Sekiz karakter, kademeli çıkış, yankı, pus ve kül. En az 5 tohumda tarayıcı doğrulaması.

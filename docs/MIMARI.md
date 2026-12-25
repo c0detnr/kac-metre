@@ -49,6 +49,12 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - Bina `sites` içinde `{x, z, w, d, rot, y}`; `rot` Three.js y dönüşüdür, ön yüz yerel +z. Yerel noktayı `place(s,u,v)`, uzaklığı `boxDistance(s,x,z)` verir.
 - Komşuya taşan duvar `around` üzerinden iki parçaya da eklenir; `t.solids` parçanın bütün katılarını içermelidir.
 
+## src/city.js — `cityKit()`, `addBlock(t, s, palette, { stains, drapes, distant })`, `addWalls(t, s, palette)`
+- `cityKit()[style][n]` kalıptır: `{ main, detail, far, cloth, solids, soots, roofs }`, yerel koordinatta, ön yüz +z. Stil: 0 panel blok, 1 bitişik apartman, 2 dükkânlı apartman, 3 köşe/L (20×15 m), 4 küçük ev, 5 avlu yapısı; ölçüleri `cityplan.js` ile aynı kalmalı.
+- `looks(s, palette, surface)` kalıbı `s.n` sırasından seçer ve aynalar; köşe binası kanadını yola yakın yanına çevirir. Sonuç parçadan bağımsızdır.
+- `far` modeller parçada tek ağda birleşir (`t.far`). Parça 44 m'den uzaksa `t.buildings` yerine o çizilir.
+- `t.roofs` yalnız döşemesi duran alanı içerir; yıkık uç iç mekân sayılmaz. Yeni kalıpta x = 0 geçişi iki kapı arasında boş kalmalı (`city.test.js`).
+
 ## src/covers.js — `createCovers(scene, { onChunk, onTopple })`
 `{ list, add({x, y, z, w, h, material, coarse}) → cover, raycast(from, to) → {cover, point, t} | null, damage(point, radius, power), integrity(cover) → 0..1, remove(cover), update(dt), clear() }`
 - Siper z'sinde x-y düzleminde levhadır; mermi levhayı geçtiği noktada dolu hücreye çarpar ya da delikten geçer. Uzaktaki düşman siperi `coarse: true` (büyük hücre).

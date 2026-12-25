@@ -228,7 +228,7 @@ export function cityPlan({ i0, i1, j0, j1, river, hub, seed }, { noise, level, c
       const at = s => warp([mix(a[0],b[0],s/length), mix(a[1],b[1],s/length)]);
       for (let s=range(3,6); s<length;) {
         let style;
-        do style = pick(block.widths[k] === BOULEVARD ? [0,2,1,3,2,0] : central ? [0,2,1,3,1,2] : [1,2,1,0,4,5]); while (style === last);
+        do style = s<8 && rnd()<.75 ? 3 : pick(block.widths[k] === BOULEVARD ? [0,2,1,3,2,0] : central ? [0,2,1,3,1,2] : [1,2,1,0,4,5]); while (style === last);
         const half = style>3 ? 7 : 10;
         if (s + 2*half > length) break;
         const [x,z] = at(s+half), [px,pz] = at(s+half-1), [qx,qz] = at(s+half+1), l = Math.hypot(qx-px,qz-pz);
