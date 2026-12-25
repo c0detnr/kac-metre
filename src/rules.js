@@ -82,7 +82,7 @@ export const PROP_HP = { barrel: 2, crate: 4, vehicle: 9 };
 // Serbest harita. Hızlar m/sn; hits: yere düşüren isabet.
 export const FREE = { hits: 4, walk: 2.1, jog: 3.9, sprint: 5.4, aim: 2, crouch: 1.6, slide: 1.8, calm: 6, heal: 4 }; // calm: son isabetten sonra toparlanmaya başlama · heal: bir isabetin geçmesi (sn)
 // Yere düşen oyuncu: wait: sıhhiyenin yola çıkması · limit: en geç bu kadar sonra yanında olur · bind: sarma · grace: kalkarken vurulmaz (sn)
-export const DOWN = { wait: [5, 10], limit: 20, bind: 3, grace: 2.5 };
+export const DOWN = { wait: [3, 6], limit: 15, bind: 3, grace: 2.5 };
 export const FUSE = 2; // yere düşen bombanın süresi (sn)
 
 export const lerp = (a, b, k) => a + (b - a) * k;

@@ -406,7 +406,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     for (const e of list) if (e.side === 'ally' && standing(e) && !(e.barred > 0)) { const d = gap(e, me); if (d < near) { near = d; best = e; } }
     if (best) assign(best);
   }
-  /** Kurtarıcının işi: koş, diz çök, sar. */
+  /** Kurtarıcının işi: koş, diz çök, sar. Yolda vurulabilir, sarmaya başlayınca vurulmaz. */
   function treat(e, dt) {
     if (!aid) { settle(e); return hide(e); }
     if (gap(e, me) > AID + 0.3) {
@@ -418,7 +418,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
       if (e.stuck > 0.7) { e.stuck = 0; e.ask = true; if (++e.tries > 2) { e.barred = 6; medic = null; settle(e); hide(e); } } // başka dost denesin
       return;
     }
-    if (!aid.bind) { e.s.setState('crouch'); e.s.tourniquet?.(DOWN.bind); }
+    if (!aid.bind) { e.safe = true; e.s.setState('crouch'); e.s.tourniquet?.(DOWN.bind); }
     e.s.setFacing(Math.atan2(e.z - me.z, me.x - e.x));
     if ((aid.bind += dt) < DOWN.bind) return;
     aid = medic = null; e.safe = false; e.alert = 10; settle(e); hide(e, 0.5);

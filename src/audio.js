@@ -604,7 +604,7 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
     if (!buffer) return;
     const tension = name === 'tension', src = bufferSource(buffer, true), amp = ctx.createGain();
     amp.gain.value = 0;
-    amp.gain.setTargetAtTime(tension ? 0.075 : 0.45, now, tension ? 2.5 : 0.5);
+    amp.gain.setTargetAtTime(tension ? 0.3 : 0.45, now, tension ? 1.2 : 0.5);
     src.connect(amp).connect(out);
     src.onended = () => { src.disconnect(); amp.disconnect(); };
     src.start(now);
@@ -685,7 +685,7 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
       if (Math.abs(g - fireLevel) < 0.004) return;
       fireLevel = g; loops?.fire?.gain.setTargetAtTime(g, ctx.currentTime, 0.4);
     },
-    music: name => music(name),
+    music,
     casing() { play('casing', { gain: 0.09 * rnd(0.6, 1.2), rate: rnd(0.88, 1.2), delay: rnd(0.34, 0.5), pan: rnd(0, 0.35), send: 0, prio: 0 }); },
     reload() { play('reload', { gain: 0.28, rate: rnd(1.12, 1.2), send: 0.03, prio: 3 }); },
     /** Şarjör çıkarken (out) ya da yuvaya otururken: değişim kaydının o parçası. */

@@ -262,7 +262,7 @@ export function createRoam(canvas, hudRoot) {
       vx: 0, vz: 0, speed: 0, steps: soldier.steps, low: false, hold: null, out: 0, heading: yaw, alert: 0,
       cool: 0, streak: 0, bloom: 0, busy: 0, busyWith: null, clicked: false, seated: false, look: 0, looked: false, // look: şarjör ne kadar elde (0..1) · looked: V bırakılmadan yeniden çıkmaz
       yaw, pitch: 0, kickYaw: 0, kickPitch: 0, pose: 0, hole: null, check: 0, blocked: false, onEnemy: false,
-      calm: 0, down: null, grace: 0, torch: false, drones: 1, refit: 0, // calm: son isabetten beri · down: yerde, yardım bekliyor · refit: yeni drona kalan
+      calm: 0, dread: 0, down: null, grace: 0, torch: false, drones: 1, refit: 0, // calm: son isabetten beri · down: yerde, yardım bekliyor · refit: yeni drona kalan
     };
     soldier.setDrone(p.drones); wield();
     render.setHurt(0); render.setSuppress(0); controls.closeSight();
@@ -529,7 +529,7 @@ export function createRoam(canvas, hudRoot) {
   function rise() {
     p.down = null; p.hits = 1; p.calm = 0; p.grace = DOWN.grace; p.low = true;
     me.dead = false; me.state = 'crouch'; me.suppress = 0; soldier.setState('crouch');
-    audio.music(null); controls.reset(); showGuns(); hud.hint(`“Kalk hadi. ${nextMan().name} ben.”`, 4);
+    audio.music(null); p.dread = 0; controls.reset(); showGuns(); hud.hint(`“Kalk hadi. ${nextMan().name} ben.”`, 4);
   }
   function visible(a, b) {
     from.set(a.x, groundY(a.x, a.z) + 1.5, a.z); to.set(b.x, groundY(b.x, b.z) + 1.4, b.z);
@@ -876,6 +876,13 @@ export function createRoam(canvas, hudRoot) {
     threats.shell(me.x + Math.cos(a) * r, me, null, me.z + Math.sin(a) * r);
   }
 
+  /** Gerilim müziği: üstüne kilitlenen dron, yoğun ateş ya da ağır yara. Tehlike geçince 6 sn daha sürer. */
+  function dread(dt) {
+    const danger = me.suppress > 0.5 || p.hits >= FREE.hits - 1 || threats.drones.some((d) => d.prey === me && d.lock > 0 && d.phase !== 'leave' && d.phase !== 'fall');
+    p.dread = clamp(p.dread + (danger ? dt / 0.7 : -dt / 6), 0, 1);
+    if (p.dread === 1) audio.music('tension'); else if (!p.dread) audio.music(null, 4);
+  }
+
   /** Oyuncunun gördüğü düşman haritaya düşer; karede bir askere bakmak yeter. */
   let scan = 0;
   function lookout() {
@@ -907,6 +914,7 @@ export function createRoam(canvas, hudRoot) {
     state.enemies = squad.count('enemy') + arrivals.filter((a) => a.side === 'enemy').length; state.allies = squad.count('ally') + arrivals.filter((a) => a.side === 'ally').length;
     state.drones = threats.drones.length; state.down = me.dead; state.inside = !!me.indoor; if (map.world) state.open = 1 - map.region.echo;
     lookout(); updateCall(dt);
+    if (!p.down && !ghost) dread(dt);
     const event = tempo.update(dt, state);
     if (event) happen(event);
     front.update(dt, mood, practice.dynamic);
