@@ -10,6 +10,7 @@ import { createSoldier } from './soldier.js';
 import { loadAppearance, saveAppearance, appearance } from './appearance.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
+import { createChart } from './chart.js';
 import { createControls, bindInput } from './input.js';
 import { createAtmosphere } from './atmosphere.js';
 import { createFront } from './front.js';
@@ -46,6 +47,7 @@ export function createRoam(canvas, hudRoot) {
   const nextMan = createBag(SOLDIERS), nextGun = createBag(Object.keys(WEAPONS).filter((w) => w !== START_GUN));
   const map = createBridge(scene), { groundY } = map;
   const audio = createAudio(), controls = createControls({ free: true }), hud = createHud(hudRoot, (name, down) => controls.pad(name, down));
+  const chart = createChart(hudRoot, map);
   render.onAim = hud.moveAim;
 
   const me = { x: 0, y: 0, z: 0, yaw: 0, state: 'walk', suppress: 0, dead: false, hitTest: (a, b) => soldier.hitTest(a, b) };
@@ -182,7 +184,7 @@ export function createRoam(canvas, hudRoot) {
   function begin() {
     controls.look.yaw = controls.look.pitch = 0;
     phase = 'play'; clock = 0; hud.card(null);
-    teach('move', 'WASD: yürü. Shift: koş. Space: sipere geç. Sağ tuş: nişan al.', 9);
+    teach('move', 'WASD: yürü. Shift: koş. Space: sipere geç. Sağ tuş: nişan al. M: harita.', 9);
   }
 
   // ---- Öğretme: her yazı bir kez, yapınca söner ----
@@ -324,6 +326,7 @@ export function createRoam(canvas, hudRoot) {
   // ---- Birliklerin mermisi ----
   function squadShot(e, a, b) {
     const enemy = e.side === 'enemy';
+    if (enemy) chart.marks.spot(e);
     from.copy(a);
     const hit = fly(from, b, against(enemy ? 'ally' : 'enemy'), enemy ? ENEMY.power : 0.6);
     fx.tracer(a, b);
@@ -546,6 +549,7 @@ export function createRoam(canvas, hudRoot) {
     for (const name of controls.events.splice(0)) {
       if (name === 'ghost') { toggleGhost(); drift(dt); return; }
       if (name === 'cover') toggleCover();
+      else if (name === 'map') chart.toggle();
       else if (name === 'crouch') { if (!p.hold) p.low = !p.low; }
       else if (name === 'reload') reload();
       else if (name === 'use') use();
@@ -652,8 +656,12 @@ export function createRoam(canvas, hudRoot) {
     p.training = true; p.vx = p.vz = p.speed = 0; p.alert = 0;
     render.clearEffects(); hud.clear(); hud.hint('Serbest kamera. WASD: uç. Space, C: yüksel, alçal. Shift: hızlan. 0: askere dön.', 6);
   }
+  /** Bakanın yeri: uzaktakini gizleme ve harita buna göre. */
+  const seat = () => ghost?.pos ?? me;
   function drift(dt) {
-    if (controls.events.splice(0).includes('ghost')) { toggleGhost(); return; }
+    const asked = controls.events.splice(0);
+    if (asked.includes('map')) chart.toggle();
+    if (asked.includes('ghost')) { toggleGhost(); return; }
     const g = ghost, { x0, x1, z0, z1 } = map.bounds;
     g.yaw += controls.look.yaw; g.pitch = clamp(g.pitch + controls.look.pitch, -1.5, 1.5);
     controls.look.yaw = controls.look.pitch = 0;
@@ -710,6 +718,25 @@ export function createRoam(canvas, hudRoot) {
     if (best) props.drop({ weapon: rnd() < 0.65 ? 'ammo' : nextGun(), x: best.x, z: best.z });
   }
 
+  /** Oyuncunun gördüğü düşman haritaya düşer; karede bir askere bakmak yeter. */
+  let scan = 0;
+  function lookout() {
+    const e = squad.list[scan++ % squad.list.length];
+    if (!e || e.dead || e.side !== 'enemy' || ghost) return;
+    const dx = e.x - me.x, dz = e.z - me.z, d = Math.hypot(dx, dz);
+    if (d < SEEN && ahead(dx, dz) > d * 0.8 && visible(me, e)) chart.marks.spot(e);
+  }
+  const plan = { x: 0, z: 0, yaw: 0, allies: [], shells: threats.shells, drone: null };
+  function updateChart(dt) {
+    const on = phase === 'play';
+    chart.show(on);
+    if (!on) return;
+    plan.x = seat().x; plan.z = seat().z; plan.yaw = ghost ? ghost.yaw : p.yaw; plan.drone = threats.drone;
+    plan.allies.length = 0;
+    for (const e of squad.list) if (!e.dead && e.side === 'ally') plan.allies.push(e);
+    chart.update(dt, plan);
+  }
+
   const state = { contact: false, enemies: 0, allies: 0, wounded: false };
   function updatePlay(dt, now) {
     if (practice.invincible || practice.freeze || practice.ammo || practice.recoil !== 1) p.training = true;
@@ -718,6 +745,7 @@ export function createRoam(canvas, hudRoot) {
     if (arrivals.length) { const a = arrivals.shift(); squad.spawn(a.side, a.x, a.z); }
     state.contact = quiet === 0; quiet += dt;
     state.enemies = squad.count('enemy') + arrivals.filter((a) => a.side === 'enemy').length; state.allies = squad.count('ally') + arrivals.filter((a) => a.side === 'ally').length; state.wounded = p.bleed > 0 || p.hits >= 3;
+    lookout();
     const event = tempo.update(dt, state);
     if (event) happen(event);
     front.update(dt, mood, practice.dynamic);
@@ -785,17 +813,17 @@ export function createRoam(canvas, hudRoot) {
     }
     atmosphere.update(dt, time, soldier, phase === 'play');
     covers.update(dt); fx.update(dt); props.update(dt);
-    const seat = ghost?.pos ?? me; // uzaklığa göre gizleme bakan yere göre
+    const { x: sx, z: sz } = seat();
     for (const s of spots) {
-      const d = Math.hypot(s.x - seat.x, s.z - seat.z);
+      const d = Math.hypot(s.x - sx, s.z - sz);
       s.cover.mesh.visible = d < SEEN; s.cover.mesh.castShadow = d < 13; // eriyen siper gölge geçişinde pahalı
     }
-    for (const c of fallen) c.s.group.visible = Math.hypot(c.x - seat.x, c.z - seat.z) < 30;
-    map.update(dt, time, seat.x, seat.z);
+    for (const c of fallen) c.s.group.visible = Math.hypot(c.x - sx, c.z - sz) < 30;
+    map.update(dt, time, sx, sz);
     render.setShelter(!ghost && map.indoor(me.x, me.z));
     render.update(dt, time, true);
     audio.setFire(fires.reduce((d, f) => (f.end > time ? Math.min(d, Math.hypot(f.x - me.x, f.z - me.z)) : d), Infinity));
-    audio.update(dt); hud.update(dt);
+    audio.update(dt); hud.update(dt); updateChart(dt);
   }
 
   function setPaused(on) {
@@ -813,7 +841,7 @@ export function createRoam(canvas, hudRoot) {
   audio.ready.then(() => { phase = 'title'; clock = 0; hud.card(null); });
 
   return {
-    update, draw: render.render, resize: render.resize, render, reinforce, covers, props, squad, threats, space, nav, spots, me, controls, audio, fx, practice, weather, blast, hurt, reset, begin,
+    update, draw: render.render, resize: render.resize, render, reinforce, covers, props, squad, threats, chart, space, nav, spots, me, controls, audio, fx, practice, weather, blast, hurt, reset, begin,
     front: { ...front, available: () => false }, demo() {},
     customize(data) { uniform = appearance(data); soldier.setAppearance(uniform); return saveAppearance(uniform); },
     equip(weapon) {

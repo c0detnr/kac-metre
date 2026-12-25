@@ -152,6 +152,9 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 ## src/tempo.js (saf) — `createTempo({ rnd })`
 `update(dt, { contact, enemies, allies, wounded }) → olay | null`. Olay: `{ type: 'patrol', count } | { type: 'assault', count } | { type: 'drone' } | { type: 'shell' } | { type: 'ally' } | { type: 'calm' }`. 10 saniye kuralı burada. `spawnPoint(posts, me, clear, rnd)`: 28-60 m uzakta ve görünmeyen doğuş yeri ya da null.
 
+## src/chart.js — `createChart(hudRoot, map)`
+`{ marks: { spot(e), clear() }, toggle(), show(on), update(dt, { x, z, yaw, allies, shells, drone }) }`. Zemini `map.chart` içindeki `river, roads, lane, trench, bridge, ford, sites` çizgilerinden bir kez çizer; yeni harita bu alanı vermeli.
+
 ## Ortak modüllere eklenenler
 - `covers.add({ ..., rot = 0, both = false })`: levha `rot` kadar döner; `both` arka yüzü de çizer. `raycast`, `damage`, `onChunk`, `onTopple` dünya koordinatında kalır.
 - `render.setView({ ..., z = 0, free = false })`. `free: true`: kamera, gölge, yağmur, fişek ve ufuk oyuncunun yerine ve bakışına göre her yönde çalışır. Ek kipler `'walk'` ve `'high'` (ayakta yaslanma). `render.setObstacle(fn)`: `fn(from, to) → 0..1`, kamera duvarın içine girmez.

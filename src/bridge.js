@@ -207,6 +207,11 @@ export function createBridge(scene) {
   return {
     id: 'bridge', name: 'Ternograd köprüsü', bounds: { x0: X0, x1: X1, z0: Z0, z1: Z1 }, start: { x: -33, z: 13.6, yaw: 1.0 },
     groundY, solids, covers, props, indoor,
+    chart: { // asker haritasının çizdiği yerler
+      river: { line: RIVER, half: 6.3 }, roads: ROADS, lane: LANE, trench: TRENCH,
+      bridge: { x: BR.x, z: BR.z, rot: BR.rot, w: BR.half * 2, d: BR.w * 2 }, ford: { x: FORD.x, z: FORD.z, rot: FORD.rot, w: 17, d: FORD.w * 2 },
+      sites: Object.values(SITE).map(([x, z, rot, w, d, open]) => ({ x, z, rot, w, d, open: !!open })),
+    },
     corpseSpots: [[-17.6, 3.2, 0.7], [-9.2, 0.5, 2.2], [9.8, -17.4, 4.0], [-57.4, 19.6, 1.2], [-57.6, -38.2, 5.1], [-6.2, 40.2, 2.9], [27.6, 33.4, 0.4], [44.8, 1.6, 3.6], [19.6, -40.6, 5.6], [55, 12.4, 1.9], [-45.4, -9.0, 4.4]].map(([x, z, rot]) => ({ x, z, rot })),
     loot: [[-54.9, -1], [-42.6, -3.6], [-17.8, 28.4], [-9.6, 28.3], [24.4, -9.6], [19.4, -5.2], [60.5, 18.8], [51.4, 18], [-56.6, -36.2], [-55.7, -44], [1.4, -44], [-44.8, 51], [3.4, -9.3], [52.4, 45.6]].map(([x, z]) => ({ x, z })),
     posts: {
