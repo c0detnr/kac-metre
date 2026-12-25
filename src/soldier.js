@@ -453,7 +453,7 @@ const V = () => new THREE.Vector3();
 const _a = V(), _b = V(), _d = V(), _e = V(), _x = V(), _y = V(), _z = V(), _t = V(), _hit = V(), _bp = V(), _bd = V();
 const H = V(), W = V(), NK = V(), cR = V(), cF = V(), cU = V(), pR = V(), pU = V(), pF = V(), wristT = V(), handDir = V(), _k = V(), _kd = V();
 // Şarjöre bakış, başa göre: göz [ileri, yukarı, yana] (ASIDE: beslemesi silahta kalan pompalı ve RPG'de), şarjörün ortası ve üstünün göze yatması (radyan)
-const EYE = [0.22, 0.15, 0.23], ASIDE = [-0.12, 0.12, 0.42], SHOW = [0.29, -0.16, -0.02], TIP = 0.45;
+const EYE = [0.16, 0.06, 0.40], ASIDE = [-0.12, 0.12, 0.42], SHOW = [0.40, -0.22, 0.10], TIP = 0.45;
 const HT = [V(), V()], HD = [V(), V()];
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _eu = new THREE.Euler();
 const LOW = new Set(['crouch', 'crouchAim', 'blind']); // bu durumlarda dron hareketi sürer
@@ -755,6 +755,11 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
         gunQ.slerp(_q.setFromEuler(_eu.set(0.6, -0.3, -0.6, 'ZYX')), w);
         gunP.lerp(_a.copy(P[N.shR]).add(_b.set(-0.08, -0.2, 0.05)), w);
       }
+      if (ck > 0 && !FEEDS[weapon]?.grip && self.state !== 'lean') { // besleme silahta: her duruşta çömelikteki gibi namlu yukarı, yanı bakışa dönük
+        const w = smooth(0, 0.6, ck), c = POSES.crouch;
+        gunQ.slerp(_q.setFromEuler(_eu.set(0.35, 0, c.ga + 0.24, 'ZYX')), w);
+        gunP.lerp(_a.copy(P[N.shR]).add(_b.set(c.bx + 0.02, c.by + R.dy - 0.05, R.dz - 0.055)), w);
+      }
       if (act === 'tq' || act === 'nade') heldAside = actW; else heldAside *= Math.exp(-10 * dt);
       if (heldAside > 0.002) { // eller başka işte: silah askıda, göğüste çapraz durur
         _q.setFromEuler(_eu.set(0.5, 0.35, -0.85, 'ZYX')); gunQ.slerp(_q, heldAside);
@@ -1032,7 +1037,8 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
   const eyeAt = (out) => { const [x, y, z] = FEEDS[weapon].grip ? EYE : ASIDE; return out.set(P[N.head].x + x, P[N.head].y + y, P[N.head].z + z * eyeSide()); };
   /** Göğsün önünde, göze pencereli yüzü ve üstü dönük duran şarjör. */
   function showPose(p, q) {
-    p.set(Math.min(P[N.head].x + SHOW[0], 0.32), P[N.head].y + SHOW[1], P[N.head].z + SHOW[2] * eyeSide());
+    const wall = self.state === 'lean' || self.state === 'crouch' ? 0.34 : 0.44; // siperde duvar 0,38 m önde
+    p.set(Math.min(P[N.head].x + SHOW[0], wall), P[N.head].y + SHOW[1], P[N.head].z + SHOW[2] * eyeSide());
     _z.subVectors(eyeAt(_x), p).normalize(); _x.set(0, 1, 0).cross(_z).normalize(); _y.crossVectors(_z, _x);
     _d.copy(_y).multiplyScalar(Math.cos(TIP)).addScaledVector(_z, Math.sin(TIP));
     q.setFromRotationMatrix(_m.makeBasis(_x, _d, _z.crossVectors(_x, _d)));
