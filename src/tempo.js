@@ -8,6 +8,7 @@ const FIGHT = [35, 60]; // takviyenin sürdüğü süre (sn)
 const MORE = [7, 11]; // iki takviye arası (sn)
 const HARD = 300; // en sert hâline geliş (sn)
 const FOES = [6, 11], SWARM = [2, 4]; // aynı anda düşman ve havadaki dron, başta ve en sertte
+const MOST = 12; // haritadaki düşman tavanı
 const DRONE = [[9, 14], [4, 8]], SHELL = [[32, 50], [18, 30]]; // iki dron ve iki top arası (sn), başta ve en sertte
 const APART = 3; // top ile dron üst üste binmez (sn)
 
@@ -46,7 +47,10 @@ export function createTempo({ rnd = Math.random } = {}) {
     if (quiet) { if (left > 0) return null; begin(); met = false; return send(room); }
     if (now.contact) return fight > 0 && more <= 0 && room > 0 ? send(room) : null;
     if (met && idle >= LULL && idle < 3.5 && (now.enemies < 2 || fight <= 0)) { quiet = true; left = range(HUSH, rnd); return null; }
-    return idle >= IDLE ? send(room) : null;
+    if (idle < IDLE) return null;
+    if (now.enemies < MOST) return send(room);
+    drone = Math.min(drone, 0); // uzakta kalanlar tavanı doldurduysa sessizliği piyade değil dron bozar
+    return null;
   }
   return { update };
 }

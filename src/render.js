@@ -1,3 +1,4 @@
+import { createPace } from './pace.js';
 import * as THREE from 'three';
 import { createOptic } from './optic.js';
 import { OPTICS } from './rules.js';
@@ -166,9 +167,12 @@ export function createRender(canvas, { torch = false } = {}) {
   let flareAge = FLARE_TIME, flareX = 0, flareY = 0, flareZ = -13;
   let nextBlast = 4, blast = 0, warmed = false, sheltered = false, gloom = 0, ghosting = false;
 
+  const quality = createPace();
+  /** Gerçek kare süresi (ms); yetişmiyorsa iç çözünürlük iner. */
+  function pace(ms) { if (devicePixelRatio > 1 && quality.update(ms)) resize(); }
   function resize() {
     const w = Math.max(1, canvas.clientWidth || innerWidth), h = Math.max(1, canvas.clientHeight || innerHeight);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, quality.ratio));
     renderer.setSize(w, h, false);
     const pw = canvas.width, ph = canvas.height;
     target.setSize(pw, ph);
@@ -532,6 +536,15 @@ export function createRender(canvas, { torch = false } = {}) {
     trauma = Math.max(0, trauma - dt * 1.5);
   }
 
+  /** Gizli ve kadraj dışı her şeyi açılışta bir kez çizer: shader ve gölge türevleri savaşın ortasında derlenip oyunu dondurmasın. */
+  function warm() {
+    const kept = [], lamp = beam?.visible;
+    scene.traverse((o) => { if (!o.isLight) { kept.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; } });
+    // İkişer kez: gölge geçişi türevini bir önceki karenin ışıklarına göre seçer
+    for (const on of beam ? [!lamp, !lamp, lamp, lamp] : [null, null]) { if (beam) beam.visible = on; renderer.render(scene, camera); }
+    for (const [o, visible, culled] of kept) { o.visible = visible; o.frustumCulled = culled; }
+    for (const p of renderer.info.programs) p.usedTimes++; // son kullanıcısı silinince atılıp yeniden derlenmesin
+  }
   function render() {
     finalPass.uniforms.uFade.value = fade;
     basePos.copy(camera.position);
@@ -565,7 +578,7 @@ export function createRender(canvas, { torch = false } = {}) {
 
     renderer.info.reset();
     renderer.setRenderTarget(target);
-    if (!warmed) { renderer.compile(scene, camera); warmed = true; } // kadraj dışındakiler de baştan derlensin, yürürken takılmasın
+    if (!warmed) { warm(); warmed = true; }
     renderer.render(scene, camera);
     if (scoped) {
       // Mercekteki ikinci kamera doğrudan nişan doğrultusunu izler.
@@ -656,7 +669,7 @@ export function createRender(canvas, { torch = false } = {}) {
     },
     /** Ekrandaki nişangâh ya da null; doluyken oyun askeri gizlemeli (hızlı dönüşte namlusu kadraja girer). */
     get scoped() { return scoped; },
-    renderer, scene, camera, setView, setPeek, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade, setShelter, setTorch,
+    renderer, scene, camera, pace, setView, setPeek, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade, setShelter, setTorch,
   };
   return api;
 }

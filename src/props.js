@@ -133,6 +133,7 @@ function gun(kind) {
   const y = 0.222 - g.boundingBox.min.y, z = -(g.boundingBox.min.z + g.boundingBox.max.z) / 2;
   g.translate(0, y, z);
   const place = new THREE.Matrix4().makeTranslation(0, y, z).multiply(new THREE.Matrix4().makeRotationX(-0.6)).multiply(new THREE.Matrix4().makeTranslation(x, 0, 0));
+  if (!w.seat) return g; // RPG'de nişangâh yok
   const s = new Mesher(0.75);
   buildRail(s, kind, 0);
   const dot = new Mesher(.75);

@@ -7,19 +7,20 @@ Bu belge web sürümünü anlatır. Godot sürümünün güncel kapsamı [Godot 
 **Tek cümle:** Siperin eriyor, karşıdan geliyorlar, ne kadar dayanırsın?
 Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgusal. Bayrak yalnızca oyuncunun görünümünü değiştirir.
 
-**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 5 dron, F sar, E al, V basılı şarjöre bak, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 5 dron, E düşen bombayı geri at, 1/2 ya da tekerlek M416 ve RPG, V basılı şarjöre bak, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
 
-**Mühimmat (serbest harita):** ekranda mermi sayısı yoktur.
+**Silah ve mühimmat (serbest harita):** elde M416, sırtta nişangâhsız RPG; başka silah ve ganimet yok. Yedek şarjör ve roket sınırsız, ekranda mermi sayısı yok, tutukluk yok.
 - **V basılı:** asker şarjörü çıkarıp pencereli yüzünü gösterir (0,45 sn), bırakınca aynısını takar (0,4 sn). Makinelide kutu elde, pompalıda fişekler ve RPG'de roket silahın üstünde görünür. Yedekler yelekte ve kemerde durur, yalnız eldeki silahınkiler görünür.
-- **R:** önce tutukluğu açar, sonra en dolu yedeği takar. Yarım şarjör yeleğe döner ve kendi sayısını korur, boşalan yere düşer. Yarımlar birleşmez. Yeni şarjör yuvaya oturmadan kesilirse eskisi kalır.
+- **R:** dolu şarjör takar. Yeni şarjör yuvaya oturmadan kesilirse eskisi kalır.
 - Boş silah kendiliğinden dolmaz ve değişmez, tetik boş ses verir. İncelerken ateşe basılırsa önce şarjör oturur; tuş hâlâ basılıysa ateş edilir.
-- Yelek en çok 6 şarjör, 3 makineli kutusu, 32 fişek ya da 3 roket alır.
 
-**Dron (5):** çömelip 1,8 sn'de kaldırırsın, 20 sn uçar. Fare yön, W/S hız, sol tuş ya da çarpma patlatır, 5 bırakır. Bedenin yerinde kalır, vurulursa yayın kopar. Başta 1, en çok 2; 8 öldürmede bir ya da yerden. [Ayrıntı](DRON.md)
+**Dron (5):** çömelip 1,8 sn'de kaldırırsın, 20 sn uçar. Fare yön, W/S hız, sol tuş ya da çarpma patlatır, 5 bırakır. Bedenin yerinde kalır, vurulursa yayın kopar. Sayısı sınırsız: patladıktan ya da bırakıldıktan 5 sn sonra yenisi sırtında. [Ayrıntı](DRON.md)
 
 **Serbest haritada korku ve duygu**
 - **Karanlık iç mekân:** çatı altında ortam kararır, dışarının sesi boğulur, betonda ayak sesi ve damla duyulur. Fenersiz oyuncuyu düşman en çok 12 m'den görür; ateş edince 1,5 sn görünür olur. T feneri yakar, düşmanın görüşü 15 m uzar.
-- **Yaralı dost:** başından vurulmayan dostların çoğu yere düşer, 38-55 sn dayanır. Yanında F'yi 3 sn basılı tut: kalkar, savaşa döner. E sürükler ya da bırakır; sürüklerken ateş edilmez. Sarılmazsa ölür.
+- **Yerde kalma:** 4 isabette düşersin, kıpırdayamazsın, savaş sürer. 5-10 sn sonra bir dost gelip 3 sn'de kaldırır; gelen vurulursa başkası gelir, en geç 20 sn'de kurtulursun. Aynı yerde, aynı silahlarla kalkarsın, 2,5 sn vurulmazsın. Bandaj ve kanama yok; 6 sn vurulmazsan sağlık yavaşça toparlanır.
+- **Gök:** aynı anda 2, zamanla 4 düşman dronu. Dalan dron sana ya da dostuna çakılır, son anda yana kaçılır; bombacı tepeden bırakır; keşif dronu yerini bildirir ve yakınına top düşer. Vur ya da çatı altına gir.
+- **Baskı:** aynı anda en çok 4 düşman sana ateş eder, arada 2-4 sn'lik çıkma fırsatı verir.
 - **Ölünün telefonu:** en erken 2,5 dk sonra, çatışma dinince yakındaki bir ölünün yanında çalar. Ekranda “Annem” yazar, açan olmaz. Sonraki en erken 8 dk sonra.
 - **Patlamadan sonra sessizlik:** yakına düşen top mermisinden sonra kulak çınlar, toz kalkar, 35 m içindeki askerler siner. 5 sn sonra uzaktan biri bağırır. En çok 25 sn'de bir.
 

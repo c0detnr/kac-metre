@@ -17,7 +17,7 @@ Durum: 2026-12-25, serbest haritada (`src/roam.js`) çalışıyor. Tuş **5**. U
 - Hedefin yüzü son anda net görünür. Skor yazısı çıkmaz.
 
 ## Sayılar
-Başta 1, en çok 2 dron. Yenisi ganimetten ya da 8 öldürmede bir. Patlama düşman dronunun bombasından biraz geniş (`BLASTS.fpv`).
+Sınırsız. Patladıktan ya da bırakıldıktan 5 sn sonra yenisi sırtında. Patlama düşman dronunun bombasından biraz geniş (`BLASTS.fpv`).
 
 ## Sonraya
 Keşif dronu, bomba bırakan dron, sinyal kesici, telefon kontrolü.

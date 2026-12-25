@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { createRender } from './render.js';
 import { createBridge } from './bridge.js';
 import { createLandscape } from './landscape.js';
+import { addFlames, addSmoke } from './ruins.js';
 import { cell, HALF } from './geography.js';
 import { createProps } from './props.js';
 import { createCovers } from './covers.js';
@@ -1020,7 +1021,16 @@ export function createRoam(canvas, hudRoot) {
     onLock(locked) { setPaused(!locked); }, // Esc oyunu durdurur
   });
   // Shader'lar siyah ekranda derlenir; fenerli ve fenersiz hâlleri ayrıdır
+  // Savaş ortasında ilk kez gelecekler (her siper türü, iki taraf, alev, duman) örnek olarak hazır bulunur, sonra kalkar.
+  const samples = new THREE.Group(), under = -60;
+  const blocks = ['wood', 'sandbag', 'concrete', 'log', 'metal', 'trunk'].map((material) => covers.add({ x: me.x, y: under, z: me.z, w: 1, h: 1, material, both: true }));
+  const crowd = ['enemy', 'ally'].map((side) => createSoldier({ side, seed: 3, groundY: () => under }));
+  addSmoke(samples, [[0, under, 0, 1, 1, 1]], { value: 0 }); addFlames(samples, [[0, under, 0, 1, 1, 1]], { value: 0 });
+  scene.add(samples, ...crowd.map((s) => s.group));
   render.setTorch(eye, look); render.render(); render.setTorch(null); render.render();
+  for (const b of blocks) covers.remove(b);
+  for (const s of crowd) s.dispose();
+  scene.remove(samples); samples.children.forEach((o) => { o.geometry.dispose(); o.material.dispose(); });
   audio.ready.then(() => { phase = 'title'; clock = 0; hud.card(null); });
 
   return {

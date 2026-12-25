@@ -1,6 +1,6 @@
 # Kaç Metre | Sonsuz açık dünya
 
-25 Aralık 2026 · Three.js serbest oyun için tasarım planı. Henüz uygulanmadı. Süreler, tuşlar ve mesafeler ilk deneme önerileridir.
+25 Aralık 2026 · Three.js serbest oyun için tasarım planı. Uygulananlar [DURUM](DURUM.md) içinde. Kullanıcı kararı: yedek mühimmat ve dron sınırsız, ganimet, bandaj ve tutukluk yok; aşağıda bununla çelişen satırlar geçersiz.
 
 ## Oyuncunun seçimleri
 

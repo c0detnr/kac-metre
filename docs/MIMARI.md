@@ -64,7 +64,7 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - `ready`: bütün sesler çözülünce biten Promise, hata vermez. Oyun ilk dokunuşu bundan sonra kabul etmeli. `ready` ve `unlock` tamamlanmadan her çağrı sessizce geçer; o sırada alınan `drone()` da sessiz kalır.
 - Eklenenler: `shot(who, x, z, weapon)`, `impact(material, x, z)`, `explosion(x, size, z)`; `flyby, collapse, bodyfall, flare, scream` isteğe bağlı ikinci `z` alır (oyuncuya göre derinlik, işareti önemsiz). `weapon` olarak `'aug' | 'sniper'` de geçer. Yeni: `bolt()` (sniper sürgüsü, ~1 sn), `attach()` (nişangâh takma), `goggles()` (gözlük takma), `feed(signal | null)` (yayın cızırtısı, null kapatır; açıkken dünya boğuk duyulur),  `swap()`, `jam()`, `clearJam()` (~1,1 sn), `tourniquet()` (~2,2 sn), `headshot(x, z)`, `treeFall(x, z)`, `pickup()`, `thunder()`, `setWeather(weather)`, `setFire(dist | Infinity)`.
 - `x` oyuncuya göre metredir: pan, mesafe kısılması ve gecikmesi buradan. `explosion.size` 1 = top mermisi, 0.4 = dron bombası.
-- `whistle(x, duration)` patlamadan hemen önce kesilir; `explosion` çağrısını `duration` sonunda oyun yapar. `flyby` yakından geçen mermidir, `impact` onu kendiliğinden çalmaz.
+- `whistle(x, duration)` patlamadan hemen önce kesilir; `explosion` çağrısını `duration` sonunda oyun yapar. Kaydı `node tools/incoming.mjs` üretir (yırtılan hava, perdeli ıslık değil). `flyby` yakından geçen mermidir, `impact` onu kendiliğinden çalmaz.
 - `breath` ve `setHurt` durumdur, değişince çağırmak yeter; kalp atışı ikisinden doğar. `update` her karede çağrılır.
 - Oyun sırasında müzik başlamaz. Müzik örnekleri ses deneme sayfasında kullanılabilir. P paneli açılınca ses bağlamı da durur.
 - `sounds/` dosyalarını `node tools/sounds.mjs` ElevenLabs ile üretir (var olanı atlar, yeniden üretmek için dosyayı sil); seviye ve kırpma yüklenirken yapılır.
@@ -147,7 +147,7 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `me = { x, y, z, yaw, state, dead, hitTest }`. `e = { side, x, y, z, s, dead, target }`, `target = { e, hitTest }`.
 - `onShot(e, from, to) → bool` ışını yürütür ve vurduğunu söyler. `toss(from, x, z)` el bombası.
 - `hear(x, z, side = 'ally')`: silah sesi, karşı taraf o yöne yönelir. `dead`: cesetler. `setSight(metre)`. Asker doğurmak ~7 ms, karede bir tane.
-- Yaralı dost: `phase: 'crawl'` ve `saved: true`. `wounded(x, z, reach) → e | null`, `mend(e)` ayağa kaldırır. Oyun `e.drag`'ı tutarken `true` yapar ve askeri kendisi taşır; sararken her karede `e.bound = true` yazar, kan durur. `timer / span` kalan ömür oranıdır.
+- `rescue(left)`: dostlar yerdeki oyuncuya koşar ve sarar, `left` saniyede yetişemezlerse biri yanında belirir. `aiding` bitince false, `binding` sarılırken true.
 - `me.lit` (fener) görüşü 15 m uzatır, `me.dark` (fenersiz çatı altı) 12 m'ye indirir.
 - `sound` ses modülünün dünya koordinatı alan hâlidir: `shot(who, x, z, weapon)`, `scream(x, z)`, `bodyfall(x, z)`, `headshot(x, z)`.
 
@@ -155,17 +155,18 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 
 ## src/drone.js (saf) — `createFlight({ space, groundY, bounds, from, yaw })`
 `{ x, y, z, yaw, pitch, roll, speed, battery, signal, hp, rising, dead, hurt(damage) → düştü mü, update(dt, turn, tilt, gas, body) → null | 'hit' | 'lost' }`. Önce dikine kalkar, siperi aşar. Akış `roam.js` içinde: `fpv.stage` = `prep → air → static → back`. `ground()` her aşamayı keser.
-- `createThreats({ ..., space })`: verilirse düşman dronu duvar ve çatının üstünden dolaşır, bomba çatıda patlar. Eski oyun vermez.
+- `createThreats({ ..., space })`: verilirse düşman dronu duvar ve çatının üstünden dolaşır, bomba çatıda patlar. Eski oyun vermez. `max` (1) aynı anda havadaki dron; `sendDrone(player, kind = 'bomb', prey = player) → bool`; `drones[i].target` ışın hedefi, `hit(damage, drone) → düştü mü`; keşif dronu görünce `onSpot()`.
 
 ## src/tempo.js (saf) — `createTempo({ rnd })`
-`update(dt, { contact, enemies, allies, wounded }) → olay | null`. Olay: `{ type: 'patrol', count } | { type: 'assault', count } | { type: 'drone' } | { type: 'shell' } | { type: 'ally' } | { type: 'calm' }`. 10 saniye kuralı burada. `spawnPoint(posts, me, clear, rnd)`: 28-60 m uzakta ve görünmeyen doğuş yeri ya da null.
+`update(dt, { contact, enemies, allies, drones, down, open }) → olay | null`. Olay: `{ type: 'patrol', count } | { type: 'assault', count } | { type: 'drone', kind: 'dive' | 'bomb' | 'scout' } | { type: 'shell' } | { type: 'ally' }`. `open`: 0 sık bina, 1 açık arazi. 10 saniye kuralı burada. `spawnPoint(posts, me, clear, rnd)`: 28-60 m uzakta ve görünmeyen doğuş yeri ya da null.
 
 ## src/chart.js — `createChart(hudRoot, map)`
-`{ marks: { spot(e), clear() }, toggle(), show(on), update(dt, { x, z, yaw, allies, shells, drone }) }`. Zemini `map.chart` içindeki `river, roads, lane, trench, bridge, ford, sites` çizgilerinden bir kez çizer; yeni harita bu alanı vermeli.
+`{ marks: { spot(e), clear() }, toggle(), show(on), update(dt, { x, z, yaw, allies, shells, drones }) }`. Zemini `map.chart` içindeki `river, roads, lane, trench, bridge, ford, sites` çizgilerinden bir kez çizer; yeni harita bu alanı vermeli.
 
 ## Ortak modüllere eklenenler
 - `covers.add({ ..., rot = 0, both = false })`: levha `rot` kadar döner; `both` arka yüzü de çizer. `raycast`, `damage`, `onChunk`, `onTopple` dünya koordinatında kalır.
 - `render.setView({ ..., z = 0, free = false })`. `free: true`: kamera, gölge, yağmur, fişek ve ufuk oyuncunun yerine ve bakışına göre her yönde çalışır. Ek kipler `'walk'` ve `'high'` (ayakta yaslanma). `render.setObstacle(fn)`: `fn(from, to) → 0..1`, kamera duvarın içine girmez.
+- `render.pace(ms)`: gerçek kare süresi. 20 ms üstünde iç çözünürlük 1,5'ten 1'e kademeli iner, 30 sn rahat giderse bir kademe çıkar (`src/pace.js`). Ekran yazıları etkilenmez.
 - `render.flare(x, z)` ve `render.horizon(x, power, z)` serbest kipte dünya konumu ister. `onDistant(dx, güç)` içindeki `dx` bakışın sağına uzaklıktır. `setObstacle` karede üç kez sorulur.
 - `soldier.setState`: ek durumlar `'walk'` (ayakta, silah göğüste, düşük hızda yürüyüş), `'lean'` (yüksek sipere sırt ya da omuz vererek ayakta bekleme). `'aim'` durumunda her yöne yürünür, ayaklar kaymaz.
 - Koşu: adım boyu hızla uzar (5,4 m/sn'de 1,75 m, dakikada ~185 adım). `soldier.steps` her ayak basışında bir artar, adım sesi onu izler. Tempo ve bacak açısı sınırları testlidir.
@@ -177,7 +178,7 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `createAtmosphere`: `me.z` okunur, yoksa 0.
 
 ### Fiziksel mühimmat (yalnız serbest harita açar, eski oyun değişmez)
-- `rules.js`: `createLoadout({ magazines: true })` silaha `reserve` yerine `spares` verir: yedek şarjörlerin mermi sayıları, en dolusu başta, boşlar atılır, `WEAPONS[k].vest` ile sınırlı. `loose: true` silahlar (pompalı, RPG) tek tek dolar, `reserve` kullanır. Ek: `left(slot)`, `issue(weapon)`, `load()`; okunur: `next`, `canLoad`. Süreler `CHECK`.
+- `rules.js`: `createLoadout({ endless: true })`: M416 ve RPG, yedek sonsuz. `canLoad`, `load()`; eski oyun için `issue(weapon)`, `take`, `refill`. `sight` RPG'de null. Süreler `CHECK`, yerde kalma `DOWN`.
 - `rifle.js`: `buildRifle` = silah + `buildMag(m, kind, bone, clear)`. `FEEDS[k]` fişek yerlerini, takipçiyi, pencereyi ve tutuş noktasını verir; `n` şarjör kapasitesiyle aynı olmalı (testli). `grip` yoksa besleme silahta kalır.
 - `soldier.setAmmo(mag, yedek)` oyuncunun şarjörünü ve yeleğini doldurur; çağrılmazsa asker eskisi gibi görünür. `inspect(0..1)` şarjörü çıkarır, `peek(eye, focus)` bakış noktalarını yazar. `reload(süre, { from, rounds, keep })`: `from` başlangıç oranı, `rounds` yeni şarjör, `keep` eskisi yeleğe döner. Oran `SEAT` olunca `rules` tarafında da `load()` çağır.
 - `render.setPeek(0..1, eye, focus)` kamerayı omuzdan ele indirir. O sırada `aimRay` omuz ışınını vermeye devam eder.

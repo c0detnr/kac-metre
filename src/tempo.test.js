@@ -44,6 +44,10 @@ test('gök piyadeden bağımsız: üç tür dron ve top, üst üste binmez, sın
   assert.deepEqual([...kinds].sort(), ['bomb', 'dive', 'scout', 'shell']);
 });
 
+test('temas kurulmasa da düşman birikip 12\'yi aşmaz', () => {
+  for (let seed = 1; seed <= 10; seed++) assert.ok(play(seed, { travel: 1e9, life: 1e9 }).most <= 12);
+});
+
 test('yerdeki oyuncuya gökten bir şey gelmez; açık arazide dron, şehirde piyade fazladır', () => {
   const tally = (o) => { let drones = 0, foes = 0; for (let seed = 1; seed <= 8; seed++) for (const e of play(seed, { seconds: 400, life: 30, ...o }).log) { if (e.type === 'drone') drones++; foes += e.count ?? 0; } return { drones, foes }; };
   assert.equal(tally({ down: true }).drones, 0);

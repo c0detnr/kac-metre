@@ -19,6 +19,7 @@ try {
   const loop = (now) => {
     frame = requestAnimationFrame(loop);
     const dt = Math.min(STEP, Math.max(0, (now - last) / 1000));
+    const ms = now - last;
     last = now;
     if (wardrobe.active) {
       wardrobe.draw();
@@ -28,6 +29,7 @@ try {
     if (!game.held && !tuning) game.update(dt);
     intro.hidden = game.phase !== 'title' || tuning; // test sayfası kareyi dondurabilir
     game.draw();
+    if (game.phase === 'play') game.render.pace(ms);
   };
   const run = () => {
     cancelAnimationFrame(frame);
