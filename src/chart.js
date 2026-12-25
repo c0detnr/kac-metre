@@ -4,6 +4,8 @@ const PX = 7, PAD = 14; // taban çizimi: metre başına piksel, sınırın dı�
 const RANGE = 45, SIZE = 172; // küçük haritada görülen yarıçap (m) ve kenar (px)
 const FADE = 3; // düşman işaretinin ömrü (sn)
 const STEP = 1 / 30;
+const AIR = { cells: 10, px: 1, size: 330, range: 250 }; // uçaktan bakılan harita: parça, piksel/m, kenar (px), görülen yarıçap (m)
+const TINT = { city: '#6d5a4a', river: '#3c5358', town: '#7a6238', station: '#55506a', works: '#7a4a35', pine: '#36492f', farm: '#75743c', trench: '#5b4f3f' };
 const INK = { paper: '#4a4735', stain: '30,26,18', water: '#20282a', shore: '#15191a', road: '#6b6550', house: '#201e18', roof: '#35322a', line: '#1a1812', me: '#e9e3d0', ally: '#8fa9b4', foe: '#b8402e', danger: '#d98a4e' };
 
 /** Düşman işareti: ateş edince ya da görülünce son yerinde yanar, sonra silinir. */
@@ -18,17 +20,18 @@ export function createMarks(life = FADE) {
   };
 }
 
-function district(world,i,j) {
-  const chart = { rivers:[], roads:[], rails:[], crossings:[], trenches:[], sites:[], labels:[] };
-  for (let b=j-3;b<=j+3;b++) for (let a=i-3;a<=i+3;a++) {
+function district(world,i,j,n=3) {
+  const chart = { tints:[], rivers:[], roads:[], rails:[], crossings:[], trenches:[], sites:[], labels:[] };
+  for (let b=j-n;b<=j+n;b++) for (let a=i-n;a<=i+n;a++) {
     const p = world.plan(a,b);
+    if (n>3) chart.tints.push([p.x,p.z,TINT[p.type]]);
     if (p.river) { chart.rivers.push({line:p.river,half:p.half(p.z)}); if (p.crossing) chart.crossings.push(p.crossing); }
     chart.roads.push(...p.roads); chart.sites.push(...p.sites); chart.rails.push(...p.rails);
     if (p.trench.length) chart.trenches.push(p.trench);
     const name = world.label(a,b); // yan yana aynı adı bir kez yaz
     if (world.label(a-1,b)!==name && (!p.city || world.label(a,b-1)!==name)) chart.labels.push([p.x,p.z,name]);
   }
-  return { chart, bounds:{x0:(i-3)*TILE, x1:(i+3)*TILE, z0:(j-3)*TILE,z1:(j+3)*TILE} };
+  return { chart, bounds:{x0:(i-n)*TILE, x1:(i+n)*TILE, z0:(j-n)*TILE,z1:(j+n)*TILE} };
 }
 function drawBase({ bounds: { x0, x1, z0, z1 }, chart }, PX=7) {
   const c = document.createElement('canvas'), g = c.getContext('2d');
@@ -43,6 +46,7 @@ function drawBase({ bounds: { x0, x1, z0, z1 }, chart }, PX=7) {
   }
   g.setTransform(PX, 0, 0, PX, (PAD - x0) * PX, (PAD - z0) * PX); // buradan sonrası metre
   g.lineCap = g.lineJoin = 'round';
+  g.globalAlpha = .55; for (const [x,z,color] of chart.tints ?? []) { g.fillStyle = color; g.fillRect(x-TILE/2,z-TILE/2,TILE,TILE); } g.globalAlpha = 1;
   const path = (line) => { g.beginPath(); line.forEach(([x, z], i) => (i ? g.lineTo(x, z) : g.moveTo(x, z))); };
   const stroke = (line, width, color) => { path(line); g.lineWidth = width; g.strokeStyle = color; g.stroke(); };
   const box = ({ x, z, rot, w, d }, fn) => { g.save(); g.translate(x, z); g.rotate(-rot); fn(w, d); g.restore(); };
@@ -82,38 +86,45 @@ function drawBase({ bounds: { x0, x1, z0, z1 }, chart }, PX=7) {
 export function createChart(root, map) {
   const box = document.createElement('div'), canvas = document.createElement('canvas'), g = canvas.getContext('2d');
   box.className = 'chart'; box.append(canvas); root.append(box);
-  const marks = createMarks(), px = map.world ? 3 : PX;
+  const marks = createMarks(), ink = map.world ? 3 : PX;
   let { x0, x1, z0, z1 } = map.bounds, base, page, seed;
+  let air = null; // uçaktayken geniş harita: bir kez çizilir
   function center(x,z) {
+    if (air && Math.max(Math.abs(x-(x0+x1)/2),Math.abs(z-(z0+z1)/2)) < (AIR.cells+.5)*TILE-AIR.range) return;
+    if (air) return spread(x,z);
     if (base && (!map.world || (map.seed===seed && cell(x)===cell((x0+x1)/2) && cell(z)===cell((z0+z1)/2)))) return;
     page = map.world ? district(map.world,cell(x),cell(z)) : map;
     ({ x0, x1, z0, z1 } = page.bounds);
-    seed = map.seed; base = drawBase(page,px);
+    seed = map.seed; base = drawBase(page,ink);
   }
+  function spread(x,z) { air = page = district(map.world,cell(x),cell(z),AIR.cells); ({ x0, x1, z0, z1 } = air.bounds); base = drawBase(air,AIR.px); }
   center(map.start.x,map.start.z);
   let big = false, wait = 0, time = 0, size = 0, tall = 0;
 
   function resize() {
     const wide = x1 - x0 + PAD * 2, high = z1 - z0 + PAD * 2, k = Math.min(innerWidth * 0.8 / wide, innerHeight * 0.8 / high), dpr = Math.min(devicePixelRatio, 2);
-    size = big ? Math.round(wide * k) : SIZE; tall = big ? Math.round(high * k) : SIZE;
+    size = air ? AIR.size : big ? Math.round(wide * k) : SIZE; tall = air ? AIR.size : big ? Math.round(high * k) : SIZE;
     canvas.width = size * dpr; canvas.height = tall * dpr; canvas.style.width = `${size}px`; canvas.style.height = `${tall}px`;
     box.classList.toggle('big', big); wait = 0;
   }
 
   function draw(view) {
     center(view.x,view.z);
-    const scale = big ? size / (map.world ? TILE*5 : x1 - x0 + PAD * 2) : size / 2 / RANGE, turn = big ? 0 : -view.yaw, dpr = canvas.width / size;
+    const px = air ? AIR.px : ink, scale = air ? size / 2 / AIR.range : big ? size / (map.world ? TILE*5 : x1 - x0 + PAD * 2) : size / 2 / RANGE, turn = big || air ? 0 : -view.yaw, dpr = canvas.width / size;
     const mx = big && !map.world ? (x0 + x1) / 2 : view.x, mz = big && !map.world ? (z0 + z1) / 2 : view.z, sin = Math.sin(turn), cos = Math.cos(turn), half = size / 2, mid = tall / 2;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.fillStyle = INK.paper; g.fillRect(0, 0, size, tall);
     g.save(); g.translate(half, mid); g.rotate(turn); g.scale(scale / px, scale / px);
     g.drawImage(base, (x0 - PAD - mx) * px, (z0 - PAD - mz) * px); g.restore();
-    if (big && map.world) {
+    if ((big || air) && map.world) {
+      const taken = [];
       g.textAlign='center'; g.font='italic 12px Georgia, serif'; g.lineWidth=2.5;
       g.strokeStyle='#26251e'; g.fillStyle='#d0c4a3';
       for (const [x,z,label] of page.chart.labels) {
         const u=half+(x-mx)*scale, v=mid+(z-mz-9)*scale;
         if (u<40 || u>size-40 || v<20 || v>tall-15) continue;
+        if (air && taken.some(([a,b]) => Math.abs(a-u)<78 && Math.abs(b-v)<17)) continue;
+        taken.push([u,v]);
         g.strokeText(label,u,v); g.fillText(label,u,v);
       }
     }
@@ -127,6 +138,8 @@ export function createChart(root, map) {
     };
     g.lineCap = 'round';
     const zoom = big ? 1.5 : 1;
+    if (view.reach) at(view.reach.x, view.reach.z, false, () => { g.strokeStyle = INK.me; g.lineWidth = 1.6; g.setLineDash([5, 4]); g.beginPath(); g.arc(0, 0, view.reach.r * scale, 0, 7); g.stroke(); g.setLineDash([]); });
+    if (view.landing) at(view.landing.x, view.landing.z, true, () => { g.strokeStyle = INK.me; g.lineWidth = 2.4; g.beginPath(); g.moveTo(-6, -6); g.lineTo(6, 6); g.moveTo(6, -6); g.lineTo(-6, 6); g.stroke(); });
     g.fillStyle = INK.ally;
     for (const a of view.allies) at(a.x, a.z, false, () => { g.beginPath(); g.arc(0, 0, 2.6 * zoom, 0, 7); g.fill(); });
     g.strokeStyle = INK.foe; g.lineWidth = 2.1 * zoom;
@@ -135,11 +148,11 @@ export function createChart(root, map) {
     for (const s of view.shells) if (s.heard) at(s.x, s.z, true, () => { g.globalAlpha = 0.55 + 0.45 * Math.sin(time * 22); g.beginPath(); g.arc(0, 0, 4 * scale / 1.9, 0, 7); g.stroke(); });
     for (const d of view.drones) at(d.x, d.z, true, () => { const r = 4.4 * zoom; g.beginPath(); g.moveTo(0, r); g.lineTo(-r, -r * 0.8); g.lineTo(r, -r * 0.8); g.fill(); });
     at(view.x, view.z, true, () => { // oyuncu: bakışa dönük ok
-      g.rotate(big ? view.yaw : 0); const r = 5.6 * zoom;
+      g.rotate(big || air ? view.yaw : 0); const r = 5.6 * zoom;
       g.fillStyle = INK.me; g.strokeStyle = '#0c0c0a'; g.lineWidth = 1.4;
       g.beginPath(); g.moveTo(0, -r); g.lineTo(r * 0.68, r * 0.8); g.lineTo(0, r * 0.38); g.lineTo(-r * 0.68, r * 0.8); g.closePath(); g.stroke(); g.fill();
     });
-    const nx = Math.sin(turn), nz = -Math.cos(turn), k = big ? mid - 14 : (half - 12) / Math.max(Math.abs(nx), Math.abs(nz)); // kuzey
+    const nx = Math.sin(turn), nz = -Math.cos(turn), k = big || air ? mid - 14 : (half - 12) / Math.max(Math.abs(nx), Math.abs(nz)); // kuzey
     g.fillStyle = INK.me; g.globalAlpha = 0.85; g.font = `600 ${11 * zoom}px Spectral, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('K', half + nx * k, mid + nz * k); g.globalAlpha = 1;
   }
@@ -147,7 +160,14 @@ export function createChart(root, map) {
   resize(); addEventListener('resize', resize);
   return {
     marks,
-    toggle() { big = !big; resize(); },
+    toggle() { if (air) return; big = !big; resize(); },
+    /** Uçakta ve paraşütte: bölge renkleri ve adlarıyla geniş harita. */
+    wide(on, x, z) {
+      if (on === !!air || !map.world) return;
+      if (on) { big = false; spread(x,z); }
+      else air = base = null;
+      resize();
+    },
     get big() { return big; },
     show(on) { box.classList.toggle('on', on); root.classList.toggle('charted', on && !big); if (!on && big) this.toggle(); },
     update(dt, view) { time += dt; marks.update(dt); if ((wait -= dt) > 0) return; wait = STEP; draw(view); },

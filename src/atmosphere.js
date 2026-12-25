@@ -1,38 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildDrone } from './threats.js';
+import { createJet } from './jet.js';
 
 const rand = THREE.MathUtils.randFloat;
 const tau = 2 * Math.PI;
-
-function helicopter() {
-  const group = new THREE.Group();
-  const paint = new THREE.MeshBasicMaterial({color:0x252827, fog:false});
-  const body = [
-    new THREE.SphereGeometry(1,14,9).scale(3.7,1.38,1.28),
-    new THREE.SphereGeometry(1,10,6).scale(1.85,.57,1.03).translate(-.65,1,0),
-    new THREE.CylinderGeometry(.22,.77,6,9).rotateZ(1.45).translate(-5.1,.38,0),
-    new THREE.BoxGeometry(.87,2.2,.16).rotateZ(.36).translate(-8,1.44,0),
-    new THREE.BoxGeometry(.83,.11,3.2).translate(-6.8,.81,0),
-    new THREE.BoxGeometry(.16,.8,.16).translate(0,1.65,0),
-  ];
-  for (const side of [-1,1]) {
-    body.push(new THREE.BoxGeometry(1.6,.18,2.1).rotateX(.15*side).translate(-1,0,side*1.86));
-    for (const x of [-1.9,1.8]) {
-      body.push(new THREE.BoxGeometry(.12,.83,.14).translate(x,-1.24,side*.73));
-      body.push(new THREE.CylinderGeometry(.3,.3,.21,9).rotateX(Math.PI/2).translate(x,-1.67,side*.73));
-    }
-  }
-  const shell = new THREE.Mesh(mergeGeometries(body.map(g=>g.toNonIndexed())),paint);
-  const glass = new THREE.Mesh(new THREE.SphereGeometry(1,12,8).scale(1.7,.86,1.12),new THREE.MeshBasicMaterial({color:0x434f54,fog:false}));
-  glass.position.set(2,.32,0);
-  const blades = new THREE.Mesh(mergeGeometries([0,Math.PI/2].map(a=>new THREE.BoxGeometry(14,.065,.24).rotateY(a))), paint);
-  blades.position.y=2;
-  const tail = new THREE.Mesh(new THREE.BoxGeometry(2.6,.13,.085),paint);
-  tail.position.set(-8,1.96,.22);
-  group.add(shell,glass,blades,tail);
-  return { group, spin(dt) { blades.rotation.y+=dt*23; tail.rotation.z+=dt*54; } };
-}
 
 // Her mevzinin küçük parçaları tek çizim grubunda. Dağılım yeni elde değişmez.
 function litter(scene,map) {
@@ -163,11 +135,11 @@ function drift(scene) {
 }
 
 export function createAtmosphere({ scene, map, me, audio, fx, render }) {
-  const heli=helicopter(), scout=buildDrone().group;
+  const jet=createJet(), scout=buildDrone().group;
   const blades=map.coverSpots?.length && grass(scene,map); // ot ve kovanlar eski şeridin ölçüsüne göre dizilir
   const weather=drift(scene);
   if(blades) litter(scene,map);
-  scene.add(heli.group,scout);
+  jet.group.visible=false; scene.add(jet.group,scout);
   const a=new THREE.Vector3(), b=new THREE.Vector3(), UP=new THREE.Vector3(0,1,0), turn=new THREE.Quaternion();
   // o: çıkış yeri ve yönü. Sağa ve ileri uzaklık dünya yerine çevrilir; eski haritada yön hep -z'dir.
   const free=me.yaw!==undefined;
@@ -178,11 +150,11 @@ export function createAtmosphere({ scene, map, me, audio, fx, render }) {
   };
   const pan=p=>(p.x-me.x)*Math.cos(me.yaw??0)+(p.z-(me.z??0))*Math.sin(me.yaw??0);
   const near=origin({}), battle=origin({});
-  let flight, motor, flyIn, nextHeli, burstIn, shots, sign, high, breathIn, dustIn;
+  let flight, motor, flyIn, nextJet, burstIn, shots, sign, high, breathIn, dustIn;
   function clear() {
     motor?.stop(); motor=flight=null;
-    scout.visible=heli.group.visible=false;
-    flyIn=rand(5,12); nextHeli=Math.random()<.46;
+    scout.visible=jet.group.visible=false;
+    flyIn=rand(5,12); nextJet=Math.random()<.46;
     burstIn=rand(.4,2.3); shots=0; breathIn=.35; dustIn=.3;
     blades && blades.clear();
   }
@@ -210,19 +182,19 @@ export function createAtmosphere({ scene, map, me, audio, fx, render }) {
     if(!active) return;
     if(!flight && (flyIn-=dt)<=0) {
       const dir=Math.random()<.5?1:-1;
-      flight={helicopter:nextHeli, dir, start:origin({},.7), age:0};
-      nextHeli=!nextHeli;
-      if(flight.helicopter) audio.rotor(dir); else motor=audio.drone();
+      flight={jet:nextJet, dir, start:origin({},.7), age:0};
+      nextJet=!nextJet;
+      motor=flight.jet ? audio.jet() : audio.drone();
     }
     if(!flight) return;
-    const {helicopter:large,dir,start}=flight, age=flight.age+=dt;
-    const obj=large ? heli.group : scout;
+    const {jet:large,dir,start}=flight, age=flight.age+=dt;
+    const obj=large ? jet.group : scout;
     obj.visible=true;
     if(large) {
-      from(obj.position,start,dir*(age-4)*26,16+Math.sin(age),62-age*2.5);
-      obj.rotation.set(.12,dir>0?-.12:Math.PI+.12,-.045);
+      from(obj.position,start,dir*(age-4)*70,30,58);
+      obj.rotation.set(.03,-dir*Math.PI/2,-dir*.22,'YXZ'); // burun -z
       obj.quaternion.premultiply(turn.setFromAxisAngle(UP,-start.yaw));
-      heli.spin(dt);
+      motor.set(pan(obj.position),Math.hypot(obj.position.x-me.x,obj.position.y-start.y,obj.position.z-(me.z??0)),1);
     } else {
       from(obj.position,start,dir*(age-5)*3,6.3+Math.sin(age)*.35,44-age*6);
       obj.rotation.set(.17,dir*.36,.11*Math.sin(age*2));

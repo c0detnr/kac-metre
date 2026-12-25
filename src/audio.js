@@ -51,7 +51,7 @@ const SOUNDS = {
   whistle: { n: 2, at: 0.1, dur: 3 },
   scream: { n: 2, at: 0.05, dur: 1.4 },
   helmet: { n: 1, loop: 0.42 }, wire: { n: 1, loop: 0.6 },
-  rotor: { n: 1 }, shouts: { n: 1 }, groan: { n: 1 }, gear: { n: 2, at: 0.03 },
+  shouts: { n: 1 }, groan: { n: 1 }, gear: { n: 2, at: 0.03 },
   radio: { n: 1, at: 0.05, dur: 3.2 },
   music_death: { n: 1, loop: 1.2, dur: 8.2, stereo: true }, // kaydın gerisi sessiz
   music_tension: { n: 1, loop: 1.5, stereo: true },
@@ -212,6 +212,7 @@ async function loadBank() {
     }
     bank[name] = { list: ok, last: -1 };
   }));
+  bank.jet = { list: [prepare([filt(noise(3), 'lp', 1500, 0.4)], { loop: 0.5 })], last: -1 }; // kayıt yok: süzülmüş gürültü
   bank.phone = { list: [toBuffer([phoneRing()])], last: -1 };
   if (missing.length) console.warn('Açılamayan sesler:', missing.join(', '));
   return bank;
@@ -649,13 +650,24 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
       groanT = rnd(8,15);
       play('groan', { x, z, gain: .32, lp: 2600, rate: rnd(.9,1.05), send: .14 });
     },
-    rotor(direction) {
-      const v = play('rotor', { gain: .32, pan: -.85 * direction, lp: 3600, send: .16 });
-      if (v) {
-        v.pan.setValueAtTime(-.85*direction,v.t0);
-        v.pan.linearRampToValueAtTime(.85*direction,v.t0+8);
-      }
+    /** Jet motoru: set(pan, dist, güç 0..1), stop(). Uzakta yalnız uğultusu kalır. */
+    jet() {
+      if (!ctx || !bank) return { set() {}, stop() {} };
+      const src = bufferSource(pick('jet'), true), tone = ctx.createBiquadFilter(), amp = ctx.createGain(), side = ctx.createStereoPanner();
+      amp.gain.value = 0; src.connect(tone).connect(amp).connect(side).connect(yard); src.start();
+      src.onended = () => { for (const n of [src, tone, amp, side]) n.disconnect(); };
+      return {
+        set(x, dist, power) {
+          const t = ctx.currentTime;
+          tone.frequency.setTargetAtTime(220 + 5200 * Math.exp(-dist / 42) * power, t, .1);
+          amp.gain.setTargetAtTime(1.1 * power / (1 + (dist / 26) ** 1.4), t, .1);
+          side.pan.setTargetAtTime(clamp(x / (dist + 12), -.9, .9), t, .08);
+        },
+        stop() { amp.gain.setTargetAtTime(0, ctx.currentTime, .25); src.stop(ctx.currentTime + 1.5); },
+      };
     },
+    /** Paraşüt şişer: kumaş patlar, kayışlar gerilir. */
+    chute() { play('collapse', { gain: .3, rate: .7, lp: 1500, send: .02, prio: 3 }); play('gear', { gain: .5, rate: .8, delay: .12, send: 0, prio: 3 }); },
     stone(x,z) { play('impact_concrete', { x,z, gain: rnd(.08,.16), rate: rnd(1.38,1.82), send: .02, prio: 0 }); },
     ready, unlock, update, shot, impact, explosion, whistle, drone, radio, ring, thunder,
     bolt() { play('bolt', { gain: 0.35, rate: rnd(0.97, 1.04), send: 0.03, prio: 3 }); },

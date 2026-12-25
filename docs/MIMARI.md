@@ -27,10 +27,16 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - `yaw` (+ sağ, ±0.9), `pitch` (+ yukarı, -0.35..0.6) her modda bakışı döndürür. `aimRay` ekran ortasından geçen ışını verir (sarsıntısız).
 - Vakit seçenekleri `morning, noon, evening, night`. Hava seçenekleri `dry, rain, storm, fog, gale, winter`. Sağanak `storm`, fırtına `gale` olarak geçer. Düşman silüeti siste 25 m, diğer durumlarda 40 m uzaktan seçilebilmeli.
 
+## Uçaktan atlayış: src/drop.js, src/jet.js
+- `createJet()` → `{ group, ready, flame, lid(k) }`. `models/f35.glb` bir kez iner, burun -z. Dosyayı `tools/f35.py`, f35-astra'daki ZM144 modelinden üretir. `ready` model açılmazsa `false` verir, oyun o zaman yerde başlar.
+- `createDrop({ scene, groundY, fits, fx, onJump, onHit, onOpen, onCrash })`: aşamalar `jet → climb → fall → chute → done`. `glide`, `findLanding` ve `footprint` saftır (`drop.test.js`). `fits(x, z)` inilebilir yeri söyler.
+- `roam.js` içinde `dropping` doğruyken tempo çalışmaz, oyuncu vurulmaz, askerin zemini kendi ayağıdır. 45 m altında iniş yerinin çevresine iki taraf çağrılır. `?drop=0` yerde başlatır.
+- `chart.wide(on, x, z)` renkli geniş harita; `view.reach` daire, `view.landing` çarpı. `render.setThin(0..1)` havada sisi inceltir. `audio.jet()` → `{ set(pan, dist, güç), stop() }`.
+
 ## Cephe olayları
 
 - `src/front.js` vakit, hava ve yan mevzi olaylarını oyun süresiyle yönetir. Normal oyunda son 1,4 saniyede ateş eden komşu seçilir. Merminin konumu sabit kalır. Patlama sonrasında aynı askerin öldüğü doğrulanınca Merkez çağrıları başlar.
-- `src/atmosphere.js` keşif uçuşunu, helikopteri, uzak çatışmayı, karı, rüzgârı ve mevzi ayrıntılarını yönetir. Keşif dronu görseldir. Bomba taşıyan hedef dronu `src/threats.js` yönetir.
+- `src/atmosphere.js` keşif uçuşunu, geçen F-35'i, uzak çatışmayı, karı, rüzgârı ve mevzi ayrıntılarını yönetir. Keşif dronu görseldir. Bomba taşıyan hedef dronu `src/threats.js` yönetir.
 - `src/craters.js` üç haritanın zemin parçalarına ve yükseklik sorgusuna aynı çukur profilini uygular. Yeni elde özgün konum ve normaller geri yüklenir. Oyuncunun yürüdüğü tahta yol korunur.
 
 ## src/props.js — `createProps(scene, { groundY })`
