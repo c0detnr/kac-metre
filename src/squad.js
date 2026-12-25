@@ -1,12 +1,13 @@
 // Serbest haritada iki tarafın askerleri: siperden sipere atılır, biri bastırırken öteki yandan dolaşır.
 import * as THREE from 'three';
-import { ALLY, ENEMY, WAVES, aimError, clamp, pickFoe, range, wound } from './rules.js';
+import { ALLY, DOWN, ENEMY, WAVES, aimError, clamp, pickFoe, range, wound } from './rules.js';
 
 const RADIUS = 0.35, BACK = 0.75; // gövde; siperin arkasında durduğu uzaklık
 const RANGE = 75; // mermi yolu (m)
-const ACTIVE = 12, KEEP = 8; // sahadaki asker, yerde kalan ceset
-const SHOOTERS = 3; // oyuncuya aynı anda ateş eden
-const TEMPER = WAVES[3]; // hazırlık, ilk sapma ve ilerleme sıklığı orta dalganınki
+const ACTIVE = 16, KEEP = 8; // sahadaki asker, yerde kalan ceset
+const SHOOTERS = 4; // oyuncuya aynı anda ateş eden
+const PRESS = [9, 14], BREAK = [2, 4]; // baskının sürdüğü ve teke düştüğü süre (sn): siperden çıkma fırsatı
+const TEMPER = WAVES[5]; // hazırlık, ilk sapma ve ilerleme sıklığı sert dalganınki
 const NADE = -ENEMY.near; // bu kadar yakındaki siperliye bomba atılır (m)
 const FIGHT = [8, 28]; // tutulacak siperin hedefe uzaklığı (m)
 const ESCORT = [8, 20]; // dostun oyuncuya uzaklığı (m)
@@ -15,9 +16,9 @@ const HOP = 18; // ateş altında tek atılım (m)
 const WALK = { enemy: 1.7, ally: 2.2 }; // dost, yürüyen oyuncuya yetişir
 const GLOOM = 12, BEAM = 15; // çatı altındaki karanlıkta görülme uzaklığı; yanan fenerin görüşe eklediği (m)
 const DREAD = 12, HEARD = 30; // oyuncunun dronundan ürkme ve onu fark etme uzaklığı (m)
-const DYING = [38, 55], CREEP = 5; // yaralı dostun ömrü ve başta sürünmesi (sn)
+const AID = 1.1; // sıhhiyenin yaralıya uzaklığı (m)
 const MEMORY = 12, RUMOR = 20; // gördüğünü ve duyduğunu aklında tutma (sn)
-const RULES = { enemy: { ...ENEMY, ready: TEMPER.ready }, ally: ALLY };
+const RULES = { enemy: { ...ENEMY, ready: TEMPER.ready, hide: [0.8, 2] }, ally: ALLY };
 
 const rnd = Math.random;
 const from = new THREE.Vector3(), to = new THREE.Vector3(), dir = new THREE.Vector3(), out = new THREE.Vector3(), at = new THREE.Vector3();
@@ -38,11 +39,13 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   const list = [], dead = [], turn = [], choice = [];
   const rumor = { enemy: { x: 0, z: 0, age: Infinity }, ally: { x: 0, z: 0, age: Infinity } }; // tarafın duyduğu son silah sesi
   let me = { x: 0, y: 0, z: 0, yaw: 0, state: 'walk', dead: true }, air = null, sight = 45, seed = 100, nade = 6, frame = 0;
+  let press = range(PRESS), calm = 0, medic = null, aid = null; // press, calm: baskı ve arası · aid: { left, forced } yerdeki oyuncuya yardım
 
   const standing = (e) => !e.dead && e.phase !== 'crawl';
   const live = (f) => f && (f === me ? !me.dead : standing(f));
   const count = (side) => list.reduce((n, e) => n + (e.side === side && standing(e)), 0);
   const onMe = () => list.reduce((n, e) => n + (e.foe === me && firing(e)), 0);
+  const cap = () => (calm > 0 ? 1 : SHOOTERS);
   const ruined = (e) => !!e.hold.cover && covers.integrity(e.hold.cover) < 0.35;
   /** Oyuncuya göre öne uzaklık; eksi ise arkasında. */
   const ahead = (p) => (p.x - me.x) * Math.sin(me.yaw) - (p.z - me.z) * Math.cos(me.yaw);
@@ -57,8 +60,9 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   }
   const tight = (x, z) => (!roomy(x + 0.8, z) && !roomy(x - 0.8, z)) || (!roomy(x, z + 0.8) && !roomy(x, z - 0.8)); // kapı, dar geçit
 
-  function spawn(side, x, z) {
-    if (list.length >= ACTIVE) return null;
+  /** force: kurtarıcı sınır doluyken de gelir. */
+  function spawn(side, x, z, force = false) {
+    if (list.length >= ACTIVE && !force) return null;
     const s = createSoldier({ side, seed: seed++, groundY });
     const e = {
       side, s, x, y: 0, z, dead: false, target: null, hp: side === 'ally' ? ALLY.hp : 1, limbs: {},
@@ -85,7 +89,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     r.x = x; r.z = z; r.age = 0;
   }
 
-  const peeking = (e) => e.phase !== 'move' && e.phase !== 'crawl';
+  const peeking = (e) => e.phase !== 'move' && e.phase !== 'crawl' && e.phase !== 'aid';
   /** 0 görmez (duvar, uzak) · 1 hedef siperinin arkasında, siperi dövülür · 2 açıkta */
   function sees(e, f, x = peeking(e) ? e.hold.px : e.x, z = peeking(e) ? e.hold.pz : e.z, up = e.low ? 0.4 : 1.5) {
     const d = Math.hypot(f.x - x, f.z - z);
@@ -252,7 +256,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     return true;
   }
   function engage(e, blind = false) {
-    if (!e.foe || !e.see || (e.foe === me && onMe() >= SHOOTERS)) return false;
+    if (!e.foe || !e.see || (e.foe === me && onMe() >= cap())) return false;
     if (e.low && !sees(e, e.foe)) e.low = false; // yattığı yerden görmüyorsa doğrulur
     e.blind = blind; e.phase = 'ready';
     e.timer = RULES[e.side].ready * (blind ? 0.5 : gap(e, e.foe) < 12 ? 0.7 : 1);
@@ -264,7 +268,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   function mark(e) {
     choice.length = 0;
     let near = null, best = Infinity;
-    const full = onMe() >= SHOOTERS;
+    const full = onMe() >= cap();
     for (let i = 0; i <= list.length + 1; i++) {
       const f = foeAt(e, i);
       if (!live(f) || (f === me && full)) continue;
@@ -350,9 +354,9 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     if (!onShot(e, from, to) || e.side === 'ally') return;
     if (!e.dead && firing(e)) hide(e, 1.6); // vurduğunu gören ateşi keser
     if (foe !== me) return;
-    for (const o of list) { // vurulan oyuncuya nefes: turnikeye vakit kalsın
+    for (const o of list) { // vurulan oyuncuya kısa nefes: sipere atılsın
       if (o.foe !== me || o === e) continue;
-      if (firing(o)) hide(o, 2); else if (o.phase === 'hide') o.timer = Math.max(o.timer, 2.8 + rnd());
+      if (firing(o)) hide(o, 1); else if (o.phase === 'hide') o.timer = Math.max(o.timer, 1.4 + rnd());
     }
   }
   /** from ve to merminin yoluna çekilir; ışın kendi siperinin önünden başlar. */
@@ -376,34 +380,60 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     list.splice(i, 1); dead.push(e);
     e.dead = true; e.age = 0; e.phase = 'dead'; e.s.die(impulse);
   }
-  /** saved: sarılırsa kalkabilen dost; uzun süre yerde bekler. */
-  function crawl(e, saved = e.side === 'ally') {
-    settle(e); e.phase = 'crawl'; e.saved = saved; e.drag = e.bound = false;
-    e.timer = e.span = range(saved ? DYING : [7, 13]); e.cry = 0.4; e.s.setState('crawl');
+  function crawl(e) {
+    settle(e); e.phase = 'crawl'; e.timer = range([7, 13]); e.cry = 0.4; e.s.setState('crawl');
   }
-  /** Yanındaki yaralı dost ya da null. */
-  function wounded(x, z, reach) {
-    let best = null;
-    for (const e of list) if (e.phase === 'crawl' && e.saved) { const d = Math.hypot(e.x - x, e.z - z); if (d < reach) { reach = d; best = e; } }
-    return best;
+
+  // ---- Yerdeki oyuncuya yardım ----
+  /** Oyuncu yere düştü: en yakın dost yanına koşar, sarar. Vurulursa sıradaki gelir; süre dolarsa biri yanında belirir. */
+  function rescue() { aid = { left: DOWN.limit - DOWN.bind, bind: 0 }; }
+  function assign(e) { medic = e; settle(e); e.phase = 'aid'; e.ask = true; e.stuck = e.tries = 0; e.low = e.blind = false; e.hold.x = e.hold.px = me.x; e.hold.z = e.hold.pz = me.z; }
+  /** Oyuncunun yanında durulabilen boş bir yer. */
+  function beside() {
+    for (let i = 0; i < 12; i++) { const x = me.x + Math.sin(i * 0.53) * AID, z = me.z + Math.cos(i * 0.53) * AID; if (roomy(x, z)) return { x, z }; }
+    return { x: me.x, z: me.z };
   }
-  /** Sarılan dost savaşa döner. */
-  function mend(e) {
-    e.hp = ALLY.hp; e.limbs = {}; e.saved = e.drag = e.bound = false; e.alert = 10;
-    settle(e); hide(e, 1);
+  function updateAid(dt) {
+    if (!aid) return;
+    if (medic && !standing(medic)) { medic = null; aid.bind = 0; }
+    if ((aid.left -= dt) <= 0 && !(medic && medic.phase === 'aid' && aid.bind)) { // yol yok ya da gelen vuruldu
+      const spot = beside(), e = medic ?? list.find((o) => o.side === 'ally' && standing(o)) ?? spawn('ally', spot.x, spot.z, true);
+      if (e !== medic) assign(e);
+      e.x = spot.x; e.z = spot.z; e.safe = true; e.ask = false; e.path.length = 0;
+    }
+    if (medic) return;
+    let best = null, near = 60;
+    for (const e of list) if (e.side === 'ally' && standing(e) && !(e.barred > 0)) { const d = gap(e, me); if (d < near) { near = d; best = e; } }
+    if (best) assign(best);
+  }
+  /** Kurtarıcının işi: koş, diz çök, sar. */
+  function treat(e, dt) {
+    if (!aid) { settle(e); return hide(e); }
+    if (gap(e, me) > AID + 0.3) {
+      if (e.ask) return;
+      if (e.s.state !== 'run') e.s.setState('run');
+      const p = e.leg < e.path.length ? e.path[e.leg] : me;
+      e.s.setFacing(Math.atan2(e.z - p.z, p.x - e.x));
+      if (step(e, dt, p.x, p.z, ALLY.run) && e.leg < e.path.length) e.leg++;
+      if (e.stuck > 0.7) { e.stuck = 0; e.ask = true; if (++e.tries > 2) { e.barred = 6; medic = null; settle(e); hide(e); } } // başka dost denesin
+      return;
+    }
+    if (!aid.bind) { e.s.setState('crouch'); e.s.tourniquet?.(DOWN.bind); }
+    e.s.setFacing(Math.atan2(e.z - me.z, me.x - e.x));
+    if ((aid.bind += dt) < DOWN.bind) return;
+    aid = medic = null; e.safe = false; e.alert = 10; settle(e); hide(e, 0.5);
   }
 
   function hit(e, part, impulse, damage) {
-    if (e.dead) return 'hit';
+    if (e.dead || e.safe) return 'hit';
     const down = e.phase === 'crawl', w = wound(e, part, damage);
     if (w.sever) e.s.sever(part, impulse);
     if (w.sever || (e.side === 'ally' && w.state !== 'alive')) sound.scream(e.x, e.z);
-    const spared = e.side === 'ally' && !down && !w.sever && part !== 'head' && rnd() < 0.7; // çoğu hemen ölmez, yardım bekler
-    if (w.state === 'dead' && !spared) { kill(e, impulse); sound.bodyfall(e.x, e.z); return 'kill'; }
+    if (w.state === 'dead') { kill(e, impulse); sound.bodyfall(e.x, e.z); return 'kill'; }
     if (down) return 'hit';
-    if (w.state !== 'alive') { crawl(e, e.side === 'ally' && !w.sever); return 'kill'; }
+    if (w.state !== 'alive') { crawl(e); return 'kill'; }
     e.s.flinch(impulse); e.alert = 10; e.sup = Math.max(e.sup, 0.5);
-    if (e.phase !== 'move') hide(e, 0.6);
+    if (e.phase !== 'move' && e.phase !== 'aid') hide(e, 0.6);
     return 'hit';
   }
   function suppress(e, amount) {
@@ -416,7 +446,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     turn.length = 0; turn.push(...list, ...dead);
     for (const e of turn) {
       const dx = e.x - pos.x, dz = e.z - pos.z, d = Math.hypot(dx, dz, Math.max(0.4, pos.y - e.y - 1)) / size;
-      if (d > 2.6) continue;
+      if (d > 2.6 || e.safe) continue;
       eye.set(pos.x, pos.y + 0.5, pos.z); body.set(e.x, e.y + 0.7, e.z);
       if (space.raycast(eye, body)) { e.sup = 1.3; continue; }
       const k = 5 / Math.max(0.6, d) / Math.max(0.4, Math.hypot(dx, dz)), push = new THREE.Vector3(dx * k, 4 / Math.max(0.7, d), dz * k);
@@ -497,12 +527,13 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   function think(e, dt) {
     if (air && e.side === 'enemy') startle(e);
     e.timer -= dt; e.seen -= dt; e.wait -= dt; e.alert -= dt; e.last += dt; e.direct += dt; e.look -= dt;
-    e.sup = Math.max(0, e.sup - dt * 0.35);
+    e.sup = Math.max(0, e.sup - dt * 0.35); if (e.barred > 0) e.barred -= dt;
     if (e.phase !== 'crawl' && e.look <= 0) sense(e);
     if (firing(e)) lean(e, dt, e.hold.px, e.hold.pz);
     else if (e.phase === 'hide') { lean(e, dt, e.hold.x, e.hold.z); if (e.side === 'ally' && gap(e, me) < 1) { part(e, dt); stand(e, e.x, e.z); } }
     switch (e.phase) {
       case 'move': advance(e, dt); break;
+      case 'aid': treat(e, dt); break;
       case 'hide': aim(e); if (e.timer <= 0) decide(e); break;
       case 'ready': case 'gap':
         aim(e);
@@ -527,10 +558,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
         break;
       case 'crawl': { // geldiği yöne, ateşten uzağa
         if ((e.cry -= dt) <= 0) { sound.groan?.(e.x, e.z); e.cry = range([4, 7]); }
-        if (e.bound) { e.bound = false; e.timer += dt; break; } // sarılırken kan durur; saran her karede yeniler
         if (e.timer <= 0) { kill(e, null); break; }
-        if (e.drag) { e.s.setFacing(Math.atan2(e.z - me.z, me.x - e.x)); break; }
-        if (e.saved && e.timer < e.span - CREEP) break;
         know(e);
         const d = gap(e, known) || 1, gx = e.x + (e.x - known.x) / d, gz = e.z + (e.z - known.z) / d;
         e.s.setFacing(Math.atan2(e.z - gz, gx - e.x)); step(e, dt, gx, gz, 0.22);
@@ -542,17 +570,19 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   /** Karede en çok bir yol: en çok bekleyen önce. */
   function route() {
     let e = null;
-    for (const o of list) if (o.ask && o.phase === 'move' && (!e || o.timer < e.timer)) e = o;
+    for (const o of list) if (o.ask && (o.phase === 'move' || o.phase === 'aid') && (!e || o.timer < e.timer)) e = o;
     if (!e) return;
     e.ask = false; e.leg = 0; e.path.length = 0;
     if (nav.path(e, e.hold, e.path)) return;
+    if (e === medic) { medic = null; e.barred = 6; } // başka dost denesin
     settle(e); hide(e, -0.6); e.wait = 1.5;
   }
 
   function update(dt, player) {
     me = player; air = me.air ?? null; frame++; nade -= dt;
     rumor.enemy.age += dt; rumor.ally.age += dt;
-    route();
+    if (calm > 0) calm -= dt; else if (onMe() && (press -= dt) <= 0) { calm = range(BREAK); press = range(PRESS); }
+    updateAid(dt); route();
     turn.length = 0; turn.push(...list);
     for (let i = 0; i < turn.length; i++) {
       const e = turn[i];
@@ -578,16 +608,16 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
 
   function clear() {
     for (const e of [...list, ...dead]) e.s.dispose();
-    list.length = dead.length = 0; nade = 6;
+    list.length = dead.length = 0; nade = 6; medic = aid = null;
     rumor.enemy.age = rumor.ally.age = Infinity;
   }
 
   function retire(player) {
     for (const group of [list,dead]) for (let i=group.length-1;i>=0;i--) {
       const e=group[i];
-      if (e.drag || e.bound || gap(e,player)<106 || (player.air && gap(e,player.air)<58)) continue;
+      if (e === medic || gap(e,player)<106 || (player.air && gap(e,player.air)<58)) continue;
       e.dead=true; e.s.dispose(); group.splice(i,1);
     }
   }
-  return { list, dead, spawn, update, wounded, mend, hit, suppress, blast, kill, count, clear, hear, retire, setSight(metre) { sight = metre; } };
+  return { list, dead, spawn, update, rescue, hit, suppress, blast, kill, count, clear, hear, retire, setSight(metre) { sight = metre; }, get aiding() { return !!aid; } };
 }

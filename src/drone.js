@@ -1,7 +1,7 @@
 // Oyuncunun FPV dronu: uçuş, pil ve sinyal. Saf; testi drone.test.js.
 import { clamp, lerp } from './rules.js';
 
-export const FPV = { start: 1, max: 2, every: 8, prep: 1.8, back: 1.2, battery: 20, hp: 2 }; // every: bu kadar öldürmede bir yeni dron
+export const FPV = { prep: 1.8, back: 1.2, battery: 20, hp: 2, again: 5 }; // again: uçuş bitince yenisi bu kadar sonra çantada (sn)
 const SPEED = [7, 13, 20]; // S, serbest, W (m/sn)
 const RISE = 2.2, CEILING = 15; // kalkışta dikine çıkış; en çok yükseklik (m)
 const RANGE = [55, 95]; // sinyalin zayıflamaya başladığı ve bittiği uzaklık (m)

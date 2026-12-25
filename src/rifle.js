@@ -198,7 +198,7 @@ export const RIFLES = {
   },
   launcher: {
     ...BASE, length: 0.72, grip: [0.20, -0.13, 0], fore: [0.38, -0.12, 0], mag: [0.62, 0, 0], bolt: [0.38, -0.12, 0],
-    muzzle: [0.72, 0, 0], ejector: [-0.42, 0, 0], hold: [0.10, -0.03, 0], pull: [0.22, 0, 0], dy: 0.05, dz: 0.03, drops: false, recoil: 1.6, flat: 0.054, mid: 0.24, tilt: 0.58, ties: [-0.24, 0.45], seat: [0.29, 0.046, 0],
+    muzzle: [0.72, 0, 0], ejector: [-0.42, 0, 0], hold: [0.10, -0.03, 0], pull: [0.22, 0, 0], dy: 0.05, dz: 0.03, drops: false, recoil: 1.6, flat: 0.054, mid: 0.24, tilt: 0.58, ties: [-0.24, 0.45],
   },
 };
 

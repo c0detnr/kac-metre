@@ -1,46 +1,52 @@
-// Serbest haritanın temposu: çatışma, tedirgin sessizlik, yeniden. Saf; testi tempo.test.js.
+// Serbest haritanın temposu: ağır çatışma, kısa sessizlik, sürekli gök tehdidi. Saf; testi tempo.test.js.
 import { lerp, range } from './rules.js';
 
-const HUSH = [4, 6]; // çatışmadan sonraki sessizlik (sn); yaralıya 2 sn daha
+const HUSH = [2.5, 4]; // çatışmadan sonraki sessizlik (sn)
 const LULL = 1; // silahlar bu kadar susunca çatışma bitmiş sayılır
 const IDLE = 6; // çağrılan bu sürede temas kurmadıysa yenisi: 10 sn dolmadan yolda biri olur
-const FIGHT = [28, 50]; // takviyenin sürdüğü süre (sn)
-const MORE = [9, 14]; // iki takviye arası (sn)
-const SKY = [45, 80]; // iki dron ya da top arası (sn)
-const HARD = 450; // aynı anda 4 düşmandan 9'a çıkış (sn)
+const FIGHT = [35, 60]; // takviyenin sürdüğü süre (sn)
+const MORE = [7, 11]; // iki takviye arası (sn)
+const HARD = 300; // en sert hâline geliş (sn)
+const FOES = [6, 11], SWARM = [2, 4]; // aynı anda düşman ve havadaki dron, başta ve en sertte
+const DRONE = [[9, 14], [4, 8]], SHELL = [[32, 50], [18, 30]]; // iki dron ve iki top arası (sn), başta ve en sertte
+const APART = 3; // top ile dron üst üste binmez (sn)
 
+/** update(dt, now): now = { contact, enemies, allies, drones, down, open }. open: 0 sık bina, 1 açık arazi; açıkta gök, şehirde piyade ağır basar. */
 export function createTempo({ rnd = Math.random } = {}) {
-  let quiet = true, met = false, sky = range(SKY, rnd), wasSky = false;
-  let left = 3, age = 0, idle = 0, fight = 0, more = 0, ally = 0;
+  let quiet = true, met = false, left = 2, age = 0, idle = 0, fight = 0, more = 0, ally = 0;
+  let drone = 10, shell = range(SHELL[0], rnd), sky = 0; // sky: gökten son geleni bu kadar önce yolladı
 
-  function begin(now) { quiet = false; fight = range(FIGHT, rnd); more = range(MORE, rnd) * (now.wounded ? 1.6 : 1); }
-
-  /** Yaralıya bir kişi eksik gelir. */
-  function send(now, room) {
-    const count = Math.max(1, Math.min(4, room) - (now.wounded ? 1 : 0));
-    more = range(MORE, rnd) * (now.wounded ? 1.6 : 1); idle = 0; wasSky = false;
+  const at = ([a, b]) => lerp(a, b, Math.min(1, age / HARD));
+  const next = ([a, b]) => lerp(range(a, rnd), range(b, rnd), Math.min(1, age / HARD));
+  function begin() { quiet = false; fight = range(FIGHT, rnd); more = range(MORE, rnd); }
+  function send(room) {
+    const count = Math.max(1, Math.min(4, room));
+    more = range(MORE, rnd); idle = 0;
     return { type: count > 2 ? 'assault' : 'patrol', count };
   }
-
-  function wake(now, room) {
-    begin(now); met = false;
-    if (wasSky || sky > 0 || now.wounded || (room > 0 && rnd() < 0.5)) return send(now, room);
-    sky = range(SKY, rnd); wasSky = true; idle = 0;
-    return { type: rnd() < 0.6 ? 'drone' : 'shell' };
+  /** Dron ve top piyadeden bağımsız işler; yerde yatan oyuncuya gelmez. */
+  function heaven(dt, { drones = 0, down = false, open = 0.4 }) {
+    drone -= dt * lerp(0.8, 1.25, open); shell -= dt; sky += dt;
+    if (down || sky < APART) return null;
+    if (drone <= 0 && drones < Math.round(at(SWARM))) {
+      drone = next(DRONE); sky = 0;
+      const k = rnd();
+      return { type: 'drone', kind: k < 0.55 ? 'dive' : k < 0.8 ? 'bomb' : 'scout' };
+    }
+    if (shell <= 0) { shell = next(SHELL); sky = 0; return { type: 'shell' }; }
+    return null;
   }
 
   function update(dt, now) {
-    age += dt; idle += dt; left -= dt; fight -= dt; more -= dt; sky -= dt; ally -= dt;
-    const room = Math.floor(lerp(4, 9, Math.min(1, age / HARD))) - now.enemies;
-    if (now.contact) { idle = 0; met = true; if (quiet) begin(now); }
-    if (ally <= 0 && now.allies < (age < 180 ? 3 : 4)) { ally = range([14, 24], rnd); return { type: 'ally' }; }
-    if (quiet) return left <= 0 ? wake(now, room) : null;
-    if (now.contact) return fight > 0 && more <= 0 && room > 1 ? send(now, room) : null;
-    if (met && idle >= LULL && idle < 3.5 && (now.enemies < 2 || fight <= 0)) {
-      quiet = true; left = Math.min(range(HUSH, rnd) + (now.wounded ? 2 : 0), 9.5 - idle); // susalı 10 sn olmasın
-      return { type: 'calm' };
-    }
-    return idle >= IDLE ? wake(now, room) : null;
+    age += dt; idle += dt; left -= dt; fight -= dt; more -= dt; ally -= dt;
+    const above = heaven(dt, now), room = Math.floor(at(FOES) + lerp(1, -1, now.open ?? 0.4)) - now.enemies;
+    if (now.contact) { idle = 0; met = true; if (quiet) begin(); }
+    if (above) return above;
+    if (ally <= 0 && now.allies < 4) { ally = range([10, 18], rnd); return { type: 'ally' }; }
+    if (quiet) { if (left > 0) return null; begin(); met = false; return send(room); }
+    if (now.contact) return fight > 0 && more <= 0 && room > 0 ? send(room) : null;
+    if (met && idle >= LULL && idle < 3.5 && (now.enemies < 2 || fight <= 0)) { quiet = true; left = range(HUSH, rnd); return null; }
+    return idle >= IDLE ? send(room) : null;
   }
   return { update };
 }

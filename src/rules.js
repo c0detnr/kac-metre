@@ -26,21 +26,21 @@ export const PLAYER = {
   hits: 3, run: 5.2, raise: 0.2, unjam: 1,
   wrap: 2, bleed: 12, // turnike sarma ve sarılmayan kanamanın öldürme süresi (sn)
 };
-// Tüm silahlarda sabit 1× refleks nişangâh.
+// Sabit 1× refleks nişangâh; RPG'de yok.
 export const OPTICS = {
   reddot: { name: 'Kırmızı nokta', tag: '1×', zoom: 1, open: 0.05 },
 };
 export const SIGHTED = { spread: 0.7, climb: 0.8 }; // nişangâhtan bakarken
 // Silahlar tek yerde. damage: gövdeye göre çarpan (1.82 ve üstü gövdeden tek atış) · rate: atış arası (sn) · spread: omuzdan sapma (radyan)
 // bloom: her atışta eklenen sapma · climb: tepme (radyan) · power: siper aşındırma · mag/reserve/pack: şarjör, ilk yedek, paketten gelen
-// vest: serbest oyunda yeleğin aldığı yedek (şarjör; loose olanda tek tek fişek ya da roket)
+// vest: serbest oyunda yelekte görünen yedek (şarjör, fişek ya da roket); orada sayısı azalmaz
 export const WEAPONS = {
   m416: { recovery: 11, impulse: 1.14, name: 'M416', damage: 1, rate: 0.088, spread: 0.0018, bloom: 0.0016, climb: 0.0105, power: 1, mag: 30, reserve: 90, pack: 90, vest: 6, reload: 2.3, sight: 'reddot' },
   aug: { recovery: 13, impulse: 0.84, name: 'AUG', damage: 1.05, rate: 0.1, spread: 0.0007, bloom: 0.0009, climb: 0.0075, power: 1, mag: 30, reserve: 60, pack: 60, vest: 6, reload: 2.6, sight: 'reddot' },
   sniper: { recovery: 5, impulse: 2.05, name: 'Keskin nişancı', damage: 2, rate: 1.3, spread: 0.012, scoped: 0.0002, bloom: 0, climb: 0.045, power: 3, mag: 5, reserve: 15, pack: 10, vest: 6, reload: 2.8, bolt: 1.05, sight: 'reddot' },
   mg: { recovery: 7, impulse: 0.92, name: 'Makineli', damage: 1.2, rate: 0.074, spread: 0.007, bloom: 0.0014, climb: 0.0085, power: 1.3, mag: 90, reserve: 90, pack: 90, vest: 3, reload: 3.4, sight: 'reddot' },
-  shotgun: { recovery: 6, impulse: 2.35, name: 'Pompalı', damage: 0.6, rate: 0.62, spread: 0.03, bloom: 0, climb: 0.05, power: 0.6, mag: 8, reserve: 24, pack: 16, vest: 32, loose: true, reload: 2.8, pellets: 8, sight: 'reddot' },
-  launcher: { recovery: 4, impulse: 1.7, name: 'RPG', damage: 0, rate: 0.6, spread: 0.002, bloom: 0, climb: 0.06, power: 0, mag: 1, reserve: 2, pack: 1, vest: 3, loose: true, reload: 2.5, sight: 'reddot' },
+  shotgun: { recovery: 6, impulse: 2.35, name: 'Pompalı', damage: 0.6, rate: 0.62, spread: 0.03, bloom: 0, climb: 0.05, power: 0.6, mag: 8, reserve: 24, pack: 16, vest: 32, reload: 2.8, pellets: 8, sight: 'reddot' },
+  launcher: { recovery: 4, impulse: 1.7, name: 'RPG', damage: 0, rate: 0.6, spread: 0.002, bloom: 0, climb: 0.06, power: 0, mag: 1, reserve: 2, pack: 1, vest: 3, reload: 2.5, sight: null },
 };
 /** Görsel omuz darbesi. Mermi sapması ve oyuncunun kontrol ettiği geri tepmeden bağımsız. */
 export function recoilImpulse(weapon, streak) {
@@ -79,8 +79,10 @@ export const BLASTS = {
   vehicle: { fx: 1.8, sound: 1, size: 2.6, covers: [1.6, 7], flash: 600, shake: 1, burn: 40, cause: 'Yanındaki araç patladı.' },
 };
 export const PROP_HP = { barrel: 2, crate: 4, vehicle: 9 };
-// Serbest harita. Hızlar m/sn; hits: ölmeden önceki isabet, 360° ateş altında 3 çok az kalıyor.
-export const FREE = { hits: 5, walk: 2.1, jog: 3.9, sprint: 5.4, aim: 2, crouch: 1.6, slide: 1.8, respawn: 3, drag: 1.1, help: 1.6 }; // drag: yaralı sürüklerken hız · help: yaralıya uzanma (m)
+// Serbest harita. Hızlar m/sn; hits: yere düşüren isabet.
+export const FREE = { hits: 4, walk: 2.1, jog: 3.9, sprint: 5.4, aim: 2, crouch: 1.6, slide: 1.8, calm: 6, heal: 4 }; // calm: son isabetten sonra toparlanmaya başlama · heal: bir isabetin geçmesi (sn)
+// Yere düşen oyuncu: wait: sıhhiyenin yola çıkması · limit: en geç bu kadar sonra yanında olur · bind: sarma · grace: kalkarken vurulmaz (sn)
+export const DOWN = { wait: [5, 10], limit: 20, bind: 3, grace: 2.5 };
 export const FUSE = 2; // yere düşen bombanın süresi (sn)
 
 export const lerp = (a, b, k) => a + (b - a) * k;
@@ -208,23 +210,13 @@ export function lob(from, to, time, out) {
 // ---- İki silah ----
 /**
  * Eldeki ve sırttaki silah; mermi ve nişangâh silahla birlikte taşınır. slots: [{ weapon, mag, reserve, optic } | null, ...]
- * magazines (serbest oyun): reserve yerine spares, yelekteki her şarjörün kendi mermisi, dolu olan önde. Yarımlar birleşmez, boşalan atılır.
- * Pompalı ve RPG'de yedek yine reserve'dür.
+ * endless (serbest oyun): M416 elde, RPG sırtta; yedek hiç bitmez, R her zaman dolu şarjör takar.
  */
-export function createLoadout({ magazines = false } = {}) {
-  const full = (weapon, n) => Array(n / WEAPONS[weapon].mag).fill(WEAPONS[weapon].mag);
-  const fresh = (weapon) => {
-    const { mag, reserve, sight, loose } = WEAPONS[weapon];
-    return { weapon, mag, ...(magazines && !loose ? { spares: full(weapon, reserve) } : { reserve }), optic: sight };
-  };
-  const left = (s) => (s ? s.mag + (s.spares ? s.spares.reduce((a, b) => a + b, 0) : s.reserve) : 0);
-  /** Yelek dolunca en boş şarjör dışarıda kalır. */
-  const stow = (s, mags) => { s.spares = [...s.spares, ...mags].filter((n) => n > 0).sort((a, b) => b - a).slice(0, WEAPONS[s.weapon].vest); };
-  const pack = (s, n) => {
-    const { reserve, pack: more, vest } = WEAPONS[s.weapon];
-    if (s.spares) stow(s, full(s.weapon, n)); else s.reserve = Math.min(s.reserve + n, magazines ? vest : reserve + more * 2);
-  };
-  const slots = [fresh(START_GUN), null];
+export function createLoadout({ endless = false } = {}) {
+  const fresh = (weapon) => { const { mag, reserve, sight } = WEAPONS[weapon]; return { weapon, mag, reserve: endless ? Infinity : reserve, optic: sight }; };
+  const left = (s) => (s ? s.mag + s.reserve : 0);
+  const pack = (s, n) => { const { reserve, pack: more } = WEAPONS[s.weapon]; s.reserve = Math.min(s.reserve + n, reserve + more * 2); };
+  const slots = [fresh(START_GUN), endless ? fresh('launcher') : null];
   let held = 0;
   return {
     slots,
@@ -239,7 +231,7 @@ export function createLoadout({ magazines = false } = {}) {
      */
     take(weapon, state) {
       const got = { ...fresh(weapon), ...state, optic: WEAPONS[weapon].sight }, same = slots.find((s) => s?.weapon === weapon);
-      if (same) { if (same.spares) stow(same, [got.mag, ...got.spares]); else pack(same, left(got)); return { how: 'ammo', dropped: null }; }
+      if (same) { pack(same, left(got)); return { how: 'ammo', dropped: null }; }
       if (!slots[1 - held]) { slots[1 - held] = got; return { how: 'back', dropped: null }; }
       const dropped = slots[held];
       slots[held] = got;
@@ -251,16 +243,12 @@ export function createLoadout({ magazines = false } = {}) {
     left,
     /** Eldekinin yerine yenisi verilir (deneme paneli). */
     issue(weapon) { slots[held] = fresh(weapon); },
-    /** Şarjör değişince silahta olacak mermi. */
-    get next() { const s = slots[held]; return s.spares ? s.spares[0] ?? s.mag : Math.min(WEAPONS[s.weapon].mag, s.mag + s.reserve); },
-    /** Yedekten şarjöre; spares varken en dolu yedek takılır, eldeki yeleğe döner. */
+    /** Yedekten şarjöre. */
     load() {
-      const s = slots[held];
-      if (s.spares) { if (s.spares.length) { const old = s.mag; s.mag = s.spares.shift(); stow(s, [old]); } return; }
-      const n = Math.min(WEAPONS[s.weapon].mag - s.mag, s.reserve);
+      const s = slots[held], n = Math.min(WEAPONS[s.weapon].mag - s.mag, s.reserve);
       s.mag += n; s.reserve -= n;
     },
-    get canLoad() { const s = slots[held]; return s.spares ? s.spares.length > 0 : s.reserve > 0 && s.mag < WEAPONS[s.weapon].mag; },
+    get canLoad() { const s = slots[held]; return s.reserve > 0 && s.mag < WEAPONS[s.weapon].mag; },
     /** Eldekinin bütün mermisi bitti ve ötekinde var */
     get spent() { return !left(slots[held]) && left(slots[1 - held]) > 0; },
   };

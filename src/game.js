@@ -579,7 +579,7 @@ export function createGame(canvas, hudRoot) {
     const gun = WEAPONS[gear.gun.weapon];
     const optic = OPTICS[gear.sight];
     p.open = state === 'aim' && p.busy <= 0 && controls.sighted(now) ? p.open + dt : 0;
-    p.scope = p.open > optic.open;
+    p.scope = !!optic && p.open > optic.open;
     p.zoom = p.scope ? optic.zoom : 1;
     if (p.scope) learned('sight');
     p.lean = damp(p.lean, state === 'crouchAim' ? p.hole ?? p.lean : 0, 12, dt);
