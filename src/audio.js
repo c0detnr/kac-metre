@@ -670,6 +670,11 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     music: name => music(name),
     casing() { play('casing', { gain: 0.09 * rnd(0.6, 1.2), rate: rnd(0.88, 1.2), delay: rnd(0.34, 0.5), pan: rnd(0, 0.35), send: 0, prio: 0 }); },
     reload() { play('reload', { gain: 0.28, rate: rnd(1.12, 1.2), send: 0.03, prio: 3 }); },
+    /** Şarjör çıkarken (out) ya da yuvaya otururken: değişim kaydının o parçası. */
+    magazine(out) {
+      const v = play('reload', { gain: 0.26, send: 0.02, prio: 3, offset: out ? 0 : 1.2 });
+      if (v) for (const s of v.sources) s.stop(v.t0 + (out ? 0.45 : 0.4));
+    },
     empty() { play('empty', { gain: 0.15, send: 0.02, prio: 3 }); },
     step() {
       play('gear', { gain: .12, rate: rnd(1,1.25), delay: .055, send: .01 });

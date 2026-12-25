@@ -125,10 +125,12 @@ export class Mesher {
     return this.prism([[x - hx, y - hy], [x + hx, y - hy], [x + hx, y + hy], [x - hx, y + hy]], z, hz, { bevel: Math.min(0.006, Math.min(hx, hy, hz) * 0.35), ...o });
   }
 
-  /** Yan profil (x,y) → z kalınlığı. */
+  /** Yan profil (x,y) → z kalınlığı. o.hole: profilde açılan pencere. */
   prism(points, z, hz, o) {
     const bevel = this.detail < 1 ? 0 : o.bevel ?? Math.min(0.004, hz * 0.4);
-    const g = new THREE.ExtrudeGeometry(new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y))), {
+    const flat = (list) => list.map(([x, y]) => new THREE.Vector2(x, y)), shape = new THREE.Shape(flat(points));
+    if (o.hole) shape.holes.push(new THREE.Path(flat(o.hole)));
+    const g = new THREE.ExtrudeGeometry(shape, {
       depth: Math.max(0.0005, 2 * (hz - bevel)), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelOffset: -bevel, bevelSegments: 1,
     });
     g.translate(0, 0, z - hz + bevel);
@@ -208,6 +210,11 @@ function* onto(m, list) {
 
 /** Silahı `bone`, şarjörü `mags`, sürgü kolunu `bolt` hedefine yazar (şarjör ve sürgü kendi noktası orijinde). */
 export function buildRifle(m, kind, bone, mags, bolt = { bone, at: RIFLES[kind].bolt }) {
+  buildGun(m, kind, bone, bolt);
+  for (const b of onto(m, mags)) buildMag(m, kind, b);
+}
+
+function buildGun(m, kind, bone, bolt) {
   const S = { bone, color: STEEL, rough: 0.42 }, B = { bone, color: BLACK, rough: 0.55 }, P = { bone, color: POLY, rough: 0.72 };
   const W = { bone, color: WOOD, rough: 0.7 };
   if (kind === 'm416') {
@@ -250,15 +257,6 @@ export function buildRifle(m, kind, bone, mags, bolt = { bone, at: RIFLES[kind].
     m.box(0.585, 0.006, 0, 0.022, 0.024, 0.0125, S);
     m.loft({ n: 8, rings: [[-0.012, 0.578, 0, 0.013, 0.012], [-0.05, 0.588, 0, 0.014, 0.0135], [-0.10, 0.603, 0, 0.0155, 0.014], [-0.128, 0.611, 0, 0.0165, 0.0145]], ...O });
     m.loft({ axis: 'x', n: 8, flat: true, rings: [[0.735, 0, 0, 0.0115, 0.0115], [0.745, 0, 0, 0.0145, 0.0145], [0.785, 0, 0, 0.0145, 0.0145], [0.79, 0, 0, 0.011, 0.011]], ...B });
-    // Yarı saydam şarjör: açık kehribar plastik içinde koyu fişek sırası
-    const SH = { flat: true, n: 8, sq: 4, rough: 0.22 }, L = RIFLES.aug.magLength;
-    for (const b of onto(m, mags)) {
-      const rings = [], core = [];
-      for (let i = 0; i <= 5; i++) { const t = i / 5, y = 0.02 - t * L, x = 0.026 * t * t; rings.push([y, x, 0, 0.032, 0.0145, 0, i % 2 ? '#655a42' : '#594e38']); core.push([y - 0.004, x - 0.004, 0, 0.019, 0.0155]); }
-      m.loft({ ...SH, rings, bone: b, color: '#655a42' });
-      m.loft({ ...SH, rings: core, bone: b, color: '#3f3018', rough: 0.3 });
-      m.box(0.026, 0.018 - L, 0, 0.034, 0.006, 0.016, { bone: b, color: '#4c4330', rough: 0.4 });
-    }
     return;
   } else if (kind === 'sniper') {
     // Sürgülü: yanaklıklı koyu yeşil kundak, uzun ağır namlu, büyük dürbün, katlı çatal ayak
@@ -276,9 +274,6 @@ export function buildRifle(m, kind, bone, mags, bolt = { bone, at: RIFLES[kind].
     for (const z of [-0.026, 0.026]) {
       m.prism([[0.715, -0.044], [0.735, -0.038], [0.955, -0.088], [0.95, -0.101]], z, 0.0055, S);
       m.box(0.957, -0.096, z, 0.011, 0.008, 0.008, B);
-    }
-    for (const b of onto(m, mags)) {
-      m.prism([[-0.034, 0.02], [0.034, 0.02], [0.034, -0.062], [-0.03, -0.056]], 0, 0.0135, { bone: b, color: BLACK, rough: 0.6 });
     }
     for (const b of onto(m, [bolt])) { // sürgü kolu ve topuzu
       m.loft({ axis: 'z', n: 8, bone: b, color: '#8b8d8c', rough: 0.25, rings: [[-0.035, 0, 0, 0.0065, 0.0065], [-0.005, 0, -0.006, 0.0055, 0.0055], [0.004, 0, -0.012, 0.011, 0.011], [0.018, 0, -0.016, 0.0115, 0.0115], [0.024, 0, -0.018, 0.006, 0.006]] });
@@ -301,10 +296,6 @@ export function buildRifle(m, kind, bone, mags, bolt = { bone, at: RIFLES[kind].
     for (const z of [-0.02, 0.02]) m.prism([[0.84, -0.02], [0.852, -0.02], [0.60, -0.066], [0.585, -0.066]], z, 0.005, S);
     m.prism([[0.52, 0.034], [0.53, 0.082], [0.64, 0.088], [0.64, 0.076], [0.545, 0.07], [0.535, 0.034]], 0, 0.009, B); // taşıma kolu
     m.prism([[0.93, 0], [0.955, 0], [0.948, 0.056], [0.938, 0.056]], 0, 0.006, S);
-    for (const b of onto(m, mags)) {
-      m.box(0, -0.075, -0.012, 0.062, 0.075, 0.042, { bone: b, color: TAN, rough: 0.75 });
-      m.box(0, 0.012, -0.035, 0.028, 0.022, 0.012, { bone: b, color: '#5b4a2a', rough: 0.4 }); // şerit
-    }
     return;
   } else if (kind === 'shotgun') {
     m.prism([[0, 0.012], [0.23, 0.026], [0.25, -0.03], [0.17, -0.05], [0.012, -0.12], [0, -0.118]], 0, 0.02, W);
@@ -317,7 +308,6 @@ export function buildRifle(m, kind, bone, mags, bolt = { bone, at: RIFLES[kind].
     m.box(0.885, -0.01, 0, 0.01, 0.026, 0.012, S);
     m.box(0.97, 0.022, 0, 0.004, 0.006, 0.003, B);
     m.loft({ axis: 'x', n: 8, flat: true, rings: [[0.48, -0.027, 0, 0.022, 0.022], [0.50, -0.027, 0, 0.026, 0.025], [0.63, -0.027, 0, 0.026, 0.025], [0.65, -0.027, 0, 0.021, 0.021]], ...W });
-    for (const b of onto(m, mags)) m.tube(-0.03, 0.03, 0, 0.010, { bone: b, color: '#5a1e16', rough: 0.6 });
     return;
   } else if (kind === 'launcher') {
     // RPG-7: arkada huni, ortada ahşap ısı kılıfı, çift kabza, önde konik başlıklı roket
@@ -329,7 +319,6 @@ export function buildRifle(m, kind, bone, mags, bolt = { bone, at: RIFLES[kind].
     m.prism([[0.19, -0.046], [0.226, -0.046], [0.212, -0.175], [0.172, -0.168]], 0, 0.015, HW);
     m.prism([[0.362, -0.046], [0.40, -0.046], [0.396, -0.165], [0.36, -0.165]], 0, 0.0145, HW);
     m.prism([[0.226, -0.05], [0.234, -0.05], [0.238, -0.078], [0.285, -0.078], [0.288, -0.085], [0.23, -0.085]], 0, 0.006, S);
-    for (const b of onto(m, mags)) m.loft({ axis: 'x', n: 14, bone: b, color: '#50553a', rough: 0.6, rings: [[-0.05, 0, 0, 0.018, 0.018, 0, '#3a3c2e'], [0.045, 0, 0, 0.0185, 0.0185, 0, '#3a3c2e'], [0.06, 0, 0, 0.026, 0.026], [0.12, 0, 0, 0.0515, 0.0515], [0.165, 0, 0, 0.0525, 0.0525], [0.175, 0, 0, 0.048, 0.048], [0.30, 0, 0, 0.017, 0.017], [0.305, 0, 0, 0.012, 0.012, 0, '#77705a'], [0.34, 0, 0, 0.009, 0.009, 0, '#77705a']] });
     return;
   } else {
     // Uzun, ahşap kundaklı, optiksiz: M416'dan uzaktan ayrılsın
@@ -349,8 +338,87 @@ export function buildRifle(m, kind, bone, mags, bolt = { bone, at: RIFLES[kind].
     m.box(0.49, 0.044, 0, 0.018, 0.007, 0.009, S);
     m.loft({ axis: 'x', n: 8, flat: true, rings: [[0.925, 0, 0, 0.0125, 0.0125], [0.97, 0, 0, 0.0135, 0.0135]], ...B });
   }
-  const west = kind === 'm416', L = RIFLES[kind].magLength, bend = west ? 0.03 : 0.062, hw = west ? 0.029 : 0.027;
-  for (const b of onto(m, mags)) {
+}
+
+// Pencereli şarjörün yan profili: orta çizgi curve(t), iki yanında ön ve arka kenar.
+const strip = (curve, back, front, t0, t1, n = 6) => {
+  const side = (dx) => Array.from({ length: n + 1 }, (_, i) => { const [x, y] = curve(t0 + (t1 - t0) * i / n); return [x + dx, y]; });
+  return [...side(back), ...side(front).reverse()];
+};
+const curved = (bend, L) => (t) => [bend * t * t, 0.02 - t * L];
+const column = (curve, L, y0, step, z) => (i) => { const y = y0 - i * step; return [curve((0.02 - y) / L)[0], y, i % 2 ? z : -z]; };
+const M416 = curved(0.03, 0.19), AUG = curved(0.026, 0.20);
+/**
+ * Oyuncunun içini görebildiği besleme. at(i): i. fişeğin yeri (şarjör, pompalıda silah uzayı); 0 yuvaya en yakın olandır, n kadar fişekte
+ * takipçi at(n)'dedir. Makinelinin kutusu alttan dolar, takipçisi yoktur. center: bakılan orta nokta · grip: elin alttan tuttuğu yer.
+ */
+export const FEEDS = {
+  m416: {
+    n: 30, r: 0.0046, l: 0.056, at: column(M416, 0.19, 0.014, 0.0052, 0.0048), follower: [0.024, 0.0035, 0.0095],
+    outline: strip(M416, -0.0334, 0.0334, 0.05, 1), hole: strip(M416, -0.017, 0.024, 0.1, 0.93), half: 0.015, color: TAN, base: [0.03, -0.172],
+    pane: '#8f9a94', center: [0.012, -0.075, 0], grip: [0.028, -0.178, 0],
+  },
+  aug: {
+    n: 30, r: 0.0046, l: 0.056, at: column(AUG, 0.20, 0.014, 0.0054, 0.0048), follower: [0.024, 0.0035, 0.0095],
+    outline: strip(AUG, -0.032, 0.032, 0.05, 1), hole: strip(AUG, -0.025, 0.025, 0.09, 0.93), half: 0.0145, color: '#594e38', base: [0.026, -0.182],
+    pane: '#a08a5c', center: [0.010, -0.08, 0], grip: [0.024, -0.188, 0],
+  },
+  sniper: {
+    n: 5, r: 0.0058, l: 0.058, at: (i) => [0, 0.011 - i * 0.0118, 0], follower: [0.025, 0.0035, 0.008],
+    outline: [[-0.034, 0.008], [0.034, 0.008], [0.034, -0.062], [-0.03, -0.056]], hole: [[-0.025, 0.002], [0.026, 0.002], [0.026, -0.053], [-0.023, -0.049]], half: 0.0135, color: BLACK,
+    pane: '#8f9a94', center: [0, -0.024, 0], grip: [0, -0.088, 0],
+  },
+  mg: {
+    n: 90, r: 0.0043, l: 0.05, at: (i) => { const k = i % 6; return [k % 2 ? 0.0265 : -0.0265, -0.1365 + Math.floor(i / 6) * 0.0086, -0.012 + [0.031, -0.031, 0][k >> 1]]; },
+    outline: [[-0.062, 0], [0.062, 0], [0.062, -0.15], [-0.062, -0.15]], hole: [[-0.054, -0.008], [0.054, -0.008], [0.054, -0.142], [-0.054, -0.142]], half: 0.042, z: -0.012, color: TAN,
+    pane: '#8f9a94', center: [0, -0.075, -0.012], grip: [0, -0.158, -0.012],
+  },
+  // Pompalı: fişekler namlu altındaki boruda, kundağın önünde
+  shotgun: { n: 8, r: 0.0138, l: 0.026, at: (i) => [0.669 + i * 0.0272, -0.026, 0], follower: [0.004, 0.0138, 0.0138], onGun: true, center: [0.74, -0.02, 0] },
+  launcher: { n: 1, center: [0.70, 0, 0] }, // roketin kendisi görünür
+};
+
+/** Tek fişek (ortası orijinde), takipçi ve pencere; olmayan null. */
+export function buildFeed(kind) {
+  const { r, l, follower, hole, half, z = 0, onGun } = FEEDS[kind], h = l / 2, bone = 0;
+  const part = (on, build) => { if (!on) return null; const m = new Mesher(); build(m); return m.build(); };
+  const pale = { bone, color: '#c9c4a6', rough: 1.08 }, copper = '#9a5a34', hull = '#7d2c20'; // rough > 1: gece de seçilen hafif parıltı
+  return {
+    round: part(r, (m) => m.loft({
+      axis: 'x', n: 8, bone, color: '#94682a', rough: 1.06,
+      rings: onGun ? [[-h, 0, 0, r, r], [-h * 0.45, 0, 0, r, r], [-h * 0.44, 0, 0, r * 0.96, r * 0.96, 0, hull], [h, 0, 0, r * 0.96, r * 0.96, 0, hull]]
+        : [[-h, 0, 0, r, r], [h * 0.42, 0, 0, r, r], [h * 0.55, 0, 0, r * 0.62, r * 0.62], [h * 0.56, 0, 0, r * 0.58, r * 0.58, 0, copper], [h, 0, 0, r * 0.15, r * 0.15, 0, copper]],
+    })),
+    follower: part(follower, (m) => (onGun ? m.tube(-follower[0], follower[0], 0, follower[1], pale) : m.box(0, 0, 0, ...follower, pale))),
+    pane: part(hole, (m) => m.prism(hole, z, half - 0.0012, { bone, color: '#fff', bevel: 0 })),
+  };
+}
+
+/** Şarjör, besleme kutusu, fişek ya da roket; yuvadaki üst noktası orijinde. clear: içi görünen pencereli hâli (FEEDS). */
+export function buildMag(m, kind, b, clear = false) {
+  if (clear) {
+    const { outline, hole, half, z = 0, color, base } = FEEDS[kind];
+    m.prism(outline, z, half, { bone: b, color, rough: 0.6, hole, bevel: 0.0015 });
+    if (base) m.box(...base, 0, 0.034, 0.005, half + 0.0015, { bone: b, color: BLACK, rough: 0.6 });
+  } else if (kind === 'aug') {
+    // Yarı saydam şarjör: açık kehribar plastik içinde koyu fişek sırası
+    const SH = { flat: true, n: 8, sq: 4, rough: 0.22 }, L = RIFLES.aug.magLength;
+    const rings = [], core = [];
+    for (let i = 0; i <= 5; i++) { const t = i / 5, y = 0.02 - t * L, x = 0.026 * t * t; rings.push([y, x, 0, 0.032, 0.0145, 0, i % 2 ? '#655a42' : '#594e38']); core.push([y - 0.004, x - 0.004, 0, 0.019, 0.0155]); }
+    m.loft({ ...SH, rings, bone: b, color: '#655a42' });
+    m.loft({ ...SH, rings: core, bone: b, color: '#3f3018', rough: 0.3 });
+    m.box(0.026, 0.018 - L, 0, 0.034, 0.006, 0.016, { bone: b, color: '#4c4330', rough: 0.4 });
+  } else if (kind === 'sniper') {
+    m.prism([[-0.034, 0.02], [0.034, 0.02], [0.034, -0.062], [-0.03, -0.056]], 0, 0.0135, { bone: b, color: BLACK, rough: 0.6 });
+  } else if (kind === 'mg') {
+    m.box(0, -0.075, -0.012, 0.062, 0.075, 0.042, { bone: b, color: TAN, rough: 0.75 });
+    m.box(0, 0.012, -0.035, 0.028, 0.022, 0.012, { bone: b, color: '#5b4a2a', rough: 0.4 }); // şerit
+  } else if (kind === 'shotgun') {
+    m.tube(-0.03, 0.03, 0, 0.010, { bone: b, color: '#5a1e16', rough: 0.6 });
+  } else if (kind === 'launcher') {
+    m.loft({ axis: 'x', n: 14, bone: b, color: '#50553a', rough: 0.6, rings: [[-0.05, 0, 0, 0.018, 0.018, 0, '#3a3c2e'], [0.045, 0, 0, 0.0185, 0.0185, 0, '#3a3c2e'], [0.06, 0, 0, 0.026, 0.026], [0.12, 0, 0, 0.0515, 0.0515], [0.165, 0, 0, 0.0525, 0.0525], [0.175, 0, 0, 0.048, 0.048], [0.30, 0, 0, 0.017, 0.017], [0.305, 0, 0, 0.012, 0.012, 0, '#77705a'], [0.34, 0, 0, 0.009, 0.009, 0, '#77705a']] });
+  } else {
+    const west = kind === 'm416', L = RIFLES[kind].magLength, bend = west ? 0.03 : 0.062, hw = west ? 0.029 : 0.027;
     const rings = [];
     for (let i = 0; i <= 4; i++) { const t = i / 4; rings.push([0.02 - t * L, bend * t * t, 0, hw * 1.15, 0.0125 * 1.2]); }
     m.loft({ rings, n: 8, sq: 4, flat: true, bone: b, color: west ? TAN : '#2b2320', rough: 0.6 });

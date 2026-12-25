@@ -5,7 +5,13 @@ Bu belge web sürümünü anlatır. Godot sürümünün güncel kapsamı [Godot 
 **Tek cümle:** Siperin eriyor, karşıdan geliyorlar, ne kadar dayanırsın?
 Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgusal. Bayrak yalnızca oyuncunun görünümünü değiştirir.
 
-**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 5 dron, F sar, E al, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 5 dron, F sar, E al, V basılı şarjöre bak, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+
+**Mühimmat (serbest harita):** ekranda mermi sayısı yoktur.
+- **V basılı:** asker şarjörü çıkarıp pencereli yüzünü gösterir (0,45 sn), bırakınca aynısını takar (0,4 sn). Makinelide kutu elde, pompalıda fişekler ve RPG'de roket silahın üstünde görünür. Yedekler yelekte ve kemerde durur, yalnız eldeki silahınkiler görünür.
+- **R:** önce tutukluğu açar, sonra en dolu yedeği takar. Yarım şarjör yeleğe döner ve kendi sayısını korur, boşalan yere düşer. Yarımlar birleşmez. Yeni şarjör yuvaya oturmadan kesilirse eskisi kalır.
+- Boş silah kendiliğinden dolmaz ve değişmez, tetik boş ses verir. İncelerken ateşe basılırsa önce şarjör oturur; tuş hâlâ basılıysa ateş edilir.
+- Yelek en çok 6 şarjör, 3 makineli kutusu, 32 fişek ya da 3 roket alır.
 
 **Dron (5):** çömelip 1,8 sn'de kaldırırsın, 20 sn uçar. Fare yön, W/S hız, sol tuş ya da çarpma patlatır, 5 bırakır. Bedenin yerinde kalır, vurulursa yayın kopar. Başta 1, en çok 2; 8 öldürmede bir ya da yerden. [Ayrıntı](DRON.md)
 

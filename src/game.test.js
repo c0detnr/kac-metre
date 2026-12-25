@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CALM, CAMP, ENEMY, PLAYER, SOLDIERS, WAVES, WEAPONS, aimError, blastHits, createBag, createDirector, createLoadout, jamChance, lob, nextCover, parseBest, parseForce, passDistance, pickFoe, pickPost, recoilImpulse, trace, waveAt, wound } from './rules.js';
 import { createControls } from './input.js';
+import { FEEDS } from './rifle.js';
 
 test('silahların geri tepme ritmi ve üst sınırı', () => {
   for (const [id, gun] of Object.entries(WEAPONS)) {
@@ -138,6 +139,37 @@ test('iki silah: aynısı mermi olur, şarjör yedekten dolar, biten silah ötek
   g.refill();
   assert.deepEqual([g.gun.reserve, g.back.reserve], [WEAPONS.m416.pack, WEAPONS.launcher.reserve + WEAPONS.launcher.pack]);
   assert.ok(!g.spent && g.canLoad);
+});
+
+test('şarjörler: her biri mermisini korur, en dolusu takılır, yarımlar birleşmez, boş atılır', () => {
+  const g = createLoadout({ magazines: true }), total = () => g.left(g.gun);
+  assert.deepEqual([g.gun.mag, g.gun.spares], [30, [30, 30, 30]]);
+  g.gun.mag = 12; g.gun.spares = [20, 7]; const all = total();
+  assert.equal(g.next, 20); g.load();
+  assert.deepEqual([g.gun.mag, g.gun.spares, total()], [20, [12, 7], all]);
+  g.gun.mag = 0; g.load(); assert.deepEqual([g.gun.mag, g.gun.spares], [12, [7]]);
+  g.gun.mag = 0; g.load(); assert.deepEqual([g.gun.mag, g.gun.spares], [7, []]);
+  assert.ok(!g.canLoad); g.load(); assert.equal(g.gun.mag, 7); // yedek yoksa eldeki kalır
+  // Bırakıp geri alma ve silah değiştirme sayıyı bozmaz
+  g.gun.spares = [9]; g.take('aug'); g.swap(); g.swap();
+  const { dropped } = g.take('sniper');
+  g.take('m416', dropped); assert.deepEqual([g.gun.weapon, g.gun.mag, g.gun.spares], ['m416', 7, [9]]);
+  // Aynı silahın şarjörleri ayrı ayrı yeleğe girer; ikmal yalnız dolu şarjör getirir, yelek dolunca en boşu kalır
+  assert.equal(g.take('m416', { mag: 5, spares: [22] }).how, 'ammo');
+  assert.deepEqual(g.gun.spares, [22, 9, 5]);
+  g.refill(); assert.deepEqual(g.gun.spares, [30, 30, 30, 22, 9, 5]);
+  g.refill(); assert.deepEqual(g.gun.spares, [30, 30, 30, 30, 30, 30]);
+  assert.equal(g.gun.mag, 7);
+});
+
+test('şarjörler: pompalı ve RPG tek tek dolar, her silahın yedeği yeleğe sığar', () => {
+  for (const [weapon, w] of Object.entries(WEAPONS)) {
+    const g = createLoadout({ magazines: true });
+    g.issue(weapon); assert.equal(!!g.gun.spares, !w.loose);
+    assert.ok((w.loose ? w.reserve : w.reserve / w.mag) <= w.vest && Number.isInteger(w.pack / w.mag));
+    if (w.loose) { g.gun.mag = 0; g.load(); assert.deepEqual([g.gun.mag, g.gun.reserve], [w.mag, w.reserve - w.mag]); g.refill(); g.refill(); assert.ok(g.gun.reserve <= w.vest); }
+    if (FEEDS[weapon].at) assert.equal(FEEDS[weapon].n, w.mag, 'modeldeki fişek sayısı');
+  }
 });
 
 test('Altı silah yerde, elde ve sırtta yalnız kırmızı nokta taşır', () => {

@@ -19,6 +19,7 @@ const VIEWS = {
   walk: [0.48, 1.85, 3.1, 47, 43, 0],
   high: [0.62, 1.8, 3.3, 45, 41, 0],
 };
+const PEEK_FOV = 42;
 const GAP = 0.4, SKIN = 0.25; // kameranın duvarla arasında istenen ve asla aşılmayan pay (m)
 
 // fog/gap/cloud: ufuk, bulut aralığı, bulut. sun: yön + hâlenin darlığı. density: asker boyunda metre başına sis.
@@ -151,6 +152,7 @@ export function createRender(canvas, { torch = false } = {}) {
   // rig: engelden sonraki yan, yukarı, geri. room: yanda ve geride açık kalan pay. ahead: ışıkların "ön" saydığı yön.
   const rig = pose.slice(0, 3), room = { side: 1, back: 1 }, ahead = { x: 0, z: -1 };
   const eye = new THREE.Vector3(), probe = new THREE.Vector3(), axis = new THREE.Vector3();
+  const peek = { goal: 0, k: 0, eye: new THREE.Vector3(), at: new THREE.Vector3(), from: new THREE.Vector3(), dir: new THREE.Vector3(), q: new THREE.Quaternion(), m: new THREE.Matrix4() };
   let obstacle = null, baked = false;
   let x = null, y = 0, z = 0, trauma = 0, time = 0, punch = 0, hold = 0; // hold: nişandaki el sallantısının payı
   let lastYaw = 0, lastPitch = 0, dragX = 0, dragY = 0; // dönüşte nişangâh gövdesinin geride kalması
@@ -259,6 +261,7 @@ export function createRender(canvas, { torch = false } = {}) {
 
   /** Ekran ortasından geçen ışın; sarsıntı, tepme ve el sallantısı yalnızca çizimdedir, buraya girmez. */
   function aimRay(from, dir) {
+    if (peek.k) { from.copy(peek.from); return dir.copy(peek.dir); }
     from.copy(camera.position);
     return camera.getWorldDirection(dir);
   }
@@ -323,6 +326,18 @@ export function createRender(canvas, { torch = false } = {}) {
     }
     lastYaw = view.yaw; lastPitch = view.pitch;
     place();
+    leanIn(dt);
+  }
+  /** Eldeki şarjöre yaklaşma: k 0..1, kamera omuzdan göze kayar ve focus'a bakar. Nişan ışını omuzda kalır. */
+  function setPeek(k, eyeAt, focus) { peek.goal = k; if (k) { peek.eye.copy(eyeAt); peek.at.copy(focus); } }
+  function leanIn(dt) {
+    peek.k = scoped ? 0 : damp(peek.k, peek.goal, 16, dt);
+    if (peek.k < 0.003) { peek.k = 0; return; }
+    peek.from.copy(camera.position); camera.getWorldDirection(peek.dir);
+    peek.q.setFromRotationMatrix(peek.m.lookAt(peek.eye, peek.at, camera.up));
+    camera.position.lerp(peek.eye, peek.k); camera.quaternion.slerp(peek.q, peek.k);
+    camera.fov += (PEEK_FOV - camera.fov) * peek.k; camera.near = 0.08;
+    camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   }
 
   function updateLights(dt) {
@@ -632,7 +647,7 @@ export function createRender(canvas, { torch = false } = {}) {
     },
     /** Ekrandaki nişangâh ya da null; doluyken oyun askeri gizlemeli (hızlı dönüşte namlusu kadraja girer). */
     get scoped() { return scoped; },
-    renderer, scene, camera, setView, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade, setShelter, setTorch,
+    renderer, scene, camera, setView, setPeek, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade, setShelter, setTorch,
   };
   return api;
 }

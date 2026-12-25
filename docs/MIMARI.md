@@ -174,3 +174,10 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `createRender(canvas, { torch: true })`, `render.setTorch(from | null, to)`: fener. Sönükken ışık sahneden çıkar; iki hâlin shader'ları açılışta derlenir. `setShelter(on)` ortam ışığını da kısar.
 - `audio.setIndoor(on)`: 6 m'den uzaktaki sesler boğulur, damla ve beton adım açılır. `audio.aftermath()`: uzun çınlama, 7 sn kısık silahlar, 5. saniyede uzak bağırış. `audio.phone(x, z)`: tek çalış. Damla ve telefon sentezdir, dosyaları yoktur.
 - `createAtmosphere`: `me.z` okunur, yoksa 0.
+
+### Fiziksel mühimmat (yalnız serbest harita açar, eski oyun değişmez)
+- `rules.js`: `createLoadout({ magazines: true })` silaha `reserve` yerine `spares` verir: yedek şarjörlerin mermi sayıları, en dolusu başta, boşlar atılır, `WEAPONS[k].vest` ile sınırlı. `loose: true` silahlar (pompalı, RPG) tek tek dolar, `reserve` kullanır. Ek: `left(slot)`, `issue(weapon)`, `load()`; okunur: `next`, `canLoad`. Süreler `CHECK`.
+- `rifle.js`: `buildRifle` = silah + `buildMag(m, kind, bone, clear)`. `FEEDS[k]` fişek yerlerini, takipçiyi, pencereyi ve tutuş noktasını verir; `n` şarjör kapasitesiyle aynı olmalı (testli). `grip` yoksa besleme silahta kalır.
+- `soldier.setAmmo(mag, yedek)` oyuncunun şarjörünü ve yeleğini doldurur; çağrılmazsa asker eskisi gibi görünür. `inspect(0..1)` şarjörü çıkarır, `peek(eye, focus)` bakış noktalarını yazar. `reload(süre, { from, rounds, keep })`: `from` başlangıç oranı, `rounds` yeni şarjör, `keep` eskisi yeleğe döner. Oran `SEAT` olunca `rules` tarafında da `load()` çağır.
+- `render.setPeek(0..1, eye, focus)` kamerayı omuzdan ele indirir. O sırada `aimRay` omuz ışınını vermeye devam eder.
+- `audio.magazine(out)`: çıkarma ya da takma sesi. `hud.guns` içinde `mag` yoksa sayı yazılmaz.

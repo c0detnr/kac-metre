@@ -38,10 +38,10 @@ export function createHud(root, onPad) {
     hint(line, seconds = 4) { text(hint, line); hintTime = seconds; },
     hideHint() { hintTime = 0; },
     wave(line, seconds = 2.6) { text(wave, line); waveTime = seconds; },
-    /** hand, back: { name, mag, reserve } | null */
+    /** hand, back: { name, mag, reserve } | null; mag verilmezse sayı yazılmaz (serbest oyunda şarjöre bakılır) */
     guns(hand, back, low, drones = 0) {
-      text(name, hand.name); text(mag, String(hand.mag)); text(reserve, String(hand.reserve));
-      text(other, [drones && `Dron ${drones}`, back && `${back.name}  ${back.mag + back.reserve}`].filter(Boolean).join('   '));
+      text(name, hand.name); text(mag, String(hand.mag ?? '')); text(reserve, String(hand.reserve ?? ''));
+      text(other, [drones && `Dron ${drones}`, back && (back.mag === undefined ? back.name : `${back.name}  ${back.mag + back.reserve}`)].filter(Boolean).join('   '));
       flag(guns, 'low', low); show(guns, true);
     },
     /** Dron ekranı: kalan pil (sn) ve sinyal (0..1); null kapatır. */

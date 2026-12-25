@@ -4,6 +4,9 @@
 
 ## Three.js web | Aktif geliştirme
 
+- [x] Tamamlandı — 2026-12-25 · Fiziksel şarjör kontrolü (sonsuz dünya, 1. adım), serbest harita. Mermi sayıları ekrandan kalktı. V basılı: şarjörü çıkarıp bak, R: en dolu yedeği tak. Her şarjör kendi sayısını taşır, boş silah kendiliğinden dolmaz. Altı silahın beslemesi modelde görünür. Chrome’da M416 gündüz ve gece dolu, yarım, son fişek ve boş ayırt edildi. İnceleme, yarıda kesme, vurulma, ölüm, silah değiştirme, bırakıp geri alma ve ikmal betikle denendi, sayılar korundu. Eski üç harita açılıyor. Node 106/106.
+- [ ] Şarjör kontrolü: çıkarma ve takma sesi kulakla dinlenmedi, kare süresi ölçülmedi, karanlık iç mekânda okunurluk ve elle oynanış hissi denenmedi.
+
 **25 Aralık 2026 — Oynanış fikirleri.** Ternograd'ın köprü çevresi, çatışma temposu ve yeniden doğma akışı koddan incelendi. Dostların tuttuğu hattın metreyle izlenmesi, sisle geçiş ve gece aydınlatmasının görünürlüğe etkisi öneri aşamasında. Tasarım kararı alınmadı, oyun kodu değişmedi ve oynanış testi yapılmadı.
 
 **25 Aralık 2026 — Açık harita planı.** Serbest WASD hareketi ve düzensiz yerleşimli 600×600 m Ternograd haritası [planlandı](HARITA.md), yerleşim onaylandı. Kod yazılmadı, oyun testi yapılmadı.

@@ -6,7 +6,7 @@ import { createBridge } from './bridge.js';
 import { createProps } from './props.js';
 import { createCovers } from './covers.js';
 import { createFx } from './fx.js';
-import { createSoldier } from './soldier.js';
+import { SEAT, createSoldier } from './soldier.js';
 import { loadAppearance, saveAppearance, appearance } from './appearance.js';
 import { createAudio } from './audio.js';
 import { createHud } from './hud.js';
@@ -21,7 +21,7 @@ import { createSquad } from './squad.js';
 import { createTempo, spawnPoint } from './tempo.js';
 import { FPV, createFlight } from './drone.js';
 import {
-  ALLY, BLASTS, BLIND, ENEMY, FREE, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, START_GUN, SWAP, TIMES, WEAPONS, WEATHERS,
+  ALLY, BLASTS, BLIND, CHECK, ENEMY, FREE, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, START_GUN, SWAP, TIMES, WEAPONS, WEATHERS,
   blastHits, clamp, createBag, createLoadout, jamChance, parseBest, parseForce, passDistance, recoilImpulse, trace,
 } from './rules.js';
 
@@ -209,7 +209,7 @@ export function createRoam(canvas, hudRoot) {
   /** Cepheye yeni asker: ölümden sonra da buradan gelir, savaş sürerken. */
   function enlist(x, z, yaw) {
     Object.assign(me, { x, z, y: groundY(x, z), yaw, state: 'walk', suppress: 0, dead: false });
-    man = nextMan(); gear = createLoadout();
+    man = nextMan(); gear = createLoadout({ magazines: true });
     soldier = createSoldier({ side: 'player', seed: 7, groundY, appearance: uniform });
     soldier.onBleed = (pos) => fx.drip(pos);
     soldier.group.position.set(me.x, me.y, me.z);
@@ -218,7 +218,7 @@ export function createRoam(canvas, hudRoot) {
     p = {
       zoom: 1, scope: false, open: 0, hits: 0, hurt: 0, stagger: 0, tired: 0, kills: 0,
       vx: 0, vz: 0, speed: 0, stride: 0, low: false, hold: null, out: 0, heading: yaw, alert: 0,
-      cool: 0, streak: 0, bloom: 0, jam: false, busy: 0, busyWith: null, clicked: false,
+      cool: 0, streak: 0, bloom: 0, jam: false, busy: 0, busyWith: null, clicked: false, seated: false, look: 0, looked: false, // look: şarjör ne kadar elde (0..1) · looked: V bırakılmadan yeniden çıkmaz
       yaw, pitch: 0, kickYaw: 0, kickPitch: 0, pose: 0, hole: null, check: 0, blocked: false, onEnemy: false,
       bleed: 0, wrap: 0, cause: '', training: false, torch: false, drag: null, mend: 0, saved: 0, drones: FPV.start,
     };
@@ -355,7 +355,6 @@ export function createRoam(canvas, hudRoot) {
     p.pitch += climb * 0.35; p.yaw += side * 0.35;
     p.kickPitch += climb * 0.65; p.kickYaw += side * 0.65;
     showGuns();
-    if (gear.spent) swap();
   }
 
   function land(gun, blind) {
@@ -517,27 +516,45 @@ export function createRoam(canvas, hudRoot) {
     if (p.busy > 0) return;
     if (p.jam) { work('jam', PLAYER.unjam); soldier.clearJam(PLAYER.unjam); audio.clearJam(); learned('jam'); return; }
     if (!gear.canLoad) return;
-    const { reload: seconds } = WEAPONS[gear.gun.weapon];
-    work('reload', seconds); soldier.reload(seconds); audio.reload();
+    const { reload: seconds } = WEAPONS[gear.gun.weapon], { spares, mag } = gear.gun;
+    const from = spares && p.look > 0.5 ? 0.25 : 0; // şarjör zaten elde: doğrudan yeleğe gider
+    work('reload', seconds * (1 - from)); p.seated = false; p.looked = p.look > 0; p.look = 0;
+    soldier.reload(seconds, { from, rounds: gear.next, keep: !!spares && mag > 0 }); audio.reload(); learned('mag');
+  }
+  /** Yeni şarjör yuvaya oturunca değişim kesinleşir; öncesinde kesilirse eskisi silahta kalır. */
+  function seatMag() { if (!p.seated) { p.seated = true; gear.load(); } }
+  /** V basılıyken şarjör elde. Ateş, sarma ya da darbe onu yerine oturtur. */
+  function inspect(dt, now) {
+    const held = controls.holding('KeyV');
+    if (!held) p.looked = false;
+    const want = held && !p.looked && p.busy <= 0 && !p.jam && !p.mend && !p.drag && !fpv && p.stagger <= 0 && !controls.wrap && !controls.fire(now);
+    if (want && !p.look) { controls.closeSight(); p.alert = 0; audio.magazine(true); learned('mag'); }
+    if (!want && held && p.look) p.looked = true;
+    const was = p.look;
+    p.look = clamp(was + (want ? dt / CHECK.out : -dt / CHECK.in), 0, 1);
+    if (was > 0.35 && p.look <= 0.35) audio.magazine(false);
+    soldier.inspect(p.look);
   }
   function finish() {
     if (p.busyWith === 'jam') p.jam = false;
-    if (p.busyWith === 'reload') gear.load();
+    if (p.busyWith === 'reload') seatMag();
     if (p.busyWith === 'swap') wield();
     if (p.busyWith) p.streak = 0;
     p.busyWith = null; showGuns();
   }
   function swap() {
     if (fpv || p.busyWith === 'swap' || p.jam || p.wrap || !gear.swap()) return;
-    p.streak = 0; p.bloom = 0; controls.closeSight();
-    if (p.busyWith === 'reload') wield();
+    p.streak = 0; p.bloom = 0; controls.closeSight(); p.looked = true;
+    if (p.busyWith === 'reload' || p.look) wield();
     else if (!soldier.swapWeapons(SWAP)) wield();
     work('swap', SWAP); audio.swap(); learned('swap'); showGuns();
   }
-  function wield() { soldier.setWeapon(gear.gun.weapon); soldier.setBack(gear.back?.weapon ?? null); }
+  function wield() { p.look = 0; soldier.setWeapon(gear.gun.weapon); soldier.setBack(gear.back?.weapon ?? null, !gear.back?.mag); }
+  /** Mermi ekrana yazılmaz: şarjörde ve yelekte görünür. Değişim sürerken modeli hareketin kendisi günceller. */
   function showGuns() {
-    const view = (s) => s && { name: WEAPONS[s.weapon].name, mag: s.mag, reserve: s.reserve };
-    hud.guns(view(gear.gun), view(gear.back), gear.gun.mag <= WEAPONS[gear.gun.weapon].mag * 0.17, p.drones);
+    const view = (s) => s && { name: WEAPONS[s.weapon].name }, { mag, spares, reserve } = gear.gun;
+    hud.guns(view(gear.gun), view(gear.back), false, p.drones);
+    if (!p.busyWith) soldier.setAmmo(mag, spares ? spares.length : reserve);
   }
   function pickupNear() {
     let best = null, rank = Infinity;
@@ -568,14 +585,14 @@ export function createRoam(canvas, hudRoot) {
     const friend = squad.wounded(me.x, me.z, FREE.help);
     if (friend && p.busy <= 0) { if (p.hold) release(); p.drag = friend; friend.drag = true; controls.closeSight(); audio.step(); return; }
     const k = pickupNear();
-    if (!k || p.busy > 0 || p.jam) return;
+    if (!k || p.busy > 0 || p.jam || p.look) return;
     const { x, z, weapon, state } = k;
     props.take(k); audio.pickup();
     if (weapon === 'ammo') gear.refill();
     else if (weapon === 'fpv') { soldier.setDrone(++p.drones); teach('fly', 'Dron çantanda. 5: uçur.', 5); }
     else {
       const { how, dropped } = gear.take(weapon, state);
-      if (dropped && dropped.mag + dropped.reserve > 0) Object.assign(props.drop({ weapon: dropped.weapon, x, z }), { left: true, state: dropped });
+      if (dropped && gear.left(dropped) > 0) Object.assign(props.drop({ weapon: dropped.weapon, x, z }), { left: true, state: dropped });
       if (how !== 'ammo') { controls.closeSight(); wield(); p.streak = 0; work('swap', how === 'hand' ? SWAP : 0.3); }
       if (how === 'back') teach('swap', 'İkinci silah sırtında. 1, 2 ya da tekerlek: değiştir.', 5);
     }
@@ -587,7 +604,7 @@ export function createRoam(canvas, hudRoot) {
   /** Sürüklenen ya da yanındaki yaralı; F basılıysa sarılır. */
   function tend(dt, own) {
     if (p.drag && (p.drag.phase !== 'crawl' || Math.hypot(p.drag.x - me.x, p.drag.z - me.z) > 2)) letGo(); // öldü ya da takıldı
-    const e = p.drag ?? squad.wounded(me.x, me.z, FREE.help), on = !!e && !own && !fpv && controls.wrap && p.busy <= 0 && p.stagger <= 0;
+    const e = p.drag ?? squad.wounded(me.x, me.z, FREE.help), on = !!e && !own && !fpv && controls.wrap && p.busy <= 0 && !p.look && p.stagger <= 0;
     if (e) e.bound = on;
     if (!on) { if (p.mend) { p.mend = 0; if (!own) soldier.cancel(); } return e; }
     if (!p.mend) { controls.closeSight(); if (p.hold) release(); soldier.tourniquet(MEND); audio.tourniquet(); }
@@ -609,7 +626,7 @@ export function createRoam(canvas, hudRoot) {
     if (fpv) { if (fpv.stage === 'prep') { ground(); soldier.cancel(); } return; }
     if (!p.drones) { hud.hint('Dronun kalmadı.', 2.5); return; }
     if (p.bleed > 0) { hud.hint('Önce kanamayı durdur.', 2.5); return; }
-    if (p.busy > 0 || p.jam || p.mend || p.stagger > 0) return;
+    if (p.busy > 0 || p.jam || p.mend || p.look || p.stagger > 0) return;
     letGo(); controls.closeSight(); p.alert = 0; p.vx = p.vz = 0;
     fpv = { stage: 'prep', timer: 0, on: false, worn: false, armed: false, flight: null, sound: null };
   }
@@ -705,8 +722,8 @@ export function createRoam(canvas, hudRoot) {
   }
 
   function walk(dt, aiming, wrapping) {
-    const run = !p.drag && step.sprint && step.z > 0.3 && !aiming && !p.low && p.busyWith !== 'reload' && !wrapping;
-    const top = p.mend || fpv ? 0 : p.drag ? FREE.drag : wrapping || p.stagger > 0.2 ? 0.9 : aiming ? FREE.aim : p.low ? FREE.crouch : run ? FREE.sprint : FREE.jog;
+    const run = !p.drag && step.sprint && step.z > 0.3 && !aiming && !p.low && p.busyWith !== 'reload' && !p.look && !wrapping;
+    const top = p.mend || fpv ? 0 : p.drag ? FREE.drag : wrapping || p.stagger > 0.2 ? 0.9 : aiming || p.look ? FREE.aim : p.low ? FREE.crouch : run ? FREE.sprint : FREE.jog;
     const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw), k = 1 - Math.exp(-(step.x || step.z ? 8 : 11) * dt);
     p.vx += ((step.x * cos + step.z * sin) * top - p.vx) * k;
     p.vz += ((step.x * sin - step.z * cos) * top - p.vz) * k;
@@ -740,11 +757,14 @@ export function createRoam(canvas, hudRoot) {
     p.cool -= dt; p.stagger -= dt; p.check -= dt; p.alert -= dt;
     p.bloom = damp(p.bloom, 0, 5, dt);
     if (p.cool < -0.35) p.streak = 0;
-    if (p.busy > 0 && (p.busy -= dt) <= 0) finish();
-    if (p.busy <= 0 && gear.spent) swap();
-    if (!gear.gun.mag && !fpv && p.busy <= 0 && p.cool <= 0 && !p.jam) reload();
+    if (p.busy > 0) {
+      p.busy -= dt;
+      if (p.busyWith === 'reload' && p.busy <= WEAPONS[gear.gun.weapon].reload * (1 - SEAT)) seatMag();
+      if (p.busy <= 0) finish();
+    }
+    inspect(dt, now);
 
-    const wrapping = controls.wrap && p.bleed > 0 && p.busy <= 0 && !fpv;
+    const wrapping = controls.wrap && p.bleed > 0 && p.busy <= 0 && !p.look && !fpv;
     if (wrapping) {
       controls.closeSight();
       if (!p.wrap) { soldier.tourniquet(PLAYER.wrap); audio.tourniquet(); }
@@ -759,9 +779,9 @@ export function createRoam(canvas, hudRoot) {
 
     const friend = tend(dt, wrapping);
     controls.move(step);
-    const free = !wrapping && !p.mend && !p.drag && !fpv && p.stagger <= 0, trigger = controls.fire(now), loaded = gear.gun.mag > 0 && !p.jam && p.busy <= 0;
+    const free = !wrapping && !p.mend && !p.drag && !fpv && !p.look && p.stagger <= 0, trigger = controls.fire(now), loaded = gear.gun.mag > 0 && !p.jam && p.busy <= 0 && !p.look;
     if (!trigger) p.clicked = false;
-    else if (!loaded && p.busy <= 0 && !p.clicked) { p.clicked = true; audio.empty(); }
+    else if (!loaded && p.busy <= 0 && !p.look && !p.clicked) { p.clicked = true; audio.empty(); if (!p.jam) teach('mag', 'R: şarjör değiştir. V basılı tut: şarjöre bak.', 5); }
     const standing = free && controls.stand;
     if (free && trigger && loaded && !p.hold) p.alert = 0.7; // nişan almadan ateş: silah bir süre omuzda kalır
     if (p.hold) holdCover(dt, standing);
@@ -956,6 +976,13 @@ export function createRoam(canvas, hudRoot) {
       yaw: p.yaw + p.kickYaw + Math.sin(time * 1.9) * sway / p.zoom,
       pitch: p.pitch + p.kickPitch + Math.sin(time * 2.7 + 1) * sway / p.zoom,
     });
+    const close = p.look > 0 && !me.dead;
+    if (close) { // göz duvarın içine girmesin
+      soldier.peek(at, end); from.set(me.x, at.y, me.z);
+      const wall = space.raycast(from, at, { covers: true });
+      if (wall) at.lerpVectors(from, at, wall.t * 0.75);
+    }
+    render.setPeek(close ? smoothstep(p.look, 0.1, 1) : 0, at, end);
     const range = phase === 'play' && me.state !== 'run' && clock > dt ? render.camera.position.distanceTo(aim) : 0;
     const correction = render.track(dt, time, range);
     p.yaw += correction.x; p.pitch = clamp(p.pitch + correction.y, -.75, .75);
@@ -1048,7 +1075,7 @@ export function createRoam(canvas, hudRoot) {
     equip(weapon) {
       if (p.busy > 0 || me.dead || !WEAPONS[weapon]) return false;
       if (gear.back?.weapon === weapon) gear.swap();
-      if (gear.gun.weapon !== weapon) { const { mag, reserve } = WEAPONS[weapon]; Object.assign(gear.gun, { weapon, mag, reserve }); p.jam = false; p.bloom = p.streak = p.cool = 0; }
+      if (gear.gun.weapon !== weapon) { gear.issue(weapon); p.jam = false; p.bloom = p.streak = p.cool = 0; }
       p.training = true; wield(); showGuns();
       return true;
     },
