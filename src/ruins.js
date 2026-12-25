@@ -85,6 +85,11 @@ export function wall(F, [x0, z0, x1, z1], { h, t = 0.3, top, holes = [], out, in
     const hole = new THREE.Path(), w = o.s1 - o.s0, mid = (o.s0 + o.s1) / 2;
     if (o.kind === 'breach') { // top mermisi deliği: tabanı düz, çevresi kırık
       hole.moveTo(o.s0, o.y0); for (const [u, v] of [[-0.56, 0.3], [-0.42, 0.62], [-0.3, 0.86], [-0.05, 0.98], [0.2, 0.88], [0.38, 0.7], [0.54, 0.34]]) hole.lineTo(mid + u * w + jit(0.09), o.y0 + v * (o.y1 - o.y0) + jit(0.09)); hole.lineTo(o.s1, o.y0);
+    } else if (o.kind === 'blast') { // patlamayla dökülmüş cephe: köşeleri yenmiş, kenarı dişli
+      const n = Math.round(w * 3.2), hh = o.y1 - o.y0, eaten = [range(0.15, 0.5), range(0.15, 0.5)];
+      hole.moveTo(o.s0, o.y0);
+      for (let k = 0; k <= n; k++) { const u = k / n, side = Math.min(u, 1 - u) * 2, lost = Math.max(0, 1 - side / 0.45) * eaten[u < 0.5 ? 0 : 1]; hole.lineTo(clamp(lerp(o.s0, o.s1, u) + jit(0.14), o.s0, o.s1), o.y1 - hh * lost - rnd() * 0.45); }
+      hole.lineTo(o.s1, o.y0); for (let k = n - 1; k > 0; k--) hole.lineTo(lerp(o.s0, o.s1, k / n), o.y0 + rnd() * 0.3);
     } else { const c = 0.05; hole.moveTo(o.s0, o.y0); hole.lineTo(o.s0 + jit(c), lerp(o.y0, o.y1, 0.6)); hole.lineTo(o.s0, o.y1); hole.lineTo(mid + jit(0.2), o.y1 + (rnd() < 0.25 ? range(0.05, 0.2) : 0)); hole.lineTo(o.s1, o.y1); hole.lineTo(o.s1, o.y0); }
     shape.holes.push(hole);
   }

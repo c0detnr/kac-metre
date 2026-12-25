@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { geography, cell, zones } from './geography.js';
-import { overlap, place } from './cityplan.js';
+import { boxDistance, overlap, place } from './cityplan.js';
 import { createLandscape, terrain } from './landscape.js';
 import { createSpace } from './body.js';
 import { createNav } from './nav.js';
-import { carWreck, tuftGeometry } from './ruins.js';
+import { busWreck, carWreck, tuftGeometry } from './ruins.js';
 import { cityKit } from './city.js';
 import { wreckKit } from './wreckage.js';
 
@@ -15,7 +15,7 @@ function field(seed=42) {
   // GPU ve dokular olmadan gerçek zemin, binalar, geçitler ve çarpışmalar.
   const scene = new THREE.Scene(), plain = new THREE.MeshBasicMaterial();
   const map = createLandscape(scene,seed,{time:{value:0},water:plain,ground:plain,grass:plain,hard:plain,
-    cars:[carWreck(false),carWreck(true)],tuft:tuftGeometry(),city:cityKit(),wreck:wreckKit()});
+    cars:[carWreck(false),carWreck(true)],tuft:tuftGeometry(),city:cityKit(),wreck:wreckKit(),bus:busWreck()});
   const space = createSpace({bounds:map.bounds});
   const nav = createNav({space,bounds:map.bounds,groundY:map.groundY,loaded:map.loaded});
   map.bind({
@@ -297,7 +297,7 @@ test('komşu parçaya taşan duvar yükleme sırasından bağımsız katıdır',
       const [x,z]=place(s,side*s.w/2,v);
       if(!map.loaded(x,z)) continue;
       count++; assert.ok(!nav.free(x,z));
-      if(cell(x)===t.i && cell(z)===t.j) { const [a,b]=place(s,side*(s.w/2-1),v*.9); if(cell(a)===t.i && cell(b)===t.j) assert.ok(map.indoor(a,b)); }
+      if(cell(x)===t.i && cell(z)===t.j) { const [a,b]=place(s,side*(s.w/2-1),v*.9); if(cell(a)===t.i && cell(b)===t.j) { const home=map.chunks.get(cell(s.x)+','+cell(s.z)), under=q=>q.roofs.some(r=>boxDistance(r,a,b)<0); if(home) assert.equal(under(t),under(home)); } }
     }
   }
   assert.ok(count>50);
@@ -309,7 +309,7 @@ test('bot sokaktan ve kapıdan yol bulur',()=>{
     visit(start.x,start.z);
     const goals=[...map.chunks.values()].flatMap(t=>[...t.stations ?? [],...t.sites]).filter(p=>Math.hypot(p.x-start.x,p.z-start.z)<60);
     let doors=0;
-    for(const p of goals.filter((_,n)=>n%5===0)) {
+    for(const p of goals.filter((_,n)=>n%3===0)) {
       const path=nav.path(start,p);
       assert.ok(path?.length,p.x+' '+p.z); assert.ok(path.every(q=>nav.free(q.x,q.z)));
       doors+=!!p.kind;
