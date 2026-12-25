@@ -62,6 +62,14 @@ function check() {
   return { bad, solids: map.solids.length, covers: map.covers.length, props: map.props.length, walkable: ground, covered: +(100 - 100 * lonely.length / ground).toFixed(1), farFromBreakable: breakable.filter((_, i) => i % 40 === 0), setup };
 }
 
+// Kamera duvara girmesin: katıların dönük kutularıyla ışın kesişimi
+rig.setObstacle((from, to) => all.reduce((k, s) => {
+  if (s.material === 'water') return k;
+  const c = Math.cos(s.rot), d = Math.sin(s.rot), dx = from.x - s.x, dz = from.z - s.z, ex = to.x - from.x, ez = to.z - from.z; let a = 0, b = k;
+  for (const [o, v, lo, hi] of [[dx * c - dz * d, ex * c - ez * d, -s.hw, s.hw], [from.y, to.y - from.y, s.y0, s.y1], [dx * d + dz * c, ex * d + ez * c, -s.hd, s.hd]]) { if (Math.abs(v) < 1e-9) { if (o < lo || o > hi) return k; continue; } a = Math.max(a, Math.min((lo - o) / v, (hi - o) / v)); b = Math.min(b, Math.max((lo - o) / v, (hi - o) / v)); }
+  return a < b ? a : k;
+}, 1));
+
 const near = (o, d) => (o.x - view.x) ** 2 + (o.z - view.z) ** 2 < d * d;
 let time = 100;
 function step(dt) {

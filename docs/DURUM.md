@@ -6,7 +6,8 @@
 
 **25 Aralık 2026 — Açık harita planı.** Serbest WASD hareketi ve düzensiz yerleşimli 600×600 m Ternograd haritası [planlandı](HARITA.md), yerleşim onaylandı. Kod yazılmadı, oyun testi yapılmadı.
 
-- [ ] Devam ediyor — 2026-12-25 · Ternograd 1. aşama: köprü çevresi, WASD, 360° kamera, Space ile siper, her yönden düşman. [Sözleşme](MIMARI.md).
+- [x] Tamamlandı — 2026-12-25 · Ternograd 1. aşama: 140×120 m köprü çevresi, WASD, 360° kamera, Space ile siper, her yönden düşman, ölünce dost mevzide doğma. Bilgisayarda varsayılan harita. Intel UHD, 1080×608, Chrome: 25 sn otomatik çatışmada kare süresi ortanca 16,7 ms, %95 16,9 ms, iki takılma (en uzunu 333 ms). 90 sn hızlandırılmış çatışmada 6 düşman, 2 ölüm, hata yok. Duvar siperi 18 denemede 15 kez tuttu. Node 93/93.
+- [ ] Ternograd: elle oynanış hissi, ses yönleri, iki takılmanın nedeni, dronların duvardan geçmesi, telefon kontrolleri, suya isabet efekti.
 - [ ] Devam ediyor — 2026-12-25 · Yan mevzi anonslarını kaldır, altı silahı sabit 1× kırmızı noktaya geçir. Silah değiştirme, ikmal ve Chrome kontrolleri bekliyor.
 
 - [x] Tamamlandı — 2026-12-25 · [Yan mevziye isabet](yan-mevzi.jpg) ve [Merkez çağrısı](yan-mevzi-telsiz.jpg). Chrome’da 1080×608 gece sağanağında P panelinden denendi. Dost sayısı 3’ten 2’ye indi. Baş koruma, iki altyazı ve oyunun sürmesi doğrulandı. 19 saniyelik tarayıcı ses kaydında ıslık, patlama, boğulma, çınlama ve iki Türkçe çağrı dinlendi. Kaçan dost ve yeniden başlatma dahil Node testleri 45/45.

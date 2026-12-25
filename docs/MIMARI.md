@@ -155,6 +155,7 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 ## Ortak modüllere eklenenler
 - `covers.add({ ..., rot = 0, both = false })`: levha `rot` kadar döner; `both` arka yüzü de çizer. `raycast`, `damage`, `onChunk`, `onTopple` dünya koordinatında kalır.
 - `render.setView({ ..., z = 0, free = false })`. `free: true`: kamera, gölge, yağmur, fişek ve ufuk oyuncunun yerine ve bakışına göre her yönde çalışır. Ek kipler `'walk'` ve `'high'` (ayakta yaslanma). `render.setObstacle(fn)`: `fn(from, to) → 0..1`, kamera duvarın içine girmez.
+- `render.flare(x, z)` ve `render.horizon(x, power, z)` serbest kipte dünya konumu ister. `onDistant(dx, güç)` içindeki `dx` bakışın sağına uzaklıktır. `setObstacle` karede üç kez sorulur.
 - `soldier.setState`: ek durumlar `'walk'` (ayakta, silah göğüste, düşük hızda yürüyüş), `'lean'` (yüksek sipere sırt ya da omuz vererek ayakta bekleme). `'aim'` durumunda her yöne yürünür, ayaklar kaymaz.
 - `soldier.setLean(side)`: -1 sol, 1 sağ uç. `lean`'de `setFacing` sipere bakar, asker duvardan 0.38 m uzakta durur. Alçak siperde 0 ver: `blind` o zaman üstten uzanır.
 - `threats`: `me.z` ve `me.yaw` okunur, yoksa eski şerit davranışı. Derinlik 4. parametrede: `shell(x, me, witness, z)`. Ses modülünün ham hâlini ister, yönü kendi çevirir.

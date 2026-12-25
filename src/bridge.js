@@ -116,7 +116,7 @@ export function createBridge(scene) {
   // --- bölgesel ağlar ---
   const chunks = new Map(), chunkKey = (x, z, w) => clamp(Math.floor((x - X0) / w), 0, 9) + 10 * clamp(Math.floor((z - Z0) / w), 0, 9);
   const soupAt = (x, z, low = false) => { const key = chunkKey(x, z, 24) + (low ? 100 : 0); if (!chunks.has(key)) chunks.set(key, new Soup()); return chunks.get(key); }; // low: gölgesiz, uzakta gizlenen ayrıntı
-  const heap = (x, z, hw, hd, rot, h, o) => { mound(soupAt(x, z), solids, groundY, x, z, hw, hd, rot, h, o); stain(x, z, Math.max(hw, hd) + 2.4, 0.95); };
+  const heap = (x, z, hw, hd, rot, h, o) => { mound(soupAt(x, z), soupAt(x, z, true), solids, groundY, x, z, hw, hd, rot, h, o); stain(x, z, Math.max(hw, hd) + 2.4, 0.95); };
   const scrap = (x, z, rx, rz, rot, count, big) => { rubble(soupAt(x, z, true), groundY, x, z, rx, rz, rot, count, big); stain(x, z, Math.max(rx, rz) + 1, 0.8); };
   /** Zeminin eğimine yatmış duruş. */
   const rest = (x, z, rot, half, lift = 0, roll = 0) => { const c = Math.cos(rot) * half, s = -Math.sin(rot) * half, a = groundY(x + c, z + s), b = groundY(x - c, z - s); return pose(x, (a + b) / 2 + lift, z, roll, rot, Math.atan2(a - b, half * 2)); };
@@ -156,7 +156,7 @@ export function createBridge(scene) {
     const mesh = new THREE.Mesh(soup.geometry(), hard), low = key >= 100;
     mesh.castShadow = !low; mesh.receiveShadow = true;
     group.add(mesh);
-    if (low) hide(mesh, 24);
+    if (low) hide(mesh, 28);
   }
   kit.horizon.forEach((soup) => group.add(new THREE.Mesh(soup.geometry(), hard)));
   function hide(mesh, reach) { mesh.geometry.computeBoundingSphere(); const s = mesh.boundingSphere ?? mesh.geometry.boundingSphere; hidden.push([mesh, s.center.x, s.center.z, s.radius + reach]); }
@@ -165,13 +165,13 @@ export function createBridge(scene) {
   wood.bumpMap = wood.map; wood.bumpScale = 3; burlap.bumpMap = burlap.map; burlap.bumpScale = 3;
   const grass = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide }), stone = grimy(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 }), uTime);
   const KINDS = {
-    plank: [new THREE.BoxGeometry(1, 1, 1), wood, 1], log: [new THREE.CylinderGeometry(0.5, 0.55, 1, 7), wood, 1], bag: [bagGeometry(), burlap],
+    plank: [new THREE.BoxGeometry(1, 1, 1), wood], log: [new THREE.CylinderGeometry(0.5, 0.55, 1, 6), wood], bag: [bagGeometry(), burlap],
     pebble: [rockGeometry(), stone], tuft: [tuftGeometry(), grass], reed: [tuftGeometry(11, 0.3), grass],
   }, tint = new THREE.Color();
   for (const [key, own] of instances) {
-    const [geo, mat, cast] = KINDS[key.split(':')[0]], mesh = new THREE.InstancedMesh(geo, mat, own.length);
+    const [geo, mat] = KINDS[key.split(':')[0]], mesh = new THREE.InstancedMesh(geo, mat, own.length);
     own.forEach(([matrix, rgb], i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, typeof rgb === 'number' ? tint.setScalar(rgb) : tint.setRGB(...rgb)); });
-    mesh.computeBoundingSphere(); mesh.castShadow = !!cast; mesh.receiveShadow = true;
+    mesh.computeBoundingSphere(); mesh.receiveShadow = true;
     group.add(mesh); hide(mesh, mat === wood || mat === burlap ? 30 : 15);
   }
   const wireGeo = new THREE.BufferGeometry();
@@ -210,7 +210,7 @@ export function createBridge(scene) {
     corpseSpots: [[-17.6, 3.2, 0.7], [-9.2, 0.5, 2.2], [9.8, -17.4, 4.0], [-57.4, 19.6, 1.2], [-57.6, -38.2, 5.1], [-6.2, 40.2, 2.9], [27.6, 33.4, 0.4], [44.8, 1.6, 3.6], [19.6, -40.6, 5.6], [55, 12.4, 1.9], [-45.4, -9.0, 4.4]].map(([x, z, rot]) => ({ x, z, rot })),
     loot: [[-54.9, -1], [-42.6, -3.6], [-17.8, 28.4], [-9.6, 28.3], [24.4, -9.6], [19.4, -5.2], [60.5, 18.8], [51.4, 18], [-56.6, -36.2], [-55.7, -44], [1.4, -44], [-44.8, 51], [3.4, -9.3], [52.4, 45.6]].map(([x, z]) => ({ x, z })),
     posts: {
-      ally: [[-62, 20], [-63, 4], [-63.5, -21], [-49, 30], [-37, 54], [-26, 47], [-10, 53], [-50, 14], [-30, 27], [-28, -20], [-56, -40]].map(([x, z]) => ({ x, z })),
+      ally: [[-62, 20], [-63, 4], [-60, -19], [-49, 30], [-37, 54], [-26, 47], [-10, 53], [-50, 14], [-30, 27], [-28, -20], [-56, -40]].map(([x, z]) => ({ x, z })),
       enemy: [[62, -20], [64, 8], [61, 30], [48, 40], [30, -50], [8, -36], [-8, -53], [44, -14], [33, 14], [62, -52], [28, -34]].map(([x, z]) => ({ x, z })),
     },
     crater(x, z, r) {
@@ -227,7 +227,7 @@ export function createBridge(scene) {
       uTime.value = t % 3600;
       kit.ripple.offset.set(t * 0.011 % 1, t * 0.019 % 1);
       seat.rotation.x = 0.16 * Math.sin(t * 1.9) * (0.6 + 0.4 * Math.sin(t * 0.23));
-      for (const tile of tiles) { const want = Math.max(Math.abs(tile.x - x) - TX / 2, Math.abs(tile.z - z) - TZ / 2) < 22 ? fine : rough; if (tile.geo.index !== want) tile.geo.setIndex(want); }
+      for (const tile of tiles) { const want = Math.max(Math.abs(tile.x - x) - TX / 2, Math.abs(tile.z - z) - TZ / 2) < 14 ? fine : rough; if (tile.geo.index !== want) tile.geo.setIndex(want); }
       for (const [mesh, cx, cz, reach] of hidden) mesh.visible = (cx - x) ** 2 + (cz - z) ** 2 < reach * reach;
     },
     setVisible(on) { group.visible = on; },
@@ -373,7 +373,7 @@ function buildRiver(group, kit, uTime) {
 }
 
 /** Zikzak hendek: tahta kaplama, dikme, çuval, bir bölümde kütük çatı. */
-function buildTrench({ solids, put, terrain, cover, props, roofs, wire }) {
+function buildTrench({ solids, soupAt, put, terrain, cover, props, roofs, wire }) {
   // Duvar çizgisi: köşelerde gönyeli kaydırma
   const side = (offset) => TRENCH.map(([x, z], i) => {
     const dir = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; }, p = i ? dir(TRENCH[i - 1], TRENCH[i]) : dir(TRENCH[0], TRENCH[1]), q = i < TRENCH.length - 1 ? dir(TRENCH[i], TRENCH[i + 1]) : p;
@@ -387,12 +387,13 @@ function buildTrench({ solids, put, terrain, cover, props, roofs, wire }) {
       const len = Math.hypot(bx - ax, bz - az), rot = Math.atan2(-(bz - az), bx - ax), nx = Math.sin(rot) * k, nz = Math.cos(rot) * k, on = (s, o) => [lerp(ax, bx, s / len) + nx * o, lerp(az, bz, s / len) + nz * o];
       const [mx, mz] = on(len / 2, 0.2), rim = terrain(...on(len / 2, 1.3)), floor = terrain(...on(len / 2, -1)), top = Math.max(rim + 0.42, floor + 0.95);
       solids.push({ x: mx, z: mz, hw: len / 2 + 0.1, hd: 0.22, rot, y0: floor - 0.4, y1: top, material: 'wood' });
+      soupAt(mx, mz).box(len, rim - floor + 0.3, 0.16, shade(EARTH, 0.6), ...on(len / 2, 0.14).toSpliced(1, 0, (rim + floor) / 2 - 0.1), 0, rot); // tahtaların arkasındaki toprak; gölgeyi bu atar
       for (let row = 0; row < 7; row++) for (let s = 0; s < len;) { // yatık tahtalar
         const w = Math.min(range(1.2, 2.4), len - s), [px, pz] = on(s + w / 2, 0), y = terrain(...on(s + w / 2, -0.9)) + 0.1 + row * 0.2;
         if (y < rim + 0.12 && rnd() > 0.07) put('plank', px, y, pz, w - 0.02, 0.185, 0.04, jit(0.05), rot + jit(0.012), jit(0.015), range(0.5, 1)); s += w;
       }
-      for (let s = 0.4; s < len; s += range(1.1, 1.7)) { const [px, pz] = on(s, -0.07), y = terrain(...on(s, -0.9)); put('log', px, y + 0.62, pz, 0.1, 1.55, 0.1, jit(0.04), rnd() * 3, jit(0.04), range(0.4, 0.7)); }
-      for (let row = 0; row < 2; row++) for (let s = 0.2 + row * 0.25; s < len - 0.1; s += range(0.5, 0.6)) { const [px, pz] = on(s, 0.24 + row * 0.03); if (rnd() > 0.05 + row * 0.1) put('bag', px, Math.max(rim + 0.05, floor + 0.7) + row * 0.19 + jit(0.015), pz, 0.6, 0.23, 0.42, jit(0.08), rot + jit(0.12), jit(0.06), range(0.6, 1.05)); }
+      for (let s = 0.4; s < len; s += range(1.1, 1.7)) { const [px, pz] = on(s, -0.07), y = terrain(...on(s, -0.9)); put('log', px, y + 0.62, pz, 0.08, 1.45, 0.08, jit(0.04), rnd() * 3, jit(0.04), range(0.4, 0.7)); }
+      for (let row = 0; row < 2; row++) for (let s = 0.2 + row * 0.25; s < len - 0.1; s += range(0.6, 0.68)) { const [px, pz] = on(s, 0.24 + row * 0.03); if (rnd() > 0.05 + row * 0.1) put('bag', px, Math.max(rim + 0.05, floor + 0.7) + row * 0.19 + jit(0.015), pz, 0.7, 0.24, 0.42, jit(0.08), rot + jit(0.12), jit(0.06), range(0.6, 1.05)); }
     }
   }
   for (let i = 1; i < TRENCH.length; i++) { // çamura gömülü ızgara tahtalar
@@ -408,7 +409,7 @@ function buildTrench({ solids, put, terrain, cover, props, roofs, wire }) {
     roofs.push([x, z, rot, 3.6, 2.2]);
   }
   coil(wire, terrain, [-49.5, -39], [-60, -28.4], 0.34); coil(wire, terrain, [-44, -40.5], [-49.5, -39], 0.34);
-  props.push({ type: 'crate', x: -64.6, z: -33.4, rot: 0.9 }, { type: 'crate', x: -49.4, z: -49.2, rot: 0.3 });
+  props.push({ type: 'crate', x: -62.6, z: -37.6, rot: 0.9 }, { type: 'crate', x: -49.4, z: -49.2, rot: 0.3 });
   for (const [x, z, r, w, h, m] of [[-48.6, -43, 0.9, 2.1, 1.15, 'sandbag'], [-64, -37.5, 1.3, 1.9, 1.1, 'log'], [-53.5, -29.4, 0.5, 2.2, 1.2, 'sandbag'], [-46.4, -50.6, 2.0, 1.8, 1.15, 'wood']]) cover(x, z, r, w, h, m);
 }
 /** Dikenli tel helezonu ve kazıkları. */
@@ -422,15 +423,16 @@ function coil(wire, terrain, [ax, az], [bx, bz], radius) {
   for (let s = 0; s < len; s += 3) { const x = ax + dx * s, z = az + dz * s, y = terrain(x, z), l = jit(0.12); wire.push(x, y, z, x + l, y + 0.95, z, x + 0.03, y, z, x + l + 0.03, y + 0.95, z); }
 }
 
-const PLASTER = { beige: [0.150, 0.138, 0.114, -0.2], grey: [0.128, 0.127, 0.119, -0.15], green: [0.108, 0.121, 0.106, -0.3], pale: [0.165, 0.158, 0.142, -0.5], ochre: [0.142, 0.115, 0.080, -0.5] }, INNER = [0.088, 0.086, 0.078, -1.4], DUSK = [0.070, 0.067, 0.060, 0.02];
+const PLASTER = { beige: [0.150, 0.138, 0.114, -0.2], grey: [0.128, 0.127, 0.119, -0.15], green: [0.108, 0.121, 0.106, -0.3], pale: [0.165, 0.158, 0.142, -0.25], ochre: [0.142, 0.115, 0.080, -0.28] }, INNER = [0.088, 0.086, 0.078, -1.12], DUSK = [0.070, 0.067, 0.060, 0.02];
 
 function buildTown(kit) {
   const { solids, soupAt, soots, heap, scrap, roofs, drape, burn, groundY, wire, cover, props } = kit;
-  const frame = (key) => { const [x, z, rot] = SITE[key]; return createFrame(soupAt(x, z), solids, x, FLOOR, z, rot); };
+  const frame = (key) => { const [x, z, rot] = SITE[key]; return createFrame(soupAt(x, z), solids, x, FLOOR, z, rot, soupAt(x, z, true)); };
   const floorOf = (F, w, d, tone = DUSK) => F.box(w, 0.06, d, tone, 0, 0, 0);
+  const scorch = (F, ...spots) => spots.forEach(([x, z, w]) => soots.push(F.matrix(x, 0.04, z, -PI / 2, 0, rnd() * 3).scale(new THREE.Vector3(w, w * range(0.7, 1.2), 1)))); // döşemede yanık ve çürük izi
   const world = (F, lx, lz, y = 0) => { const [x, z] = F.at(lx, lz); return [x, F.y + y, z]; };
   const pile = (F, lx, lz, hw, hd, h, ry = 0, o) => { const [x, z] = F.at(lx, lz); heap(x, z, hw, hd, F.rot + ry, h, o); };
-  const litter = (F, lx, lz, rx, rz, n, big) => { const [x, z] = F.at(lx, lz); rubble(kit.soupAt(x, z, true), groundY, x, z, rx, rz, F.rot, n, big); };
+  const litter = (F, lx, lz, rx, rz, n, big) => { const [x, z] = F.at(lx, lz); const soup = kit.soupAt(x, z, true), top = (px, pz) => groundY(px, pz) + 0.05; rubble(soup, top, x, z, rx, rz, F.rot, n, big); rubble(soup, top, x, z, rx * 1.1, rz * 1.1, F.rot, n * 2, 0.15); }; // iri parça ve ezilmiş sıva
 
   { // Beş katlı apartman: doğu ucu çökmüş, zemin katı baştan başa geçilir
     const F = frame('flats'), w = 28, d = 11.4, X = w / 2, Z = d / 2, top = (x) => (x < 3.6 ? 14.5 : x < 6.4 ? 11.4 - (x - 3.6) * 0.8 : x < 9.6 ? 8.6 - (x - 6.4) * 0.9 : 5.4 - (x - 9.6) * 0.75), out = PLASTER.beige, o = { h: 14.5, out, inn: INNER, soots };
@@ -457,7 +459,7 @@ function buildTown(kit) {
     { const [ax, ay, az] = world(F, 0, Z + 1.05, 12.2), [bx, , bz] = world(F, -3, Z + 1.05, 12.2); wire.push(ax, ay, az, bx, ay, bz); } // çamaşır ipi, dördüncü kat balkonu
     [[-0.5, 0.55, 0.8, [0.14, 0.14, 0.135]], [-1.3, 0.5, 0.95, [0.07, 0.08, 0.1]], [-2.2, 0.75, 0.6, [0.13, 0.05, 0.045]]].forEach(([lx, cw, ch, tone]) => drape(F.matrix(lx, 12.2, Z + 1.05), cw, ch, tone));
     pile(F, 8.8, 0.4, 4.2, 4.6, 2.5, 0, { chunks: 44, big: 1.7 }); pile(F, 9.4, Z + 1.9, 2.8, 1.2, 1.2, 0.15, { chunks: 22, big: 1.0 }); pile(F, 12, -Z - 1.7, 2.1, 1.1, 1.1, -0.2, { chunks: 16, big: 0.9 });
-    solids.push(); litter(F, -1, 2.6, 2.6, 2, 26, 0.35); litter(F, -9.5, -2.6, 3.4, 2, 24, 0.3); litter(F, -9, 3, 3.6, 1.6, 16, 0.25); litter(F, 1.5, -3.4, 2, 1.8, 14, 0.4);
+    litter(F, -1, 2.6, 3.6, 2.6, 42, 0.32); litter(F, -9.5, -2.6, 4.2, 2.4, 40, 0.28); litter(F, -9, 3, 4.2, 2.2, 40, 0.25); litter(F, 0, -3.4, 3.8, 2.2, 34, 0.35); scorch(F, [-1.4, 2.8, 4.2], [-7.5, -2.8, 3.8], [-11.6, 2.4, 3.4], [1.4, -3, 3], [-6, 3.4, 2.4]);
     sofa(F, -12.6, 4.4, 0.05); table(F, -9, -4.3, 0.2, true); shelf(F, -13.4, -2.2, PI / 2); stove(F, 3.2, 2.2, -PI / 2); bed(F, -11.6, -4.7, 0.06); table(F, 0.4, 4.1, 0.5, false); shelf(F, 3.35, -3.2, PI / 2); F.box(1.2, 0.02, 1.8, [0.07, 0.035, 0.03, 0.02], -11.2, 0.045, 2.4, 0, 0.2);
     roofs.push([...F.at(-5.1, 0), F.rot, 17.8, d]);
   }
@@ -473,7 +475,7 @@ function buildTown(kit) {
     F.box(0.42, 1.5, 0.42, CONCRETE, 5.7, 0.7, 2.4, 0.1); F.solid(5.7, 2.4, 0.21, 0.21, 0, -0.3, 1.4, 'concrete', { thin: true });
     for (let i = 0; i < 8; i++) { const x = -9.4 + i * 2.4, down = i > 4; F.box(0.16, 0.34, down ? 7 : 12.2, SOOT, x, down ? 3.6 : 6.7, down ? jit(1.5) : 0, down ? range(0.45, 0.75) * (i % 2 ? 1 : -1) : 0, jit(0.05)); }
     slab(F, -X + 0.1, 0.2, -Z + 0.1, Z - 0.1, 6.9, { t: 0.14, torn: [0, 0.9], color: shade(CONCRETE, 0.35) });
-    pile(F, 7.6, 1.7, 1.7, 1.5, 1.35, 0.3, { chunks: 26, big: 0.9 }); pile(F, 2.6, -4.6, 1.2, 0.7, 0.95, 0.2, { chunks: 12, big: 0.6 }); litter(F, 3, 0, 5, 4.5, 60, 0.45); litter(F, -7, 0, 2.6, 5, 26, 0.3);
+    pile(F, 7.6, 1.7, 1.7, 1.5, 1.35, 0.3, { chunks: 26, big: 0.9 }); pile(F, 2.6, -4.6, 1.2, 0.7, 0.95, 0.2, { chunks: 12, big: 0.6 }); scorch(F, [1, 0.6, 5], [5, -2.6, 4], [-6.6, -3, 3], [-7.4, 3.4, 3.4]); litter(F, 3, 0, 5.6, 5, 90, 0.42); litter(F, -7, 0, 2.7, 5.4, 44, 0.28);
     F.box(3.2, 1.2, 0.05, [0.022, 0.034, 0.029, 0.15], -7.2, 1.75, -Z + 0.24, 0, 0, 0.05); // kara tahta
     for (const [x, z, r, over] of [[-8.6, 1.6, 0.2, 0], [-6.4, 2.4, -0.1, 1], [-8.4, 4.3, 0.1, 0], [-5.4, 4.6, 0.7, 1], [-6.8, -1.2, 0.3, 1], [2.4, 3.6, 1.2, 1]]) desk(F, x, z, r, over);
     drape(F.matrix(-5.95, 4.0, Z + 0.05), 0.9, 2.5, [0.12, 0.125, 0.115]);
@@ -491,7 +493,7 @@ function buildTown(kit) {
     front.box(7, 0.7, 0.12, mixed(RUST, ASH, 0.3), 7.6, 3.15, 0.3, 0.05, 0, -0.07); // yazısı sökülmüş tabela
     front.box(4, 0.05, 1.2, RUST, 9, 2.75, 0.8, 0.42, 0, 0.02);
     F.box(3, 1.0, 0.6, TIMBER, -2.6, 0.5, 1.0, 0, 0.12); F.solid(-2.6, 1.0, 1.5, 0.3, 0.12, -0.2, 1.0, 'wood');
-    shelf(F, -5.5, 2.2, PI / 2); shelf(F, 1.6, 0.2, 0.15); shelf(F, 1.9, -3.5, 0.2, true); shelf(F, -5.2, -3.4, PI / 2); litter(F, 0, 1.6, 5, 2.2, 30, 0.22); litter(F, 4.2, -2, 1.8, 2, 22, 0.55); litter(F, 1, 6, 5, 1.2, 26, 0.3);
+    shelf(F, -5.5, 2.2, PI / 2); shelf(F, 1.6, 0.2, 0.15); shelf(F, 1.9, -3.5, 0.2, true); shelf(F, -5.2, -3.4, PI / 2); scorch(F, [-1.6, 2.6, 3.4], [2.6, 1, 3], [-3, -3, 3]); litter(F, 0, 1.6, 5.4, 2.4, 46, 0.22); litter(F, 4.2, -2, 1.8, 2, 22, 0.55); litter(F, 1, 6, 5, 1.2, 26, 0.3);
     roofs.push([...F.at(-1.8, 0), F.rot, 8.4, 8.6]);
   }
   { // Tek katlı ev: çatısı yanmış, bir yanında kiremit kalmış
@@ -507,7 +509,7 @@ function buildTown(kit) {
     for (let i = 0; i < 10; i++) for (const s of [-1, 1]) if (i < 5 || rnd() < 0.6) F.box(0.1, 0.16, 5.3, SOOT, -5.2 + i * 1.15, 3.95, s * 2.3, s * 0.49 + (i > 5 ? jit(0.15) : 0));
     for (let i = 0; i < 5; i++) if (i !== 2) F.box(1.28, 0.05, 5.4, mixed(ASH, SOOT, 0.55), -5.1 + i * 1.3, 4.08, 2.35, 0.49, 0, jit(0.02));
     F.box(3.2, 0.05, 5.2, mixed(ASH, SOOT, 0.6), -4.2, 4.08, -2.35, -0.49); F.box(0.8, 2.6, 0.8, [0.09, 0.045, 0.034, -0.95], -2.6, 4.4, -0.6);
-    stove(F, -2.3, -3.6, PI); bed(F, 3.7, 3.3, 0.08); table(F, -3.8, 3.2, 0.1, false); sofa(F, 2.2, -1.0, 0.4); shelf(F, -5.1, 2.0, PI / 2); litter(F, 3.4, -2.6, 2, 1.6, 26, 0.45); litter(F, -1, 1.8, 4, 2, 18, 0.25);
+    stove(F, -2.3, -3.6, PI); bed(F, 3.7, 3.3, 0.08); table(F, -3.8, 3.2, 0.1, false); sofa(F, 2.2, -1.0, 0.4); shelf(F, -5.1, 2.0, PI / 2); scorch(F, [2.4, -2, 3.6], [-2, 2.4, 3], [-4, -2, 2.6]); litter(F, 3.4, -2.6, 2, 1.6, 30, 0.45); litter(F, -1, 1.8, 4, 2, 18, 0.25);
     drape(F.matrix(2.55, 2.2, Z + 0.1), 0.65, 1.35, [0.16, 0.13, 0.12]);
     for (let i = 0; i < 9; i++) { const [x, z] = F.at(-8 + i * 1.9 + jit(0.15), 7.1 + Math.sin(i) * 0.15), y = groundY(x, z); if (i === 3 || i === 4) continue; F.soup.box(1.75, range(0.6, 0.95), 0.05, mixed(TIMBER, ASH, 0.3), x, y + 0.42, z, jit(0.12), F.rot + jit(0.05), jit(0.05)); } // bahçe çiti (yıkık, geçilir boşluklu)
     F.solid(-6, 7.1, 2.75, 0.08, 0, -0.5, 0.65, 'wood').solid(4.6, 7.1, 3.6, 0.08, 0, -0.5, 0.65, 'wood');
@@ -558,21 +560,21 @@ function buildTown(kit) {
 
 // --- eşya: kaba, kirli, ucuz ---
 const CLOTH = [0.075, 0.062, 0.05, 0.02];
-function table(F, x, z, r, over) { const m = (w, h, d, lx, y, lz) => F.soup.add(new THREE.BoxGeometry(w, h, d), F.matrix(x, over ? 0.42 : 0, z, over ? PI / 2 : 0, r).multiply(pose(lx, y, lz)), mixed(TIMBER, ASH, 0.2)); m(1.3, 0.05, 0.8, 0, over ? -0.02 : 0.74, 0); for (const a of [-0.58, 0.58]) for (const b of [-0.33, 0.33]) m(0.06, 0.72, 0.06, a, over ? 0.36 : 0.37, b); F.solid(x, z, 0.65, over ? 0.35 : 0.4, r, 0, over ? 0.85 : 0.78, 'wood'); }
-function desk(F, x, z, r, over) { const M = F.matrix(x, over ? 0.3 : 0, z, 0, r, over ? PI / 2 - 0.1 : 0), m = (w, h, d, c, ...p) => F.soup.add(new THREE.BoxGeometry(w, h, d), M.clone().multiply(pose(...p)), c); m(0.5, 0.03, 1.0, [0.085, 0.072, 0.05, 0.1], 0, 0.62, 0, 0, 0, 0.12); m(0.34, 0.03, 0.95, [0.085, 0.072, 0.05, 0.1], 0.55, 0.38, 0); for (const k of [-0.42, 0.42]) { m(0.05, 0.6, 0.05, STEEL, -0.15, 0.3, k); m(0.75, 0.04, 0.05, STEEL, 0.25, 0.05, k); m(0.05, 0.36, 0.05, STEEL, 0.55, 0.2, k); } }
-function bed(F, x, z, r) { const m = (w, h, d, c, ...p) => F.soup.add(new THREE.BoxGeometry(w, h, d), F.matrix(x, 0, z, 0, r).multiply(pose(...p)), c); for (const e of [-0.95, 0.95]) { for (const k of [-0.4, 0.4]) m(0.04, 0.9, 0.04, RUST, e, 0.45, k); for (const y of [0.55, 0.72, 0.88]) m(0.03, 0.03, 0.8, RUST, e, y, 0); } m(1.9, 0.04, 0.8, RUST, 0, 0.4, 0); m(1.8, 0.14, 0.78, CLOTH, 0.05, 0.47, 0.06, 0.08); }
-function sofa(F, x, z, r) { const m = (w, h, d, c, ...p) => F.soup.add(new THREE.BoxGeometry(w, h, d), F.matrix(x, 0, z, 0, r).multiply(pose(...p)), c), c = [0.065, 0.04, 0.034, 0.02]; m(1.9, 0.4, 0.8, c, 0, 0.22, 0); m(1.9, 0.5, 0.2, shade(c, 0.8), 0, 0.6, 0.34, -0.12); for (const e of [-0.95, 0.95]) m(0.18, 0.6, 0.8, shade(c, 0.85), e, 0.3, 0); F.solid(x, z, 1.02, 0.42, r, 0, 0.82, 'wood'); }
+function table(F, x, z, r, over) { const m = (w, h, d, lx, y, lz) => F.fine.add(new THREE.BoxGeometry(w, h, d), F.matrix(x, over ? 0.42 : 0, z, over ? PI / 2 : 0, r).multiply(pose(lx, y, lz)), mixed(TIMBER, ASH, 0.2)); m(1.3, 0.05, 0.8, 0, over ? -0.02 : 0.74, 0); for (const a of [-0.58, 0.58]) for (const b of [-0.33, 0.33]) m(0.06, 0.72, 0.06, a, over ? 0.36 : 0.37, b); F.solid(x, z, 0.65, over ? 0.35 : 0.4, r, 0, over ? 0.85 : 0.78, 'wood'); }
+function desk(F, x, z, r, over) { const M = F.matrix(x, over ? 0.3 : 0, z, 0, r, over ? PI / 2 - 0.1 : 0), m = (w, h, d, c, ...p) => F.fine.add(new THREE.BoxGeometry(w, h, d), M.clone().multiply(pose(...p)), c); m(0.5, 0.03, 1.0, [0.085, 0.072, 0.05, 0.1], 0, 0.62, 0, 0, 0, 0.12); m(0.34, 0.03, 0.95, [0.085, 0.072, 0.05, 0.1], 0.55, 0.38, 0); for (const k of [-0.42, 0.42]) { m(0.05, 0.6, 0.05, STEEL, -0.15, 0.3, k); m(0.75, 0.04, 0.05, STEEL, 0.25, 0.05, k); m(0.05, 0.36, 0.05, STEEL, 0.55, 0.2, k); } }
+function bed(F, x, z, r) { const m = (w, h, d, c, ...p) => F.fine.add(new THREE.BoxGeometry(w, h, d), F.matrix(x, 0, z, 0, r).multiply(pose(...p)), c); for (const e of [-0.95, 0.95]) { for (const k of [-0.4, 0.4]) m(0.04, 0.9, 0.04, RUST, e, 0.45, k); for (const y of [0.55, 0.72, 0.88]) m(0.03, 0.03, 0.8, RUST, e, y, 0); } m(1.9, 0.04, 0.8, RUST, 0, 0.4, 0); m(1.8, 0.14, 0.78, CLOTH, 0.05, 0.47, 0.06, 0.08); }
+function sofa(F, x, z, r) { const m = (w, h, d, c, ...p) => F.fine.add(new THREE.BoxGeometry(w, h, d), F.matrix(x, 0, z, 0, r).multiply(pose(...p)), c), c = [0.065, 0.04, 0.034, 0.02]; m(1.9, 0.4, 0.8, c, 0, 0.22, 0); m(1.9, 0.5, 0.2, shade(c, 0.8), 0, 0.6, 0.34, -0.12); for (const e of [-0.95, 0.95]) m(0.18, 0.6, 0.8, shade(c, 0.85), e, 0.3, 0); F.solid(x, z, 1.02, 0.42, r, 0, 0.82, 'wood'); }
 function stove(F, x, z, r) { F.box(0.62, 0.85, 0.6, mixed(WHITE, RUST, 0.45), x, 0.43, z, 0, r).box(0.5, 0.4, 0.02, BLACK, x + Math.sin(r) * 0.31, 0.4, z + Math.cos(r) * 0.31, 0, r).solid(x, z, 0.31, 0.3, r, 0, 0.86, 'metal'); }
-function shelf(F, x, z, r, over) { const M = F.matrix(x, over ? 0.24 : 0, z, over ? PI / 2 : 0, r), m = (w, h, d, ...p) => F.soup.add(new THREE.BoxGeometry(w, h, d), M.clone().multiply(pose(...p)), mixed(TIMBER, SOOT, 0.3)); for (const k of [-0.7, 0.7]) m(0.05, 1.8, 0.42, k, 0.9, 0); for (let i = 0; i < 4; i++) m(1.4, 0.04, 0.42, 0, 0.1 + i * 0.52, 0, 0, 0, i === 2 ? 0.1 : 0); m(1.4, 1.7, 0.02, 0, 0.9, -0.2); if (!over) F.solid(x, z, 0.72, 0.21, r, 0, 1.8, 'wood'); }
+function shelf(F, x, z, r, over) { const M = F.matrix(x, over ? 0.24 : 0, z, over ? PI / 2 : 0, r), m = (w, h, d, ...p) => F.fine.add(new THREE.BoxGeometry(w, h, d), M.clone().multiply(pose(...p)), mixed(TIMBER, SOOT, 0.3)); for (const k of [-0.7, 0.7]) m(0.05, 1.8, 0.42, k, 0.9, 0); for (let i = 0; i < 4; i++) m(1.4, 0.04, 0.42, 0, 0.1 + i * 0.52, 0, 0, 0, i === 2 ? 0.1 : 0); m(1.4, 1.7, 0.02, 0, 0.9, -0.2); if (!over) F.solid(x, z, 0.72, 0.21, r, 0, 1.8, 'wood'); }
 
 /** Sokaklar: barikat, enkaz, devrik direk, tel, ağaç, siper yerleri. */
 function buildStreets({ solids, soupAt, heap, scrap, wreck, cover, props, sag, groundY, wire, burn }) {
   const blocks = (x, z, rot, n, high = 1) => { // üst üste temel blokları
     const F = createFrame(soupAt(x, z), solids, x, groundY(x, z), z, rot);
-    for (let k = 0; k < high; k++) for (let i = 0; i < n - k; i++) F.box(2.34, 0.58, 0.58, mixed(CONCRETE, ASH, rnd() * 0.4), (i - (n - k - 1) / 2) * 2.4 + jit(0.05), 0.27 + k * 0.6, jit(0.05), 0, jit(0.04), jit(0.015));
+    for (let k = 0; k < high; k++) for (let i = 0; i < n - k; i++) F.box(2.34, 0.58, 0.58, shade(CONCRETE, range(0.55, 0.8)), (i - (n - k - 1) / 2) * 2.4 + jit(0.05), 0.27 + k * 0.6, jit(0.05), 0, jit(0.04), jit(0.015));
     F.solid(0, 0, n * 1.2, 0.31, 0, -0.3, high * 0.6, 'concrete');
   };
-  const hedgehog = (x, z) => { const y = groundY(x, z) + 0.52, s = soupAt(x, z), r = rnd() * TAU; for (const [a, b] of [[0.8, 0], [-0.8, 1.1], [0.75, 2.2]]) s.box(0.13, 1.75, 0.13, RUST, x, y, z, a, r + b, 0.5 * Math.sin(b + 1)); solids.push({ x, z, hw: 0.36, hd: 0.36, rot: r, y0: y - 0.6, y1: y + 0.55, material: 'metal' }); };
+  const hedgehog = (x, z) => { const y = groundY(x, z) + 0.52, s = soupAt(x, z), r = rnd() * TAU; for (const [a, b] of [[0.8, 0], [-0.8, 1.1], [0.75, 2.2]]) s.box(0.13, 1.75, 0.13, mixed(RUST, SOOT, 0.6), x, y, z, a, r + b, 0.5 * Math.sin(b + 1)); solids.push({ x, z, hw: 0.36, hd: 0.36, rot: r, y0: y - 0.6, y1: y + 0.55, material: 'metal' }); };
 
   // Batı yakası
   wreck(tankWreck(0), -22.6, 13.4, 0.52, 3.2, 1.65, 1.75, { half: 2, fire: 0.55 });
@@ -582,7 +584,7 @@ function buildStreets({ solids, soupAt, heap, scrap, wreck, cover, props, sag, g
   for (const [x, z] of [[-28.6, 9.4], [-29.8, 16.6], [-21, 6.2], [-62.6, 18.6], [-64.6, 21]]) hedgehog(x, z);
   heap(-31.2, 1.6, 2.2, 1.2, 0.5, 1.2); heap(-21.4, -9.6, 1.7, 1.1, 1.1, 1.0, { tone: EARTH, chunks: 6 }); heap(-50.4, -20.6, 2.2, 1.1, 0.2, 1.15, { tone: EARTH, chunks: 7 }); heap(-2.4, 17.6, 1.8, 1.1, 0.8, 1.05, { tone: EARTH, chunks: 7 }); heap(-27.6, 37, 1.5, 0.9, 1.0, 1.0); heap(-60.8, 46.4, 2, 1.2, 0.3, 1.25);
   // Doğu yakası
-  wreck(carWreck(false, 0.7), 31.2, -20.8, 0.4, 2.1, 0.86, 1.12, { fire: 0.7 }); wreck(carWreck(true), 45.4, -19, 2.9, 2.1, 0.86, 1.4); wreck(carWreck(false), 18.6, -33.4, 1.3, 2.1, 0.86, 1.12); wreck(carWreck(false), 41.4, 12.4, 1.9, 2.1, 0.86, 1.0, { lift: 1.12, roll: PI });
+  wreck(carWreck(false, 0.4), 31.2, -20.8, 0.4, 2.1, 0.86, 1.12, { fire: 0.55 }); wreck(carWreck(true), 45.4, -19, 2.9, 2.1, 0.86, 1.4); wreck(carWreck(false), 18.6, -33.4, 1.3, 2.1, 0.86, 1.12); wreck(carWreck(false), 41.4, 12.4, 1.9, 2.1, 0.86, 1.0, { lift: 1.12, roll: PI });
   wreck(carWreck(false), 50.4, 27.4, 0.2, 2.1, 0.86, 1.12); wreck(tankWreck(0), 23.6, -52.4, 1.9, 3.2, 1.65, 1.75, { half: 2 }); wreck(carWreck(true), 60.6, -27, 0.4, 2.1, 0.86, 1.4);
   blocks(12.8, -22.6, 0.9, 2); blocks(37.2, -23.4, 1.4, 2, 2); blocks(35.4, 27.6, 0.5, 1, 2); blocks(20.6, -45.2, 0.2, 1);
   for (const [x, z] of [[10.4, -12.2], [15.4, -16.2], [36.6, -13.6], [28.6, -26.8], [57, -25.4]]) hedgehog(x, z);
@@ -607,14 +609,14 @@ function buildStreets({ solids, soupAt, heap, scrap, wreck, cover, props, sag, g
 
   // Yanık ağaçlar
   for (const [x, z, s] of [[-31, -19.6, 6.5], [-27.4, -27.8, 5.6], [-37.6, -28.4, 7.2], [-66, -5, 6.8], [-64.6, 11, 5.4], [-39.2, 12.4, 6.2], [-51.6, 11.6, 5.2], [-19.4, 18, 6.8], [2.2, 24.8, 5.8], [-26.6, 29.4, 6], [-62, 32, 7], [-37, 46, 5.4], [-15.6, 52.6, 6.8], [4.6, 40, 5.2], [15.6, 6, 6.2], [28.4, 1.6, 7], [34.8, 7.2, 5], [24.8, 18.6, 6.4], [63, 13, 6.6], [47.6, 20.6, 5.4], [64.4, 36.6, 7], [45.6, 45.4, 6.2], [49.6, -12.6, 5.6], [8.6, -42.6, 6.6], [-8, -33.4, 7], [-20.6, -51.6, 6.2], [30, -40.4, 6], [63, -44, 7.2], [11.4, -24.8, 5]]) {
-    tree(soupAt(x, z), x, groundY(x, z), z, s, 0.22); solids.push({ x, z, hw: s * 0.032, hd: s * 0.032, rot: 0, y0: groundY(x, z) - 0.3, y1: groundY(x, z) + s * 0.4, material: 'log', thin: true });
+    tree(soupAt(x, z), x, groundY(x, z), z, s, 0.22, s > 6 ? 4 : 3); solids.push({ x, z, hw: s * 0.032, hd: s * 0.032, rot: 0, y0: groundY(x, z) - 0.3, y1: groundY(x, z) + s * 0.4, material: 'log', thin: true });
   }
 
   for (const [x, z, r, w, h, m] of [
-    [-55.4, 13.4, 0.9, 2.1, 1.2, 'sandbag'], [-43.6, 15.4, 1.5, 2.2, 1.2, 'concrete'], [-35.4, 24.4, 0.3, 1.9, 1.15, 'sandbag'], [-24.6, 5.4, 1.2, 2.2, 1.25, 'sandbag'], [-58.4, -13.6, 0.4, 2, 1.1, 'log'], [-65, -14.6, 1.4, 1.8, 1.1, 'wood'], [-41.6, -19.4, 0.1, 2.2, 1.1, 'log'], [-28.6, -13.4, 1.7, 2, 1.1, 'sandbag'], [-37.4, -44.4, 0.8, 1.9, 1.1, 'log'],
+    [-55.4, 13.4, 0.9, 2.1, 1.2, 'sandbag'], [-43.6, 15.4, 1.5, 2.2, 1.2, 'concrete'], [-35.4, 24.4, 0.3, 1.9, 1.15, 'sandbag'], [-24.6, 5.4, 1.2, 2.2, 1.25, 'sandbag'], [-58.4, -13.6, 0.4, 2, 1.1, 'log'], [-62.4, -12.4, 1.4, 1.8, 1.1, 'wood'], [-41.6, -19.4, 0.1, 2.2, 1.1, 'log'], [-28.6, -13.4, 1.7, 2, 1.1, 'sandbag'], [-37.4, -44.4, 0.8, 1.9, 1.1, 'log'],
     [-41.4, 38.4, 0.6, 2, 1.15, 'wood'], [-52, 45, 1.2, 1.8, 1.1, 'concrete'], [-20.4, 52, 0.4, 2.1, 1.15, 'sandbag'], [2.6, 46.6, 1.0, 2, 1.1, 'log'], [-13, 17.8, 0.5, 2.1, 1.1, 'log'], [-62, 40, 1.3, 1.7, 1.1, 'wood'],
-    [18, -13.6, 0.6, 2.2, 1.2, 'sandbag'], [26.4, -17.8, 1.3, 2, 1.15, 'concrete'], [42, -25.8, 0.1, 2.2, 1.2, 'metal'], [52, -16.4, 0.9, 1.9, 1.15, 'sandbag'], [10.6, -34.6, 0.7, 2, 1.1, 'log'], [26.6, -47.4, 1.2, 2, 1.15, 'sandbag'], [-6.4, -48.6, 1.9, 1.9, 1.1, 'log'], [14, -55, 0.3, 1.8, 1.1, 'wood'],
-    [37.6, 1.6, 1.2, 2, 1.15, 'metal'], [22.6, 10.4, 0.6, 2, 1.1, 'log'], [31, 19.6, 0.9, 1.9, 1.1, 'log'], [46.6, 29.4, 1.4, 2.1, 1.15, 'sandbag'], [57.4, 32.6, 0.3, 1.8, 1.1, 'concrete'], [62.2, 23.4, 1.5, 1.9, 1.1, 'wood'], [56.4, 6.2, 0.2, 2.2, 1.15, 'sandbag'], [62.6, -14.6, 1.1, 2, 1.2, 'concrete'], [58.6, -51.6, 0.6, 1.9, 1.1, 'metal'],
+    [18, -13.6, 0.6, 2.2, 1.2, 'sandbag'], [26.4, -17.8, 1.3, 2, 1.15, 'concrete'], [42, -25.8, 0.1, 2.2, 1.2, 'metal'], [52, -16.4, 0.9, 1.9, 1.15, 'sandbag'], [10.6, -34.6, 0.7, 2, 1.1, 'log'], [26.6, -47.4, 1.2, 2, 1.15, 'sandbag'], [-6.4, -48.6, 1.9, 1.9, 1.1, 'log'], [13.4, -50.4, 0.3, 1.8, 1.1, 'wood'],
+    [37.6, 1.6, 1.2, 2, 1.15, 'metal'], [22.6, 10.4, 0.6, 2, 1.1, 'log'], [31, 19.6, 0.9, 1.9, 1.1, 'log'], [46.6, 29.4, 1.4, 2.1, 1.15, 'sandbag'], [57.4, 32.6, 0.3, 1.8, 1.1, 'concrete'], [61.4, 24, 1.5, 1.9, 1.1, 'wood'], [56.4, 6.2, 0.2, 2.2, 1.15, 'sandbag'], [59.6, -14.8, 1.1, 2, 1.2, 'concrete'], [58.6, -51.6, 0.6, 1.9, 1.1, 'metal'],
     [-35.2, -33.4, 0, 0.5, 6.4, 'trunk'], [-45.4, -37.4, 0, 0.48, 6, 'trunk'], [-8.6, 21.6, 0, 0.5, 6.6, 'trunk'], [-33.6, 51.4, 0, 0.5, 5.8, 'trunk'], [10.6, 1.4, 0, 0.5, 6.2, 'trunk'], [43.4, 37.4, 0, 0.5, 6.2, 'trunk'], [2.4, -34.6, 0, 0.52, 6.8, 'trunk'], [52.8, 38.4, 0, 0.48, 5.6, 'trunk'],
   ]) cover(x, z, r, w, h, m);
 
@@ -651,7 +653,7 @@ function buildTraces({ soupAt, groundY, solids, drape }) {
 /** Alanı kapatan düzensiz halka: panel çit, toprak set, bina cephesi, blok, tel. Görünmez duvar kalmasın diye her parça katıdır. */
 function buildBorder(kit) {
   const { solids, soupAt, wire, terrain, groundY, heap, wreck, soots } = kit, loop = [], per = 2 * (X1 - X0 + Z1 - Z0);
-  const inset = (s) => 2.6 + 1.5 * Math.sin(s * 0.061 + 1) + 0.9 * Math.sin(s * 0.17 + 2);
+  const inset = (s) => 3.6 + 2.1 * Math.sin(s * 0.061 + 1) + 1.1 * Math.sin(s * 0.17 + 2);
   for (let s = 0; s < per; s += 3.05) { const i = inset(s), lx = X1 - X0, lz = Z1 - Z0; let x, z; if (s < lx) { x = X0 + s; z = Z1 - i; } else if (s < lx + lz) { x = X1 - i; z = Z1 - (s - lx); } else if (s < 2 * lx + lz) { x = X1 - (s - lx - lz); z = Z0 + i; } else { x = X0 + i; z = Z0 + (s - 2 * lx - lz); } loop.push([clamp(x, X0 + i, X1 - i), clamp(z, Z0 + i, Z1 - i)]); }
   let kind = 'fence', left = 4;
   loop.forEach(([ax, az], i) => {

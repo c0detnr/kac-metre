@@ -159,7 +159,7 @@ export function createRender(canvas) {
   const climate = { snow: 0, gust: 0, dust: 0, wet: 0 };
   let bolt = 0, nextBolt = 6, twin = false;
   let flareAge = FLARE_TIME, flareX = 0, flareY = 0, flareZ = -13;
-  let nextBlast = 4, blast = 0, warmed = false;
+  let nextBlast = 4, blast = 0, warmed = false, sheltered = false;
 
   function resize() {
     const w = Math.max(1, canvas.clientWidth || innerWidth), h = Math.max(1, canvas.clientHeight || innerHeight);
@@ -408,7 +408,7 @@ export function createRender(canvas) {
     scene.fog.color.setRGB(...sun.fog).multiplyScalar(air.light);
     fireShare = sun.fire;
     rainGeo.instanceCount = air.rain;
-    rain.visible = air.rain > 0;
+    rain.visible = air.rain > 0 && !sheltered;
     rainUniforms.uWind.value = air.wind;
     if (k < 1) return;
     transition = null;
@@ -596,6 +596,8 @@ export function createRender(canvas) {
   function setHurt(k) { finalPass.uniforms.uHurt.value = k; }
   function setSuppress(k) { finalPass.uniforms.uSuppress.value = clamp(k, 0, 1); }
   function setFade(k) { fade = k; }
+  /** Çatı altı: yağmur çizilmez, sesi ve ıslaklığı sürer. */
+  function setShelter(on) { sheltered = on; rain.visible = air.rain > 0 && !on; }
 
   setMood({});
   resize();
@@ -611,7 +613,7 @@ export function createRender(canvas) {
     },
     /** Ekrandaki nişangâh ya da null; doluyken oyun askeri gizlemeli (hızlı dönüşte namlusu kadraja girer). */
     get scoped() { return scoped; },
-    renderer, scene, camera, setView, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade,
+    renderer, scene, camera, setView, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade, setShelter,
   };
   return api;
 }

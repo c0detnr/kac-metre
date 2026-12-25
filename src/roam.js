@@ -91,13 +91,19 @@ export function createRoam(canvas, hudRoot) {
   const atmosphere = createAtmosphere({ scene, map: { coverSpots: [], ...map }, me, audio: near, fx, render });
   // Hava ve uzak ateş eski oyundaki zamanlayıcıdan gelir; yan mevzi olayı şeritli oyuna özgü.
   const front = createFront({
-    me, allies: { list: [] }, audio: near, render, change: weather,
+    me, allies: { list: [] }, audio: { ...near, flare() {} }, render: { flare: (x) => flare(x - me.x) }, change: weather, // sesi flare() verir
     threats: { shells: threats.shells, shell: (x, who, witness, z) => threats.shell(x, me, null, me.z + (rnd() < .5 ? -1 : 1) * Math.abs(z)) },
   });
   render.onDistant = (dx, size) => { if (phase === 'play') audio.explosion(dx, size, -130); };
   render.onThunder = () => { if (phase === 'play') audio.thunder(); };
   render.setObstacle((a, b) => { const hit = space.raycast(a, b, { covers: true }); return hit ? hit.t : 1; });
   map.corpseSpots.forEach(lay);
+
+  /** Fişek baktığı yönde, 13 m önde açılır; side: sağa kayma. */
+  function flare(side) {
+    render.flare(me.x + 13 * Math.sin(me.yaw) + side * Math.cos(me.yaw), me.z - 13 * Math.cos(me.yaw) + side * Math.sin(me.yaw));
+    audio.flare(side, 13);
+  }
 
   // ---- Dünya ----
   /** Yıkılabilir siperler ve prop'lar: hem çizim hem yürüme engeli. */
@@ -578,6 +584,10 @@ export function createRoam(canvas, hudRoot) {
     if (p.hold) holdCover(dt, standing);
     if (!p.hold) walk(dt, standing || p.alert > 0, wrapping);
     me.y = groundY(me.x, me.z);
+    for (const e of squad.list) { // iç içe geçmesinler: oyuncu değil, öteki kenara çekilir
+      const dx = e.x - me.x, dz = e.z - me.z, d = Math.hypot(dx, dz);
+      if (!e.dead && d < 0.7 && d > 0.01) space.move(e, dx / d * (0.7 - d), dz / d * (0.7 - d), RADIUS, e.y);
+    }
 
     let state;
     if (p.hold) {
@@ -632,12 +642,19 @@ export function createRoam(canvas, hudRoot) {
   }
 
   // ---- Tempo ----
-  const hidden = (post) => {
-    let seen = Math.hypot(post.x - me.x, post.z - me.z) < SEEN && visible(me, post);
-    return seen;
-  };
+  const seen = (post) => Math.hypot(post.x - me.x, post.z - me.z) < SEEN && visible(me, post);
+  /** Haritanın yerleri uymuyorsa: çevrede, oyuncuya yolu olan boş noktalar. Yoksa haritanın bir ucunda çatışma biter. */
+  function around() {
+    const out = [], { x0, x1, z0, z1 } = map.bounds;
+    for (let i = 0; i < 80 && out.length < 8; i++) {
+      const a = rnd() * Math.PI * 2, d = 29 + rnd() * 26, post = { x: me.x + Math.cos(a) * d, z: me.z + Math.sin(a) * d };
+      if (post.x < x0 + 2 || post.x > x1 - 2 || post.z < z0 + 2 || post.z > z1 - 2) continue;
+      if (nav.free(post.x, post.z) && !seen(post) && nav.path(post, me, [])) out.push(post);
+    }
+    return out;
+  }
   function reinforce(side, count = 1) {
-    const post = spawnPoint(side === 'enemy' ? map.posts.enemy : map.posts.ally, me, hidden, rnd);
+    const post = spawnPoint(side === 'enemy' ? map.posts.enemy : map.posts.ally, me, seen, rnd) ?? spawnPoint(around(), me, seen, rnd);
     if (!post) return false;
     for (let i = 0; i < count; i++) {
       let x = post.x, z = post.z;
@@ -649,7 +666,7 @@ export function createRoam(canvas, hudRoot) {
   function happen(event) {
     if (event.type === 'patrol' || event.type === 'assault') {
       if (!reinforce('enemy', event.count)) return;
-      if (event.type === 'assault' && mood.time === 'night') { render.flare(me.x + (rnd() - 0.5) * 10); near.flare(6, 20); }
+      if (event.type === 'assault' && mood.time === 'night') { flare((rnd() - 0.5) * 10); }
     }
     if (event.type === 'ally') reinforce('ally');
     if (event.type === 'drone') { threats.sendDrone(me); teach('drone', 'Dron. Vur ya da binaya gir.', 5); }
@@ -662,7 +679,7 @@ export function createRoam(canvas, hudRoot) {
     let best = null, gap = Infinity;
     for (const l of map.loot) {
       const d = Math.hypot(l.x - me.x, l.z - me.z);
-      if (d > 8 && d < gap && !hidden(l) && props.pickups.every((k) => Math.hypot(k.x - l.x, k.z - l.z) > 1)) { gap = d; best = l; }
+      if (d > 8 && d < gap && !seen(l) && props.pickups.every((k) => Math.hypot(k.x - l.x, k.z - l.z) > 1)) { gap = d; best = l; }
     }
     if (best) props.drop({ weapon: rnd() < 0.65 ? 'ammo' : nextGun(), x: best.x, z: best.z });
   }
@@ -748,6 +765,7 @@ export function createRoam(canvas, hudRoot) {
     }
     for (const c of fallen) c.s.group.visible = Math.hypot(c.x - me.x, c.z - me.z) < 30;
     map.update(dt, time, me.x, me.z);
+    render.setShelter(map.indoor(me.x, me.z));
     render.update(dt, time, true);
     audio.setFire(fires.reduce((d, f) => (f.end > time ? Math.min(d, Math.hypot(f.x - me.x, f.z - me.z)) : d), Infinity));
     audio.update(dt); hud.update(dt);
@@ -768,7 +786,7 @@ export function createRoam(canvas, hudRoot) {
   audio.ready.then(() => { phase = 'title'; clock = 0; hud.card(null); });
 
   return {
-    update, draw: render.render, resize: render.resize, render, covers, props, squad, threats, space, nav, spots, me, controls, audio, fx, practice, weather, blast, hurt, reset, begin,
+    update, draw: render.render, resize: render.resize, render, reinforce, covers, props, squad, threats, space, nav, spots, me, controls, audio, fx, practice, weather, blast, hurt, reset, begin,
     front: { ...front, available: () => false }, demo() {},
     customize(data) { uniform = appearance(data); soldier.setAppearance(uniform); return saveAppearance(uniform); },
     equip(weapon) {

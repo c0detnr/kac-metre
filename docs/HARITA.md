@@ -81,6 +81,6 @@ Oyunun gergin, karanlık, hüzünlü ve korkutucu askerî havası aynen korunur.
 
 ## Yapım sırası
 
-- [ ] 1. Köprü çevresinden küçük alan: WASD, 360° kamera, Space ile siper alma, çarpışma, girilebilen birkaç bina, kısa siper. Hareket, vuruş hissi ve kare süresi oturmadan büyütme.
+- [ ] 1. (Oynanıyor, his değerlendirmesi bekliyor) Köprü çevresinden küçük alan: WASD, 360° kamera, Space ile siper alma, çarpışma, girilebilen birkaç bina, kısa siper. Hareket, vuruş hissi ve kare süresi oturmadan büyütme.
 - [ ] 2. Bütün harita kaba kutularla. Mesafe, tempo ve 10 saniye kuralı denenir.
 - [ ] 3. Bölgeler tek tek bitirilir: şehir, siper ve yollar, köy, orman, hastane, havaalanı, küçük noktalar.

@@ -52,10 +52,10 @@ export class Soup {
 }
 
 /** Bina ya da eşya yerel uzayı: çizim ve katı aynı ölçüden çıkar. */
-export function createFrame(soup, solids, x, y, z, rot) {
+export function createFrame(soup, solids, x, y, z, rot, fine = soup) {
   const base = pose(x, y, z, 0, rot), c = Math.cos(rot), s = Math.sin(rot);
   const F = {
-    x, y, z, rot, soup,
+    x, y, z, rot, soup, fine, // fine: yalnız yakından görünen eşya
     at: (lx, lz) => [x + lx * c + lz * s, z - lx * s + lz * c],
     matrix: (...at) => base.clone().multiply(pose(...at)),
     add(geo, color, ...at) { soup.add(geo, F.matrix(...at), color); return F; },
@@ -142,18 +142,19 @@ export function slab(F, x0, x1, z0, z1, y, { t = 0.22, torn = [0, 0], color = CO
   if (solid) F.solid((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2, 0, y, y + t, 'concrete');
 }
 
+const CHIP = new THREE.BoxGeometry(1, 1, 1); CHIP.setIndex([...CHIP.index.array].filter((_, i) => i < 18 || i > 23)); // görünmeyen alt yüz yok
 /** Kırık beton, tuğla ve tahta saçıntısı; groundY'ye oturur. */
 export function rubble(soup, groundY, x, z, rx, rz, rot, count, big = 0.5, tones = [CONCRETE, CONCRETE, ASH, [0.10, 0.045, 0.032, 0], [0.13, 0.115, 0.095, 0]]) {
   const c = Math.cos(rot), s = Math.sin(rot);
   for (let i = 0; i < count; i++) {
     const a = rnd() * TAU, r = Math.sqrt(rnd()), lx = Math.cos(a) * r * rx, lz = Math.sin(a) * r * rz, px = x + lx * c + lz * s, pz = z - lx * s + lz * c, size = big * (0.25 + 0.75 * rnd() ** 2.2);
-    soup.box(size * range(0.8, 1.7), size * range(0.25, 0.7), size * range(0.6, 1.1), shade(pick(tones), range(0.4, 0.95)), px, groundY(px, pz) + size * 0.12, pz, jit(0.5), rnd() * TAU, jit(0.5));
+    soup.add(CHIP, pose(px, groundY(px, pz) + size * 0.12, pz, jit(0.5), rnd() * TAU, jit(0.5)).scale(p3.set(size * range(0.8, 1.7), size * range(0.25, 0.7), size * range(0.6, 1.1))), shade(pick(tones), range(0.4, 0.95)));
   }
 }
 
 /** Moloz yığını: kabuk, üstünde parçalar, içinde tek katı. */
 const DOME = new THREE.SphereGeometry(1, 11, 5, 0, TAU, 0, PI / 2);
-export function mound(soup, solids, groundY, x, z, hw, hd, rot, h, { tone = mixed(CONCRETE, EARTH, 0.45), chunks = 16, big = 0.7, material = 'concrete' } = {}) {
+export function mound(soup, fine, solids, groundY, x, z, hw, hd, rot, h, { tone = mixed(CONCRETE, EARTH, 0.45), chunks = 16, big = 0.7, material = 'concrete' } = {}) {
   const geo = DOME.clone(), p = geo.attributes.position, y = groundY(x, z), seed = rnd() * 9, pow = (v, e) => Math.sign(v) * Math.abs(v) ** e;
   for (let i = 0; i < p.count; i++) {
     const a = Math.atan2(p.getZ(i), p.getX(i)), k = 1.18 * (1 + 0.13 * Math.sin(a * 3 + seed) + 0.09 * Math.sin(a * 5 + seed * 2)), up = p.getY(i);
@@ -162,13 +163,13 @@ export function mound(soup, solids, groundY, x, z, hw, hd, rot, h, { tone = mixe
   }
   const facets = geo.toNonIndexed(), color = [];
   facets.computeVertexNormals();
-  for (let i = 0; i < facets.attributes.position.count; i += 3) { const own = shade(tone, range(0.4, 0.85)); color.push(...own, ...own, ...own); }
+  for (let i = 0; i < facets.attributes.position.count; i += 3) { const own = shade(tone, range(0.6, 0.95)); own[3] = -2.5; color.push(...own, ...own, ...own); }
   facets.setAttribute('color', new THREE.Float32BufferAttribute(color, 4));
   soup.add(facets, pose(x, y, z, 0, rot));
   const c = Math.cos(rot), s = Math.sin(rot);
   for (let i = 0; i < chunks; i++) {
     const lx = jit(1), lz = jit(1), top = h * (1 - 0.55 * Math.max(Math.abs(lx), Math.abs(lz)) ** 2.5), size = big * range(0.35, 1), px = x + lx * hw * c + lz * hd * s, pz = z - lx * hw * s + lz * hd * c;
-    soup.box(size * range(0.9, 2), size * range(0.2, 0.5), size * range(0.6, 1), shade(pick([CONCRETE, ASH, [0.10, 0.045, 0.032, 0], [0.075, 0.036, 0.027, 0], TIMBER]), range(0.4, 0.9)), px, y + top - size * 0.08, pz, jit(0.6), rnd() * TAU, jit(0.6));
+    fine.add(CHIP, pose(px, y + top - size * 0.1, pz, jit(0.7), rnd() * TAU, jit(0.7)).scale(p3.set(size * range(0.6, 1.5), size * range(0.22, 0.6), size * range(0.4, 0.9))), shade(pick([CONCRETE, ASH, [0.10, 0.045, 0.032, 0], [0.075, 0.036, 0.027, 0], TIMBER]), range(0.4, 0.85)));
   }
   if (solids) solids.push({ x, z, hw, hd, rot, y0: y - 0.4, y1: y + h * 0.95, material });
 }
@@ -187,7 +188,7 @@ function burnt(soup, bend, glow = 0) {
   geo.computeVertexNormals();
   return geo;
 }
-const wheel = (s, x, y, z, r, bare) => { s.rod(r * 0.62, 0.2, RUST, 7, x, y, z, PI / 2); if (!bare) s.add(new THREE.TorusGeometry(r * 0.8, r * 0.26, 5, 10), pose(x, y, z), BLACK); };
+const wheel = (s, x, y, z, r, bare) => { s.rod(r * 0.62, 0.2, RUST, 7, x, y, z, PI / 2); if (!bare) s.add(new THREE.TorusGeometry(r * 0.8, r * 0.26, 4, 9), pose(x, y, z), BLACK); };
 
 /** Sivil araba kabuğu; burnu +x'te. */
 export function carWreck(van, glow = 0) {
@@ -195,7 +196,7 @@ export function carWreck(van, glow = 0) {
   body.moveTo(-L, y0 + 0.08); body.lineTo(-L, 0.62); body.lineTo(-L + 0.06, 0.72); body.lineTo(van ? -L + 0.1 : -1.35, 0.76); body.lineTo(0.95, 0.76); body.lineTo(1.95, 0.62); body.lineTo(L, 0.5); body.lineTo(L, y0 + 0.05);
   body.lineTo(1.72, y0); body.absarc(1.32, y0, 0.37, 0, PI, false); body.lineTo(-0.92, y0); body.absarc(-1.3, y0, 0.37, 0, PI, false); body.closePath();
   const paint = pick([[0.07, 0.075, 0.08, 0.5], [0.1, 0.09, 0.075, 0.5], [0.05, 0.06, 0.055, 0.5], SOOT]);
-  s.add(new THREE.ExtrudeGeometry(body, { depth: W * 2, bevelEnabled: false, curveSegments: 5 }).translate(0, 0, -W), pose(0, 0, 0), paint);
+  s.add(new THREE.ExtrudeGeometry(body, { depth: W * 2, bevelEnabled: false, curveSegments: 4 }).translate(0, 0, -W), pose(0, 0, 0), paint);
   s.sheet(1.5, 0.02, 1.4, BLACK, -0.3, 0.775, 0);
   const back = van ? -1.95 : -1.2, rear = van ? -1.98 : -1.62;
   for (const z of [-0.74, 0.74]) {
@@ -224,14 +225,14 @@ export function tankWreck(glow = 0) {
   const s = new Soup(), hull = new THREE.Shape([[-3.1, 0.75], [-2.9, 1.25], [2.0, 1.25], [3.2, 0.8], [2.6, 0.45], [-2.7, 0.45]].map(([x, y]) => new THREE.Vector2(x, y))), green = [0.042, 0.045, 0.032, 0.4];
   s.add(new THREE.ExtrudeGeometry(hull, { depth: 2.2, bevelEnabled: false }).translate(0, 0, -1.1), pose(0, 0, 0), green);
   for (const z of [-1.4, 1.4]) {
-    s.sheet(5.9, 0.05, 0.62, green, -0.1, 1.12, z, 0, 0, jit(0.03));
+    s.box(5.9, 0.05, 0.62, green, -0.1, 1.12, z, 0, 0, jit(0.03)); s.box(3.4, 0.42, 0.04, green, 0.5, 0.92, z * 1.21, jit(0.1), 0, jit(0.04));
     for (let i = 0; i < 6; i++) if (rnd() < 0.9) s.rod(0.37, 0.4, RUST, 9, -2.3 + i * 0.88, 0.38, z, PI / 2);
-    s.sheet(5.2, 0.05, 0.5, SOOT, -0.2, 0.04, z);
+    s.box(5.2, 0.05, 0.5, SOOT, -0.2, 0.04, z);
   }
   const turret = new THREE.CylinderGeometry(0.85, 1.25, 0.62, 9).scale(1.15, 1, 1);
   s.add(turret, pose(-0.5, 1.5, 0.35, 0.18, 0.5, 0.12), green); s.rod(0.075, 4.2, SOOT, 7, 2.0, 1.5, -1.0, 0, 0.5, PI / 2 + 0.13); s.rod(0.3, 0.18, SOOT, 8, -0.7, 1.86, 0.5, 0.5);
   for (let i = 0; i < 7; i++) s.box(0.5, 0.06, 0.3, RUST, 3.3 + i * 0.27, 0.05, 1.45 + jit(0.12), 0, jit(0.4));
-  return burnt(s, 0.05, glow);
+  return burnt(s, 0.03, glow);
 }
 
 /** Yanmış ağaç: dalları kırık, tepesi kopuk. */
@@ -347,14 +348,24 @@ export function hardMaterial(uTime, uFires) {
   return extend(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), { uTime, uNoise: { value: noiseTexture }, uFires }, `uniform sampler2D uNoise;\nuniform float uTime;\n${FIRELIGHT}`, {
     roughnessmap_fragment: /* glsl */`
       vec3 gp = vFogWorld;
-      vec4 dirtA = texture2D(uNoise, vec2(gp.x + gp.z * 0.8, gp.y + gp.z * 0.3) * 0.33), dirtB = texture2D(uNoise, vec2(gp.x - gp.z, gp.y * 0.8 - gp.x * 0.2) * 1.45);
-      float gloss = clamp(vColor.a, 0.0, 1.0);
-      vec3 flatN = normalize(cross(dFdx(gp), dFdy(gp)));
-      if (vColor.a < -0.01) {
+      vec3 flatN = inverseTransformDirection(normalize(vNormal), viewMatrix); // türevden gelen normal uzak koordinatta tuğlayı titretir
+      vec2 lay = abs(flatN.y) > 0.7 ? gp.xz : vec2(gp.x + gp.z * 0.8, gp.y + gp.z * 0.3); // yatay yüzde kir çizgi çizgi uzamasın
+      vec4 dirtA = texture2D(uNoise, lay * 0.33), dirtB = texture2D(uNoise, abs(flatN.y) > 0.7 ? gp.zx * 1.45 : vec2(gp.x - gp.z, gp.y * 0.8 - gp.x * 0.2) * 1.45);
+      float gloss = clamp(vColor.a, 0.0, 1.0), stain = 1.0;
+      vec3 crumb = vec3(0.0);
+      if (vColor.a < -2.0) { // moloz: her parça ayrı renk ve eğim
+        vec3 q = gp * 6.7 + (dirtA.rga - 0.5) * 3.4 + (dirtB.gbr - 0.5) * 1.2, own = floor(q), f = abs(fract(q) - 0.5);
+        vec3 h = fract(sin(vec3(dot(own, vec3(12.9, 78.2, 37.7)), dot(own, vec3(39.3, 11.1, 83.1)), dot(own, vec3(73.1, 52.2, 9.7)))) * 43758.5);
+        float seen = smoothstep(1.1, 0.3, max(fwidth(q.x), max(fwidth(q.y), fwidth(q.z))));
+        vec3 piece = mix(diffuseColor.rgb, vec3(0.092, 0.045, 0.033), step(0.84, h.x) * step(0.06, diffuseColor.g)) * (0.5 + 0.9 * h.y);
+        diffuseColor.rgb = mix(diffuseColor.rgb * 0.8, piece * (1.0 - 0.5 * smoothstep(0.30, 0.5, max(f.x, max(f.y, f.z)))), seen);
+        crumb = (h - 0.5) * 1.1 * seen;
+      } else if (vColor.a < -0.01) {
+        stain = 0.4;
         vec2 wall = vec2(dot(gp.xz, normalize(vec2(-flatN.z, flatN.x) + 1e-5)), gp.y);
         vec4 large = texture2D(uNoise, wall * vec2(0.075, 0.09) + 0.13);
         float inside = step(vColor.a, -1.0), bare = fract(-vColor.a), peel = large.r * 0.62 + dirtA.a * 0.25 + dirtB.r * 0.13 + 0.10 * smoothstep(1.6, 0.0, gp.y);
-        float line = 0.66 - 0.30 * bare, brick = smoothstep(line, line + 0.012, peel);
+        float line = 0.68 - 0.26 * bare, brick = smoothstep(line, line + 0.012, peel);
         // Yağlı boyalı alt yarı: terk edilmiş okul ve apartman girişi
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.034, 0.050, 0.044), inside * smoothstep(1.66, 1.65, gp.y + 0.03 * dirtB.r) * step(0.0, gp.y));
         vec2 course = wall / vec2(0.27, 0.088); course.x += 0.5 * mod(floor(course.y), 2.0);
@@ -362,19 +373,19 @@ export function hardMaterial(uTime, uFires) {
         float mortar = max(1.0 - smoothstep(0.06, 0.06 + soft.x, cell.x), 1.0 - smoothstep(0.14, 0.14 + soft.y, cell.y));
         mortar = mix(mortar, 0.2, smoothstep(0.3, 0.9, soft.y * 2.0));
         float tone = fract(sin(dot(floor(course), vec2(12.99, 78.23))) * 43758.5);
-        vec3 clay = mix(mix(vec3(0.115, 0.050, 0.034), vec3(0.060, 0.033, 0.026), tone), vec3(0.105, 0.100, 0.090), mortar) * mix(1.0, 0.45, inside);
-        diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.55 * smoothstep(line - 0.05, line, peel)), clay, brick);
+        vec3 clay = mix(mix(vec3(0.090, 0.046, 0.034), vec3(0.052, 0.031, 0.026), tone), vec3(0.105, 0.100, 0.090), mortar) * mix(1.0, 0.45, inside);
+        diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.45 * smoothstep(line - 0.02, line, peel)), clay, brick);
         diffuseColor.rgb *= 1.0 - 0.5 * smoothstep(0.9, 0.0, gp.y) * smoothstep(-0.6, 0.0, gp.y); // zeminden emilen nem ve sıçrayan çamur
       }
-      diffuseColor.rgb *= mix(0.5, 1.25, smoothstep(0.30, 0.68, dirtA.r * 0.55 + dirtB.a * 0.45));
-      diffuseColor.rgb *= 1.0 - 0.45 * smoothstep(0.75, 0.35, abs(flatN.y)) * smoothstep(0.52, 0.66, texture2D(uNoise, vec2(gp.x + gp.z, gp.y * 0.18) * 0.9).r); // akıntı izi`,
+      diffuseColor.rgb *= mix(1.0, mix(0.5, 1.25, smoothstep(0.30, 0.68, dirtA.r * 0.55 + dirtB.a * 0.45)), stain);
+      diffuseColor.rgb *= 1.0 - 0.45 * mix(0.5, 1.0, step(0.9, stain)) * smoothstep(0.75, 0.35, abs(flatN.y)) * smoothstep(0.52, 0.66, texture2D(uNoise, vec2(gp.x + gp.z, gp.y * 0.18) * 0.9).r); // akıntı izi`,
     metalnessmap_fragment: 'roughnessFactor = clamp(mix(0.95, 0.5, gloss) - 0.25 * smoothstep(0.42, 0.62, dirtB.r) * gloss, 0.34, 1.0);',
-    clearcoat_normal_fragment_begin: 'normal = normalize(normal + (viewMatrix * vec4(dirtB.g - 0.5, dirtB.b - 0.5, dirtA.g - 0.5, 0.0)).xyz * mix(0.5, 0.28, gloss));',
+    clearcoat_normal_fragment_begin: 'normal = normalize(normal + (viewMatrix * vec4(crumb, 0.0)).xyz + (viewMatrix * vec4(dirtB.g - 0.5, dirtB.b - 0.5, dirtA.g - 0.5, 0.0)).xyz * mix(0.5, 0.28, gloss));',
     lights_fragment_begin: 'material.specularF90 = mix(0.15, 0.4, gloss);', // arkadan gelen ay isi griye boyamasın
     emissivemap_fragment: /* glsl */`
       float lamp = step(1.01, vColor.a) * step(vColor.a, 1.2); // perdenin ardındaki sönük, sakin ışık
       float hot = (1.0 - lamp) * max(vColor.a - 1.0, 0.0) * smoothstep(0.42, 0.60, dirtB.r + 0.06 * sin(uTime * 1.7 + gp.x * 3.0));
-      totalEmissiveRadiance += lamp * vec3(0.20, 0.095, 0.032) * (0.92 + 0.08 * sin(uTime * 5.3) * sin(uTime * 2.1)) + hot * vec3(1.5, 0.26, 0.03) + firelight(vFogWorld, ${WORLD_NORMAL}) * (diffuseColor.rgb + 0.004) * vec3(5.0, 1.75, 0.42);`,
+      totalEmissiveRadiance += lamp * vec3(0.060, 0.026, 0.008) * (0.6 + dirtA.r) * (0.92 + 0.08 * sin(uTime * 5.3) * sin(uTime * 2.1)) + hot * vec3(1.5, 0.26, 0.03) + firelight(vFogWorld, ${WORLD_NORMAL}) * (diffuseColor.rgb + 0.004) * vec3(5.0, 1.75, 0.42);`,
   });
 }
 
