@@ -41,13 +41,20 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
   const shells = [];
   let drone = null, falling = null;
 
+  /** Oyuncunun sağına uzaklık: sesin yönü. Eski haritada `me.z` yoktur ve bakış hep -z'dir. */
+  const pan = (x, z, me) => me.z === undefined ? x - me.x : (x - me.x) * Math.cos(me.yaw ?? 0) + (z - me.z) * Math.sin(me.yaw ?? 0);
+
   function sendDrone(player) {
     if (drone) return;
-    drone = { x: player.x + (Math.random() - 0.5) * 16, y: 10, z: -62, vx: 0, vy: 0, vz: 0, hp: 2, timer: 0, spin: 0, lock: 0, phase: 'approach', loaded: true, sound: audio.drone() };
+    const side = (Math.random() - 0.5) * 16;
+    // Giriş yönü: çoğunlukla görüş açısının kenarı, arada bir herhangi bir yan
+    const a = player.z === undefined ? 0 : (player.yaw ?? 0) + (Math.random() < 0.75 ? (Math.random() < 0.5 ? -1 : 1) * (0.55 + Math.random() * 0.4) : Math.random() * Math.PI * 2);
+    const ax = Math.sin(a), az = -Math.cos(a);
+    drone = { ax, az, x: player.x + ax * 62 - az * side, y: 10, z: (player.z ?? 0) + az * 62 + ax * side, vx: 0, vy: 0, vz: 0, hp: 2, timer: 0, spin: 0, lock: 0, phase: 'approach', loaded: true, sound: audio.drone() };
     group.rotation.set(0, 0, 0);
   }
 
-  function shell(x, player, witness = null, z = -.6) {
+  function shell(x, player, witness = null, z = player.z ?? -.6) {
     render.horizon(player.x + 20, 0.8); // topun ağız alevi ıslıktan önce ufukta görünür
     shells.push({ x, z, witness, timer: WHISTLE + 0.6, heard: false, streak: false });
   }
@@ -55,27 +62,30 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
   function endDrone() { drone.sound.stop(); drone = null; group.visible = false; }
 
   const chase = (v, d, max, dt) => v + THREE.MathUtils.clamp(THREE.MathUtils.clamp(d * 1.6, -max, max) - v, -8 * dt, 8 * dt);
-  function steer(d, x, y, z, max, dt) {
+  /** Hedef oyuncuya göredir: giriş yönünde `out`, onun sağında `side` metre. */
+  function steer(d, player, out, side, y, max, dt) {
+    const x = player.x + d.ax * out - d.az * side, z = (player.z ?? 0) + d.az * out + d.ax * side;
     d.vx = chase(d.vx, x - d.x, max, dt); d.vz = chase(d.vz, z - d.z, max, dt);
     d.vy += ((y - d.y) * 1.5 - d.vy) * Math.min(1, dt * 3);
   }
 
   function updateDrone(dt, time, player) {
     const d = drone, hover = player.y + HOVER + Math.sin(time * 1.7) * 0.12;
+    const px = d.x - player.x, pz = d.z - (player.z ?? 0), out = px * d.ax + pz * d.az;
     d.timer -= dt;
     switch (d.phase) {
-      case 'approach': steer(d, player.x + 1.5, hover + 1, -10, 13, dt); if (d.z > -11) { d.phase = 'look'; d.timer = 2.2; } break;
-      case 'look': steer(d, player.x + 1.5, hover + 0.4, -9, 3, dt); if (d.timer <= 0) d.phase = 'hunt'; break;
+      case 'approach': steer(d, player, 10, 1.5, hover + 1, 13, dt); if (out < 11) { d.phase = 'look'; d.timer = 2.2; } break;
+      case 'look': steer(d, player, 9, 1.5, hover + 0.4, 3, dt); if (d.timer <= 0) d.phase = 'hunt'; break;
       case 'hunt':
-        steer(d, player.x, hover, -0.1, 4.4, dt);
+        steer(d, player, 0.1, 0, hover, 4.4, dt);
         // Üstüne gelince kilitlenir; bir kez kilitlendi mi oyuncu kaçsa da olduğu yere bırakır
-        if (d.lock > 0 || Math.hypot(d.x - player.x, d.z) < 0.8) d.lock += dt;
+        if (d.lock > 0 || Math.hypot(px, pz) < 0.8) d.lock += dt;
         if (d.lock > 1) {
           falling = { x: d.x, y: d.y - 0.2, z: d.z, v: 0 };
           d.loaded = false; d.phase = 'leave'; d.vy = 1;
         }
         break;
-      case 'leave': steer(d, d.x + 3, hover + 7, -70, 12, dt); if (d.z < -58) return endDrone(); break;
+      case 'leave': steer(d, player, 70, pz * d.ax - px * d.az + 3, hover + 7, 12, dt); if (out > 58) return endDrone(); break;
       case 'fall':
         d.vy -= 9.8 * dt; d.spin += dt * 9;
         if (Math.random() < dt * 14) fx.smoke(p.set(d.x, d.y, d.z), 0.25);
@@ -93,8 +103,8 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
     led.visible = Math.sin(time * (d.lock > 0 ? 34 : 9)) > -0.2; // kilitlenince ışığı hızlanır
     bomb.visible = d.loaded;
     bomb.position.set(d.x, d.y - 0.16, d.z);
-    const dx = d.x - player.x, speed = Math.hypot(d.vx, d.vz);
-    d.sound.set(dx, Math.hypot(dx, d.y - 1, d.z), d.phase === 'fall' ? 0.15 : THREE.MathUtils.clamp(0.42 + speed * 0.05 + d.vy * 0.2, 0, 1));
+    const dx = d.x - player.x, dz = d.z - (player.z ?? 0), speed = Math.hypot(d.vx, d.vz);
+    d.sound.set(pan(d.x, d.z, player), Math.hypot(dx, d.y - 1, dz), d.phase === 'fall' ? 0.15 : THREE.MathUtils.clamp(0.42 + speed * 0.05 + d.vy * 0.2, 0, 1));
   }
 
   // ---- El bombası ----
@@ -114,13 +124,13 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
     g.mesh.rotation.x += dt * 9; g.mesh.rotation.z += dt * 6;
     if (o.y > groundY(o.x, o.z) + 0.06 || g.v.y > 0) return;
     o.y = groundY(o.x, o.z) + 0.06; g.landed = true;
-    audio.impact('metal', o.x - player.x);
+    audio.impact('metal', pan(o.x, o.z, player));
     if (g.ours) burst(g); // geri atılanın süresi yolda doldu
   }
   function burst(g) { g.on = g.mesh.visible = false; onBlast(p.copy(g.mesh.position), 'grenade'); }
 
   /** Oyuncunun elinin altındaki bomba */
-  const reach = (player) => grenades.find((g) => g.on && g.landed && !g.ours && Math.hypot(g.mesh.position.x - player.x, g.mesh.position.z) < 1.9) ?? null;
+  const reach = (player) => grenades.find((g) => g.on && g.landed && !g.ours && Math.hypot(g.mesh.position.x - player.x, g.mesh.position.z - (player.z ?? 0)) < 1.9) ?? null;
 
   function update(dt, time, player) {
     if (drone) updateDrone(dt, time, player);
@@ -136,7 +146,7 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
     for (const g of grenades) if (g.on) updateGrenade(g, dt, player);
     for (const s of [...shells]) {
       s.timer -= dt;
-      if (!s.heard && s.timer <= WHISTLE) { s.heard = true; audio.whistle(s.x - player.x, WHISTLE); }
+      if (!s.heard && s.timer <= WHISTLE) { s.heard = true; audio.whistle(pan(s.x, s.z, player), WHISTLE); }
       if (!s.streak && s.timer < 0.13) { // düşen merminin son anı
         s.streak = true;
         fx.tracer(p.set(s.x + 3, 26, s.z - 14), q.set(s.x, groundY(s.x, s.z) + 0.2, s.z));

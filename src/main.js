@@ -1,14 +1,18 @@
 import { createPanel } from './panel.js';
 import { createWardrobe } from './wardrobe.js';
-import { createGame } from './game.js';
+const query = new URLSearchParams(location.search).get('map');
+// Serbest harita bitene dek yalnız ?map=bridge ile açılır.
+const free = query === 'bridge';
+const create = free ? (await import('./roam.js')).createRoam : (await import('./game.js')).createGame;
 
 const STEP = 1 / 30; // en uzun adım: takılan karede asker siperin içinden atlamasın
 const root = document.querySelector('#hud');
 try {
-  const game = window.__game = createGame(document.querySelector('canvas'), root);
+  const game = window.__game = create(document.querySelector('canvas'), root);
   const wardrobe = createWardrobe(game);
   const panel = createPanel(game,document.querySelector('canvas'),wardrobe);
   const intro = document.querySelector('#intro');
+  if (free) document.querySelector('#keys').innerHTML = '<b>W A S D</b> Yürü　 <b>Shift</b> Koş　 <b>Space</b> Sipere geç　 <b>Sağ tuş</b> Nişan　 <b>C</b> Çömel　 <b>P</b> Saha ayarları';
   document.querySelector('#location').textContent = game.map.name.toLocaleUpperCase('tr');
   document.querySelector('#start').textContent = matchMedia('(pointer:coarse)').matches ? 'Başlamak için dokun' : 'Başlamak için tıkla';
   let last = 0, frame = 0;

@@ -1,5 +1,5 @@
 // Eriyen siperin hücre mantığı. THREE'siz ve saf; çizimi covers.js yapar.
-// Siper x-y düzleminde duran, z'de üç katmanlı levhadır; mermi 3B gelir ve bir satırı boydan boya
+// Siper kendi x-y düzleminde duran, z'de üç katmanlı levhadır (`rot` ile düşey eksende döner); mermi 3B gelir ve bir satırı boydan boya
 // yok edebilir. Üstün hemen çökmemesini taşıyıcı sağlar (dikme, demir): `bridge` hücrelik düşey boşluğa kadar taşır.
 
 export const CELL = 0.12;
@@ -24,7 +24,7 @@ export const TRUNK = { force: 0.09, spread: 0.12, breakAt: 0.3, segment: 0.12 };
 const EDGE_WEAKNESS = 0.25;
 
 export class CoverGrid {
-  constructor({ x, y, z = 0, w, h, material, coarse = false, random = Math.random }) {
+  constructor({ x, y, z = 0, w, h, material, coarse = false, rot = 0, random = Math.random }) {
     this.def = MATERIALS[material];
     if (!this.def) throw new Error(`Bilinmeyen siper malzemesi: ${material}`);
     const cell = coarse ? COARSE_CELL : CELL;
@@ -33,7 +33,11 @@ export class CoverGrid {
     this.nz = coarse ? 1 : LAYERS;
     this.depth = this.def.layer * LAYERS;
     this.cd = this.depth / this.nz;
-    this.z0 = z - this.depth / 2;
+    this.x = x;
+    this.z = z;
+    this.cos = Math.cos(rot);
+    this.sin = Math.sin(rot);
+    this.reach2 = (w * w + this.depth ** 2) / 4 + 1e-3; // plandaki çevrel dairenin karesi, yuvarlama payıyla
     this.force = this.def.force * (coarse ? 0.4 : 1); // hücre 4 kat büyük: siper aynı sürede erisin
     this.cw = w / this.nx;
     this.ch = h / this.ny;
@@ -66,10 +70,13 @@ export class CoverGrid {
 
   /** İlk dolu hücreye giriş oranı (0..1), yoksa -1. from/to: {x, y, z}. Eğik ışın katman katman izlenir. */
   raycast(from, to) {
-    // Hücre birimine geç: ızgara [0,nx) x [0,ny) x [0,nz)
-    P[0] = (from.x - this.x0) / this.cw; D[0] = (to.x - from.x) / this.cw; N[0] = this.nx;
+    const ox = from.x - this.x, oz = from.z - this.z, dx = to.x - from.x, dz = to.z - from.z, { cos, sin } = this;
+    const miss = ox * dz - oz * dx;
+    if (miss * miss > this.reach2 * (dx * dx + dz * dz)) return -1; // planda siperin yakınından bile geçmiyor
+    // Siperin yereline, oradan hücre birimine geç: ızgara [0,nx) x [0,ny) x [0,nz)
+    P[0] = (ox * cos - oz * sin + this.w / 2) / this.cw; D[0] = (dx * cos - dz * sin) / this.cw; N[0] = this.nx;
     P[1] = (from.y - this.y0) / this.ch; D[1] = (to.y - from.y) / this.ch; N[1] = this.ny;
-    P[2] = (from.z - this.z0) / this.cd; D[2] = (to.z - from.z) / this.cd; N[2] = this.nz;
+    P[2] = (ox * sin + oz * cos + this.depth / 2) / this.cd; D[2] = (dx * sin + dz * cos) / this.cd; N[2] = this.nz;
     let t0 = 0, t1 = 1, axis = -1;
     for (let k = 0; k < 3; k++) {
       if (D[k] === 0) { if (P[k] < 0 || P[k] >= N[k]) return -1; continue; }
@@ -99,7 +106,7 @@ export class CoverGrid {
     }
   }
 
-  /** Hasar verir; `removed` ve `fallen` listelerini doldurur, değişen hücre olduysa true döner. */
+  /** x: levha boyunca, merkezi siperin x'i (dönük siperde dünya x'i değildir). Hasar verir; `removed` ve `fallen` listelerini doldurur, değişen hücre olduysa true döner. */
   damage(x, y, radius, power) {
     const { def, nx, ny, nz } = this;
     this.removed.length = this.fallen.length = 0;
@@ -110,14 +117,14 @@ export class CoverGrid {
     let touched = false;
     for (let iy = iy0; iy <= iy1; iy++) for (let ix = ix0; ix <= ix1; ix++) {
       if (!this.cols[iy * nx + ix]) continue;
-      // Hücre kutusuna en yakın uzaklık: isabet alan hücre her zaman tam hasar alır.
+      // Hücre kutusuna en yakın uzaklık: isabet alan hücre her zaman tam hasar alır (pay: yan yüze isabette yuvarlama).
       const ex = Math.max(ix * this.cw - px, 0, px - (ix + 1) * this.cw) / rx;
       const ey = Math.max(iy * this.ch - py, 0, py - (iy + 1) * this.ch) / ry;
       const fall = 1 - ex * ex - ey * ey;
       if (fall <= 0) continue;
       const open = ix === 0 || ix === nx - 1 || iy === ny - 1
         || !this.cols[iy * nx + ix - 1] || !this.cols[iy * nx + ix + 1] || !this.cols[(iy + 1) * nx + ix];
-      const amount = power * this.force * fall * (open ? 1 + EDGE_WEAKNESS : 1) * (ex || ey ? Math.min(1, def.bleed * Math.max(1, power)) : 1);
+      const amount = power * this.force * fall * (open ? 1 + EDGE_WEAKNESS : 1) * (ex + ey > 1e-6 ? Math.min(1, def.bleed * Math.max(1, power)) : 1);
       for (let iz = 0; iz < nz; iz++) {
         const i = this.index(ix, iy, iz);
         if (this.hp[i] <= 0) continue;

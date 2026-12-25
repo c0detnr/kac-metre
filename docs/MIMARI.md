@@ -120,6 +120,8 @@ Plan: [HARITA.md](HARITA.md). Eski üç harita ve `src/game.js` aynen çalışı
 
 **Katı (solid).** `{ x, z, hw, hd, rot, y0, y1, material, cover?, thin? }`: planda dönük kutu, `hw`/`hd` yarı boy, `y0`/`y1` dünya yüksekliği. `cover` varsa yıkılabilir siperdir: mermiyi `covers.raycast` keser, katı yalnız yürümeyi ve yaslanmayı ilgilendirir. `thin`: ağaç gibi ince gövde. Üstünden geçilecek kadar alçak (0.4 m altı) şey katı değildir.
 
+**Su** `material: 'water'` katısıdır: yürümeyi keser, siper olmaz, mermiyi ve görüşü kesmez. Suya isabeti `groundY` belirler.
+
 **Zemin tek katlıdır.** `groundY(x, z)` köprü üstünde tabliye yüksekliğini verir. Bu aşamada merdiven, üst kat ve köprü altı yok.
 
 ## src/bridge.js — `createBridge(scene)`
@@ -132,7 +134,11 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `raycast(from, to, { covers = false } = {}) → { solid, t, nx, nz } | null`; `covers: true` yıkılabilir siperleri de sayar.
 - `findCover(pos, yaw, reach = 3) → tut | null`, `slide(tut, metre) → tut`. `tut = { solid, x, z, nx, nz, tx, tz, along, min, max, tall, edge }`: `x,z` askerin duracağı yer, `n` siperden askere, `t` askerin siperi yüzüne aldığında sağı, `tall` = 1.5 m ve üstü, `edge` = -1 sol uçta, 1 sağ uçta, 0 arada.
 
-## src/nav.js (saf) — `createNav({ space, bounds, step = 1, radius = 0.35 })`
+- `open(x, z, radius, y) → bool`. `raycast` tek ortak nesne döndürür (`nx, ny, nz` ile), sonraki çağrı üzerine yazar: saklayacaksan kopyala. `findCover`'a verilen `pos.y` zorunludur, `tut.y` da döner. İç köşede `edge` 0 kalır. `slide` komşu parçaya geçince `solid` ve `tall` değişir.
+
+## src/nav.js (saf) — `createNav({ space, bounds, step = 1, radius = 0.35, groundY })`
+`groundY` verilmezse zemin 0 sayılır. `path`'in ilk noktası başlangıçtır. Katı taşınırsa `remove`, `add`, `nav.refresh`.
+
 `{ free(x, z), path(from, to, out) → out | null ([{ x, z }], köşeleri düzleştirilmiş), refresh(x, z, r) }`
 
 ## src/squad.js — `createSquad({ scene, space, nav, covers, fx, sound, render, createSoldier, groundY, spots, onShot, toss })`
@@ -140,6 +146,7 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 `{ list, spawn(side, x, z) → e | null, update(dt, me), hit(e, part, impulse, damage) → 'hit' | 'kill', suppress(e, amount), blast(pos, size), kill(e, impulse), count(side), clear() }`
 - `me = { x, y, z, yaw, state, dead, hitTest }`. `e = { side, x, y, z, s, dead, target }`, `target = { e, hitTest }`.
 - `onShot(e, from, to) → bool` ışını yürütür ve vurduğunu söyler. `toss(from, x, z)` el bombası.
+- `hear(x, z, side = 'ally')`: silah sesi, karşı taraf o yöne yönelir. `dead`: cesetler. `setSight(metre)`. Asker doğurmak ~7 ms, karede bir tane.
 - `sound` ses modülünün dünya koordinatı alan hâlidir: `shot(who, x, z, weapon)`, `scream(x, z)`, `bodyfall(x, z)`, `headshot(x, z)`.
 
 ## src/tempo.js (saf) — `createTempo({ rnd })`
@@ -149,5 +156,7 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `covers.add({ ..., rot = 0, both = false })`: levha `rot` kadar döner; `both` arka yüzü de çizer. `raycast`, `damage`, `onChunk`, `onTopple` dünya koordinatında kalır.
 - `render.setView({ ..., z = 0, free = false })`. `free: true`: kamera, gölge, yağmur, fişek ve ufuk oyuncunun yerine ve bakışına göre her yönde çalışır. Ek kipler `'walk'` ve `'high'` (ayakta yaslanma). `render.setObstacle(fn)`: `fn(from, to) → 0..1`, kamera duvarın içine girmez.
 - `soldier.setState`: ek durumlar `'walk'` (ayakta, silah göğüste, düşük hızda yürüyüş), `'lean'` (yüksek sipere sırt ya da omuz vererek ayakta bekleme). `'aim'` durumunda her yöne yürünür, ayaklar kaymaz.
-- `threats`: `me.z` ve hedefin `z`'si okunur, yoksa 0.
+- `soldier.setLean(side)`: -1 sol, 1 sağ uç. `lean`'de `setFacing` sipere bakar, asker duvardan 0.38 m uzakta durur. Alçak siperde 0 ver: `blind` o zaman üstten uzanır.
+- `threats`: `me.z` ve `me.yaw` okunur, yoksa eski şerit davranışı. Derinlik 4. parametrede: `shell(x, me, witness, z)`. Ses modülünün ham hâlini ister, yönü kendi çevirir.
+- Çevresinde dolaşılan her siper `both: true` olmalı.
 - `createAtmosphere`: `me.z` okunur, yoksa 0.

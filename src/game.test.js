@@ -252,3 +252,16 @@ test('silah tuşları', () => {
 });
 
 test('sarma süresi kanamadan kısa', () => assert.ok(PLAYER.wrap * 3 < PLAYER.bleed));
+
+test('serbest hareket: yön tuşları birleşir, çapraz hızlanmaz, Space sipere geçer', () => {
+  const c = createControls({ free: true }), m = {};
+  c.key('KeyW', true); c.key('KeyD', true); c.key('ShiftLeft', true);
+  c.move(m);
+  assert.ok(Math.abs(Math.hypot(m.x, m.z) - 1) < 1e-9 && m.x > 0 && m.z > 0 && m.sprint);
+  c.key('ArrowUp', true); c.key('KeyW', false); // iki tuş aynı yön: biri bırakılınca yürüyüş sürer
+  assert.ok(c.move(m).z > 0);
+  c.key('Space', true); c.key('KeyA', true);
+  assert.deepEqual(c.events, ['cover']);
+  c.reset();
+  assert.deepEqual([c.move(m).x, m.z, m.sprint], [0, 0, false]);
+});

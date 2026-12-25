@@ -139,14 +139,18 @@ function drift(scene) {
   scene.add(...batches);
   for (const mesh of batches) mesh.frustumCulled=false;
   const seeds = Array.from({length:1100},()=> [rand(0,32),rand(0,14),rand(0,23),rand(.6,1.5)]);
-  return (t,x,{snow,gust})=>{
+  // Serbest kipte kutu bakışın önünde gezer, taneler dünyada durur; yoksa dönünce kar da ekranla sürüklenir.
+  const wrap = (v,center,size)=>center+THREE.MathUtils.euclideanModulo(v-center+size/2,size)-size/2;
+  return (t,me,{snow,gust})=>{
+    const x=me.x, free=me.yaw!==undefined, cx=x+10*Math.sin(me.yaw??0), cz=(me.z??0)-10*Math.cos(me.yaw??0);
     for(const mesh of batches) {
       const ice=mesh===flakes;
       mesh.count=Math.round((ice ? snow : gust)*mesh.instanceMatrix.count);
       for(let i=0;i<mesh.count;i++) {
         const [a,b,c,s]=seeds[mesh===scraps ? i+68 : i], k=t*s;
         const dy = ice ? 13-(b+k)%14 : (mesh===scraps ? .52 : 1) * (1.2+.34*b+Math.sin(k*3+a));
-        obj.position.set(x+(a+k*(ice ? .7 : 9))%32-16,dy,1-c+.45*Math.sin(k+a));
+        if(free) obj.position.set(wrap(a+k*(ice ? .7 : 9),cx,32),me.y+dy,wrap(c+.45*Math.sin(k+a),cz,32));
+        else obj.position.set(x+(a+k*(ice ? .7 : 9))%32-16,dy,1-c+.45*Math.sin(k+a));
         obj.rotation.set(k*4,k*1.7,a+k);
         obj.scale.set(s,mesh===scraps ? .46*s : s,ice ? s : s*1.25);
         obj.updateMatrix(); mesh.setMatrixAt(i,obj.matrix);
@@ -158,61 +162,76 @@ function drift(scene) {
 }
 
 export function createAtmosphere({ scene, map, me, audio, fx, render }) {
-  const heli=helicopter(), scout=buildDrone().group, blades=grass(scene,map), weather=drift(scene);
-  litter(scene,map);
+  const heli=helicopter(), scout=buildDrone().group;
+  const blades=map.coverSpots?.length && grass(scene,map); // ot ve kovanlar eski şeridin ölçüsüne göre dizilir
+  const weather=drift(scene);
+  if(blades) litter(scene,map);
   scene.add(heli.group,scout);
-  const a=new THREE.Vector3(), b=new THREE.Vector3();
+  const a=new THREE.Vector3(), b=new THREE.Vector3(), UP=new THREE.Vector3(0,1,0), turn=new THREE.Quaternion();
+  // o: çıkış yeri ve yönü. Sağa ve ileri uzaklık dünya yerine çevrilir; eski haritada yön hep -z'dir.
+  const free=me.yaw!==undefined;
+  const origin=(o,spread=0)=>{ o.x=me.x; o.y=free ? me.y : 0; o.z=me.z??0; o.yaw=free ? me.yaw+rand(-spread,spread) : 0; return o; };
+  const from=(out,o,right,y,ahead)=>{
+    const cos=Math.cos(o.yaw), sin=Math.sin(o.yaw);
+    return out.set(o.x+right*cos+ahead*sin,o.y+y,o.z+right*sin-ahead*cos);
+  };
+  const pan=p=>(p.x-me.x)*Math.cos(me.yaw??0)+(p.z-(me.z??0))*Math.sin(me.yaw??0);
+  const near=origin({}), battle=origin({});
   let flight, motor, flyIn, nextHeli, burstIn, shots, sign, high, breathIn, dustIn;
   function clear() {
     motor?.stop(); motor=flight=null;
     scout.visible=heli.group.visible=false;
     flyIn=rand(5,12); nextHeli=Math.random()<.46;
     burstIn=rand(.4,2.3); shots=0; breathIn=.35; dustIn=.3;
-    blades.clear();
+    blades && blades.clear();
   }
   function update(dt,t,player,active) {
     const {climate}=render;
-    blades.update(dt,t,climate.gust); weather(t,me.x,climate); fx.gust(climate.gust);
+    if(blades) blades.update(dt,t,climate.gust); weather(t,me,climate); fx.gust(climate.gust);
     if(climate.snow>.2 && !me.dead && !render.scoped && (breathIn-=dt)<=0) {
       fx.vapor(player.mouth(a));
       breathIn=rand(1.5,2.7)-.7*me.suppress;
     }
     if(climate.dust>.1 && (dustIn-=dt)<=0) {
-      const x=me.x+rand(-17,11), z=rand(-25,-5);
-      fx.dust(a.set(x,map.groundY(x,z)+.33,z)); dustIn=rand(.3,.8);
+      from(a,origin(near),rand(-17,11),0,-rand(-25,-5));
+      a.y=map.groundY(a.x,a.z)+.33;
+      fx.dust(a); dustIn=rand(.3,.8);
     }
     if ((burstIn-=dt)<=0) {
-      if (!shots) { shots=Math.floor(rand(3,7)); sign=Math.random()<.5?-1:1; high=rand(7,21); }
-      a.set(me.x+sign*rand(38,63),rand(5,9),-62);
-      b.set(me.x-sign*51,high+rand(-1,1),-52);
+      if (!shots) { shots=Math.floor(rand(3,7)); sign=Math.random()<.5?-1:1; high=rand(7,21); origin(battle,1.3); }
+      if(!free) battle.x=me.x;
+      from(a,battle,sign*rand(38,63),rand(5,9),62);
+      from(b,battle,-sign*51,high+rand(-1,1),52);
       fx.tracer(a,b,true);
-      if(active) audio.shot('enemy',a.x-me.x,-96);
+      if(active) audio.shot('enemy',pan(a),-96);
       burstIn=--shots ? rand(.085,.18) : rand(2.5,8);
     }
     if(!active) return;
     if(!flight && (flyIn-=dt)<=0) {
       const dir=Math.random()<.5?1:-1;
-      flight={helicopter:nextHeli, dir, origin:me.x, age:0};
+      flight={helicopter:nextHeli, dir, start:origin({},.7), age:0};
       nextHeli=!nextHeli;
       if(flight.helicopter) audio.rotor(dir); else motor=audio.drone();
     }
     if(!flight) return;
-    const {helicopter:large,dir,origin}=flight, age=flight.age+=dt;
+    const {helicopter:large,dir,start}=flight, age=flight.age+=dt;
     const obj=large ? heli.group : scout;
     obj.visible=true;
     if(large) {
-      obj.position.set(origin+dir*(age-4)*26,16+Math.sin(age),-62+age*2.5);
+      from(obj.position,start,dir*(age-4)*26,16+Math.sin(age),62-age*2.5);
       obj.rotation.set(.12,dir>0?-.12:Math.PI+.12,-.045);
+      obj.quaternion.premultiply(turn.setFromAxisAngle(UP,-start.yaw));
       heli.spin(dt);
     } else {
-      obj.position.set(origin+dir*(age-5)*3,6.3+Math.sin(age)*.35,age*6-44);
+      from(obj.position,start,dir*(age-5)*3,6.3+Math.sin(age)*.35,44-age*6);
       obj.rotation.set(.17,dir*.36,.11*Math.sin(age*2));
-      motor.set(obj.position.x-me.x,Math.hypot(obj.position.x-me.x,obj.position.y,obj.position.z),.46+.06*Math.sin(age));
+      obj.quaternion.premultiply(turn.setFromAxisAngle(UP,-start.yaw));
+      motor.set(pan(obj.position),Math.hypot(obj.position.x-me.x,obj.position.y-start.y,obj.position.z-(me.z??0)),.46+.06*Math.sin(age));
     }
     if(age>(large?8:10)) {
       obj.visible=false; motor?.stop(); motor=flight=null; flyIn=rand(13,34);
     }
   }
   clear();
-  return {update,clear, hit:blades.hit};
+  return {update,clear, hit:blades ? blades.hit : ()=>{}};
 }

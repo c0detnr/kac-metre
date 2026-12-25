@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deneme: serbest kamera, 360° ışık ve ufuk</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+</style>
+<canvas></canvas>
+<script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+// ?time=evening&weather=rain&mode=walk&yaw=1.57&x=0&z=0&sheet=1  sheet: dört yön tek görüntüde
+import * as THREE from 'three';
+import { createRender } from '../src/render.js';
+import { createSoldier } from '../src/soldier.js';
+import { createFx } from '../src/fx.js';
+import { createAtmosphere } from '../src/atmosphere.js';
+import { grimy, mudMaterial } from '../src/shaders.js';
+
+const query = new URLSearchParams(location.search), num = (k, d) => Number(query.get(k) ?? d);
+const canvas = document.querySelector('canvas'), render = createRender(canvas), { scene } = render;
+const me = { x: num('x', 0), y: num('y', 0), z: num('z', 0), yaw: num('yaw', 0), pitch: num('pitch', 0), mode: query.get('mode') ?? 'walk', suppress: 0, dead: false };
+const map = { groundY: () => me.y }, uTime = { value: 0 };
+render.setMood({ time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'storm' });
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500).rotateX(-Math.PI / 2), mudMaterial(uTime));
+ground.receiveShadow = true;
+ground.position.y = me.y;
+scene.add(ground);
+const stone = grimy(new THREE.MeshStandardMaterial({ color: 0x6d6b62, roughness: 0.92 }), uTime), boxes = [];
+// x, z, en, boy, derinlik, dönüş yok: engel sorgusu Box3 ile yapılır
+for (const [x, z, w, h, d] of [[-14, -22, 9, 11, 6], [11, -34, 12, 16, 7], [30, -9, 7, 9, 14], [24, 17, 6, 5, 9], [4, 31, 15, 13, 6], [-17, 26, 8, 7, 8], [-31, 2, 6, 15, 11], [-5, -9, 2.4, 1.2, 0.4], [7, 5, 0.4, 1.2, 2.4], [-3, 9, 2.4, 1.2, 0.4], [-9, -2, 0.4, 1.2, 2.4], [60, -48, 14, 19, 14], [-58, -40, 18, 12, 9], [52, 46, 12, 15, 12]]) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), stone);
+  mesh.position.set(x, me.y + h / 2, z); mesh.castShadow = mesh.receiveShadow = true;
+  scene.add(mesh); mesh.updateMatrixWorld(); boxes.push(new THREE.Box3().setFromObject(mesh));
+}
+const ray = new THREE.Ray(), hit = new THREE.Vector3();
+render.setObstacle((from, to) => {
+  const length = from.distanceTo(to);
+  ray.origin.copy(from); ray.direction.copy(to).sub(from).normalize();
+  return boxes.reduce((k, b) => (ray.intersectBox(b, hit) ? Math.min(k, hit.distanceTo(from) / length) : k), 1);
+});
+const stand = (side, x, z, angle) => {
+  const s = createSoldier({ side, seed: Math.abs(x * 7 + z) | 0, groundY: map.groundY });
+  s.group.position.set(x, me.y, z); s.setFacing(angle, true); s.setState('aim');
+  scene.add(s.group);
+  return s;
+};
+const man = stand('player', me.x, me.z, 0);
+const others = [[-1.5, -12], [2.5, -25], [13, 1.5], [26, -3], [-2, 14], [3, 24], [-13, 2], [-25, -4], [1, -40], [41, 2]].map(([x, z]) => stand('enemy', x, z, Math.atan2(z, -x)));
+const silent = new Proxy({}, { get: (_, k) => (k === 'drone' ? () => ({ set() {}, stop() {} }) : () => {}) });
+const fx = createFx(scene, { groundY: map.groundY });
+const atmosphere = createAtmosphere({ scene, map, me, audio: silent, fx, render });
+
+const from = new THREE.Vector3(), look = new THREE.Vector3();
+let time = 100;
+function step(dt) {
+  time += dt; uTime.value = time;
+  render.setView({ x: me.x, y: me.y, z: me.z, yaw: me.yaw, pitch: me.pitch, mode: me.mode, free: true });
+  render.track(dt, time);
+  render.aimRay(from, look);
+  man.group.position.set(me.x, me.y, me.z);
+  man.setState(me.mode === 'cover' ? 'crouch' : 'aim'); man.setFacing(Math.PI / 2 - me.yaw);
+  man.aimAt(from.addScaledVector(look, 25)); man.update(dt);
+  man.group.visible = !render.scoped;
+  for (const s of others) s.update(dt);
+  atmosphere.update(dt, time, man, true);
+  fx.update(dt); render.update(dt, time, true);
+}
+const settle = (n = 50) => { for (let i = 0; i < n; i++) step(1 / 30); render.render(); };
+window.__free = { render, me, step, settle, scene, atmosphere, boxes, THREE };
+
+addEventListener('resize', render.resize);
+canvas.addEventListener('pointermove', (e) => { me.yaw += e.movementX * 0.005; me.pitch = Math.max(-0.75, Math.min(0.75, me.pitch - e.movementY * 0.004)); });
+const keys = new Set();
+addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  const mode = { Digit1: 'walk', Digit2: 'aim', Digit3: 'cover', Digit4: 'high', Digit5: 'run', Digit6: 'scope', Digit7: 'dead' }[e.code];
+  if (mode) me.mode = mode;
+  if (e.code === 'KeyG') render.flare(me.x + 13 * Math.sin(me.yaw), me.z - 13 * Math.cos(me.yaw));
+  if (e.code === 'KeyH') render.horizon(me.x + 20, 0.9);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+if (query.get('sheet')) {
+  const sheet = document.body.appendChild(document.createElement('canvas')), g = sheet.getContext('2d');
+  sheet.width = canvas.width; sheet.height = canvas.height;
+  for (const [i, yaw] of [0, Math.PI / 2, Math.PI, Math.PI * 1.5].entries()) {
+    me.yaw = yaw; settle();
+    g.drawImage(canvas, (i % 2) * sheet.width / 2, (i >> 1) * sheet.height / 2, sheet.width / 2, sheet.height / 2);
+  }
+} else {
+  let last = performance.now();
+  render.renderer.setAnimationLoop((now) => {
+    const dt = Math.min((now - last) / 1000, 1 / 30) || 1e-3, ahead = keys.has('KeyW') - keys.has('KeyS'), side = keys.has('KeyD') - keys.has('KeyA');
+    last = now;
+    me.x += (Math.sin(me.yaw) * ahead + Math.cos(me.yaw) * side) * 3 * dt;
+    me.z += (Math.sin(me.yaw) * side - Math.cos(me.yaw) * ahead) * 3 * dt;
+    if (!window.__still) { step(dt); render.render(); }
+  });
+}
+</script>
+</html>

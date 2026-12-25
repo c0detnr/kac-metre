@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deneme: Ternograd köprüsü</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+<canvas></canvas>
+<script type="importmap">{ "imports": { "three": "../node_modules/three/build/three.module.js", "three/addons/": "../node_modules/three/examples/jsm/" } }</script>
+<script type="module">
+// ?x=-33&z=13&yaw=1&pitch=0&mode=walk&time=night&weather=storm. Fare: bakış, WASD: gezinme (çarpışmasız).
+// Konsol: check(), budget(), snap([{ x, z, yaw, pitch, h }]) (h: serbest kamera yüksekliği, clear: sissiz)
+import * as THREE from 'three';
+import { createRender } from '../src/render.js';
+import { createCovers } from '../src/covers.js';
+import { createProps } from '../src/props.js';
+import { createSoldier } from '../src/soldier.js';
+import { createBridge } from '../src/bridge.js';
+import { mood } from '../src/shaders.js';
+
+const query = new URLSearchParams(location.search), num = (k, d) => Number(query.get(k) ?? d), canvas = document.querySelector('canvas'), rig = createRender(canvas);
+const began = performance.now(), map = createBridge(rig.scene), setup = Math.round(performance.now() - began), { groundY, bounds } = map;
+const view = { x: num('x', map.start.x), z: num('z', map.start.z), yaw: num('yaw', map.start.yaw), pitch: num('pitch', 0), mode: query.get('mode') ?? 'walk', h: num('h', 0) };
+rig.setMood({ time: query.get('time') ?? 'night', weather: query.get('weather') ?? 'storm' });
+addEventListener('resize', rig.resize);
+
+const covers = createCovers(rig.scene, {}), props = createProps(rig.scene, { groundY }), drawn = map.covers.map((c) => covers.add({ ...c, y: groundY(c.x, c.z) - 0.05, both: true }));
+for (const p of map.props) props.add(p);
+const man = createSoldier({ side: 'player', seed: 7, groundY });
+rig.scene.add(man.group);
+
+const all = [...map.solids, ...map.covers.map((c) => { const y = groundY(c.x, c.z), trunk = c.material === 'trunk'; return { x: c.x, z: c.z, rot: c.rot, hw: trunk ? 0.25 : c.w / 2, hd: trunk ? 0.25 : 0.24, y0: y - 0.1, y1: y + c.h, cover: c }; })];
+const gap = (s, x, z) => { const c = Math.cos(s.rot), d = Math.sin(s.rot), dx = x - s.x, dz = z - s.z; return Math.hypot(Math.max(0, Math.abs(dx * c - dz * d) - s.hw), Math.max(0, Math.abs(dx * d + dz * c) - s.hd)); };
+const blocked = (x, z, r = 0.35, list = all) => { const y = groundY(x, z); return list.find((s) => s.y1 > y && s.y0 < y + 1.7 && gap(s, x, z) < r); };
+/** Sözleşme denetimi; bad boş olmalı. */
+function check() {
+  const bad = [], need = (ok, text) => ok || bad.push(text), name = (p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`, { posts, loot } = map;
+  const inside = (p) => p.x > bounds.x0 + 0.5 && p.x < bounds.x1 - 0.5 && p.z > bounds.z0 + 0.5 && p.z < bounds.z1 - 0.5;
+  for (const [label, list] of Object.entries({ start: [map.start], ally: posts.ally, enemy: posts.enemy, loot, ceset: map.corpseSpots })) for (const p of list) { const b = blocked(p.x, p.z, label === 'loot' || label === 'ceset' ? 0.25 : 0.4); need(!b && inside(p), `${label} dolu ${name(p)} ${b?.material ?? b?.cover?.material}`); }
+  need(posts.ally.length >= 8 && posts.enemy.length >= 8 && loot.length >= 10 && map.corpseSpots.length >= 8 && map.covers.length >= 40 && map.covers.length <= 60, 'sayılar');
+  for (const c of all.filter((s) => s.cover)) { const half = c.hw - 0.05; for (const k of [-1, 0, 1]) { const x = c.x + Math.cos(c.rot) * half * k, z = c.z - Math.sin(c.rot) * half * k, b = blocked(x, z, 0.1, all.filter((s) => s !== c)); if (b) { bad.push(`siper katı içinde ${name(c)} ${b.material ?? 'siper'}`); break; } } }
+  for (const p of map.props) { const r = p.type === 'vehicle' ? 1.2 : 0.35, b = blocked(p.x, p.z, r); need(!b, `prop dolu ${name(p)} ${b?.material ?? 'siper'}`); }
+  // Taşma doldurma: çeyrek metrede yürü, 1 m ızgarada ölç
+  const STEP = 0.25, nx = (bounds.x1 - bounds.x0) / STEP, nz = (bounds.z1 - bounds.z0) / STEP, seen = new Uint8Array(nx * nz), open = new Uint8Array(nx * nz).fill(2), at = (x, z) => Math.round((z - bounds.z0) / STEP) * nx + Math.round((x - bounds.x0) / STEP);
+  const cells = new Map(); for (const s of [...all, ...map.props.map((p) => ({ x: p.x, z: p.z, rot: p.rot, hw: p.type === 'vehicle' ? 3.1 : 0.4, hd: p.type === 'vehicle' ? 1.1 : 0.35, y0: -9, y1: 9 }))]) { const r = Math.hypot(s.hw, s.hd) + 0.4; for (let i = Math.floor((s.x - r) / 4); i <= (s.x + r) / 4; i++) for (let j = Math.floor((s.z - r) / 4); j <= (s.z + r) / 4; j++) { const k = i * 1000 + j; if (!cells.has(k)) cells.set(k, []); cells.get(k).push(s); } }
+  const free = (k) => { if (open[k] === 2) { const x = bounds.x0 + (k % nx) * STEP, z = bounds.z0 + Math.floor(k / nx) * STEP; open[k] = blocked(x, z, 0.35, cells.get(Math.floor(x / 4) * 1000 + Math.floor(z / 4)) ?? []) ? 0 : 1; } return open[k]; };
+  const flood = (from, skip = () => false) => { seen.fill(0); const queue = [from]; seen[from] = 1; for (let q = 0; q < queue.length; q++) { const k = queue[q], i = k % nx, j = Math.floor(k / nx); for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj, n = b * nx + a; if (a < 1 || b < 1 || a >= nx - 1 || b >= nz - 1 || seen[n] || !free(n) || skip(n)) continue; seen[n] = 1; queue.push(n); } } return queue; };
+  const xz = (k) => [bounds.x0 + (k % nx) * STEP, bounds.z0 + Math.floor(k / nx) * STEP], home = at(map.start.x, map.start.z), reach = flood(home), targets = [...posts.ally, ...posts.enemy, ...loot];
+  for (const p of targets) need(seen[at(p.x, p.z)], `ulaşılamıyor ${name(p)}`);
+  const edge = reach.filter((k) => { const [x, z] = xz(k); return x < bounds.x0 + 0.6 || x > bounds.x1 - 0.6 || z < bounds.z0 + 0.6 || z > bounds.z1 - 0.6; }).map(xz); need(!edge.length, `sınır açık ${JSON.stringify(edge.filter((_, i) => i % 12 === 0).slice(0, 12))}`);
+  // Geçişlerin her biri tek başına da yeter
+  const across = (x, z, r) => (k) => { const [px, pz] = xz(k); return Math.hypot(px - x, pz - z) < r; }, far = posts.enemy[0];
+  flood(home, across(-4, -5, 6)); need(seen[at(far.x, far.z)], 'sığlık geçilmiyor'); flood(home, across(24, 38, 5)); need(seen[at(far.x, far.z)], 'köprü geçilmiyor');
+  // Siper sıklığı
+  const shields = all.filter((s) => s.material !== 'water'), lonely = []; let ground = 0;
+  for (const k of reach) { const [x, z] = xz(k); if (x % 1 || z % 1) continue; ground++; const y = groundY(x, z); if (!shields.some((s) => s.y1 - y >= 0.75 && s.y0 - y <= 0.4 && gap(s, x, z) < 10)) lonely.push([x, z]); }
+  need(lonely.length < ground * 0.05, `sipersiz yer %${(100 * lonely.length / ground).toFixed(1)}`);
+  const breakable = reach.filter((k) => { const [x, z] = xz(k); return x % 1 === 0 && z % 1 === 0 && !map.covers.some((c) => Math.hypot(c.x - x, c.z - z) < 13); }).map(xz); // yalnız bilgi
+  return { bad, solids: map.solids.length, covers: map.covers.length, props: map.props.length, walkable: ground, covered: +(100 - 100 * lonely.length / ground).toFixed(1), farFromBreakable: breakable.filter((_, i) => i % 40 === 0), setup };
+}
+
+const near = (o, d) => (o.x - view.x) ** 2 + (o.z - view.z) ** 2 < d * d;
+let time = 100;
+function step(dt) {
+  time += dt;
+  map.update(dt, time, view.x, view.z); covers.update(dt); props.update(dt);
+  drawn.forEach((c) => { if (c.mesh) c.mesh.visible = near(c, 60); });
+  const y = groundY(view.x, view.z);
+  man.group.visible = !view.h; man.group.position.set(view.x, y, view.z); man.setFacing(Math.PI / 2 - view.yaw, true); man.setState(view.mode === 'aim' ? 'aim' : 'idle'); man.update(dt);
+  rig.setView({ x: view.x, y, z: view.z, yaw: view.yaw, pitch: view.pitch, mode: view.mode, free: true }); rig.update(dt, time);
+  if (view.h) { rig.camera.position.set(view.x, y + view.h, view.z); rig.camera.rotation.set(view.pitch, -view.yaw, 0); if (view.fov) { rig.camera.fov = view.fov; rig.camera.updateProjectionMatrix(); } rig.camera.updateMatrixWorld(); }
+}
+/** Görüntüleri tek oturumda alır. */
+function snap(list) { live = false; return list.map((v) => { if (v.time) rig.setMood(v); Object.assign(view, { pitch: 0, h: 0, fov: 0, mode: 'walk' }, v); for (let i = 0; i < 45; i++) step(1 / 30); const fog = { ...mood.uMoodFog.value }; if (v.clear) Object.assign(mood.uMoodFog.value, { x: 0, y: 0 }); rig.render(); Object.assign(mood.uMoodFog.value, fog); return canvas.toDataURL('image/jpeg', 0.85); }); }
+/** Yalnız haritanın bütçesi (gölge dâhil): x, z, yön, çizim, üçgen. */
+function budget() {
+  live = false; const { info } = rig.renderer, out = [];
+  covers.list.forEach((c) => { if (c.mesh) c.mesh.visible = false; });
+  for (const p of [map.start, ...map.posts.ally, ...map.posts.enemy]) for (let yaw = 0; yaw < 6; yaw += Math.PI / 2) {
+    Object.assign(view, { x: p.x, z: p.z, yaw, pitch: 0, h: 0, mode: 'walk' }); for (let i = 0; i < 8; i++) step(1 / 30); for (let i = 0; i < 20; i++) rig.update(1 / 15, time);
+    rig.render(); const a = [info.render.calls, info.render.triangles]; map.setVisible(false); rig.render(); map.setVisible(true);
+    out.push([p.x, p.z, +yaw.toFixed(1), a[0] - info.render.calls, a[1] - info.render.triangles]);
+  }
+  const worst = (k) => out.reduce((a, b) => (b[k] > a[k] ? b : a));
+  return { calls: worst(3), triangles: worst(4) };
+}
+Object.assign(window, { rig, map, view, check, budget, snap, covers, props, THREE });
+
+const keys = new Set(); let live = true, last = performance.now();
+addEventListener('keydown', (e) => keys.add(e.code)); addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('pointermove', (e) => { if (e.buttons) { view.yaw += e.movementX * 0.005; view.pitch -= e.movementY * 0.004; } });
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 1 / 30), go = (keys.has('KeyW') - keys.has('KeyS')) * 6 * dt, side = (keys.has('KeyD') - keys.has('KeyA')) * 6 * dt; last = now;
+  view.x += Math.sin(view.yaw) * go + Math.cos(view.yaw) * side; view.z += -Math.cos(view.yaw) * go + Math.sin(view.yaw) * side;
+  if (live) { step(dt); rig.render(); }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</html>

@@ -15,6 +15,7 @@ import * as THREE from 'three';
 import { createCovers } from '../src/covers.js';
 import { createFx } from '../src/fx.js';
 
+// ?rot=0.7 ön sırayı döndürür ve iki yüzünü de çizer (O: çevresinde dolaş)
 // ?fire=1 karşıdan yoğun ateşle açılır, ?time=night geceyi gösterir
 const query = new URLSearchParams(location.search), NIGHT = query.get('time') === 'night';
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -55,7 +56,7 @@ const slotX = (i) => (i - 2.5) * GAP;
 let hits = 0;
 function reset() {
   covers.clear(); fx.clear(); hits = 0; log.topple = null;
-  const put = (x, z, w, h, material, coarse) => covers.add({ x, y: groundY(x, z) - 0.03, z, w, h, material, coarse });
+  const put = (x, z, w, h, material, coarse) => covers.add({ x, y: groundY(x, z) - 0.03, z, w, h, material, coarse, ...(query.has('rot') && !coarse && { rot: +query.get('rot'), both: true }) });
   MATS.forEach((m, i) => put(slotX(i), -0.9, m === 'trunk' ? 0.5 : 1.8, m === 'trunk' ? 6 : 1.2, m, false));
   MATS.forEach((m, i) => { for (const z of [-14, -24]) put(slotX((i + 2) % 6) * 1.6 + (z + 14) * 0.2, z, m === 'trunk' ? 0.5 : 1.8, m === 'trunk' ? 7 : 1.1, m, true); });
 }
@@ -77,7 +78,7 @@ function incoming(x, y) { from.set(x + (Math.random() - 0.5) * 8, 1.4, -22); to.
 function explode(x, size = 1, z = -0.9) { const p = new THREE.Vector3(x, groundY(x, z) + 0.15, z); fx.explosion(p, size); flash(p.clone().setY(1), 200, 0.45); covers.damage(p, 1.4 * size, 6); }
 function bleed(x) { fx.blood(new THREE.Vector3(x, 1.25, 0), new THREE.Vector3(0, 0, 1), 1); drip.x = x; drip.left = 24; }
 const drip = { x: 0, left: 0, timer: 0 }, dripPos = new THREE.Vector3();
-const view = { slot: 1, aim: false, wide: false };
+const view = { slot: 1, aim: false, wide: false, around: 0 };
 
 // Tıkla: omuzdan ateş · Shift+tıkla: karşıdan o noktaya ateş
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), slab = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0.9), at = new THREE.Vector3();
@@ -94,6 +95,7 @@ addEventListener('keydown', (e) => {
   if (/^Digit[1-6]$/.test(e.code)) view.slot = Number(e.code[5]) - 1;
   if (e.code === 'Space') view.aim = !view.aim;
   if (e.code === 'KeyG') view.wide = !view.wide;
+  if (e.code === 'KeyO') view.around += Math.PI / 4;
   if (e.code === 'KeyE') explode(x);
   if (e.code === 'KeyK') bleed(x);
   if (e.code === 'KeyB') fx.burn(new THREE.Vector3(x + 1.4, groundY(x + 1.4, -3), -3), 1, 12);
@@ -107,6 +109,7 @@ function look() {
   camera.fov = view.wide ? 60 : view.aim ? 40 : 50;
   if (view.wide) { camera.position.set(0, 3, 8.5); camera.lookAt(0, 0.9, -3); }
   else if (view.aim) { camera.position.set(x + 0.55, 1.7, 1.6); camera.lookAt(x + 0.3, 1.3, -12); }
+  else if (view.around) { camera.position.set(x + Math.sin(view.around) * 3.2, 1.8, -0.9 + Math.cos(view.around) * 3.2); camera.lookAt(x, 0.6, -0.9); }
   else { camera.position.set(x, 2, 4); camera.lookAt(x, 1.05, -5); }
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -133,7 +136,7 @@ function frame(now) {
   if (stats.samples.length > 600) { stats.samples.shift(); stats.cpuSamples.shift(); }
   stats.calls = renderer.info.render.calls; stats.tris = renderer.info.render.triangles;
   if (tick++ % 15) return;
-  info.textContent = `Tıkla: ateş · Shift+tıkla: karşıdan · 1-6 siper · Boşluk nişan · G genel · E patlama · K kan · B yangın · T roket · F yoğun ateş · R sıfırla\n${stats.calls} çizim · ${stats.tris} üçgen · ${cpu.toFixed(1)} ms\n`
+  info.textContent = `Tıkla: ateş · Shift+tıkla: karşıdan · 1-6 siper · Boşluk nişan · G genel · O dolaş · E patlama · K kan · B yangın · T roket · F yoğun ateş · R sıfırla\n${stats.calls} çizim · ${stats.tris} üçgen · ${cpu.toFixed(1)} ms\n`
     + covers.list.slice(0, 6).map((c, i) => `${NAMES[i]} %${Math.round(covers.integrity(c) * 100)}`).join(' · ');
 }
 renderer.setAnimationLoop(frame);

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { CoverGrid, TrunkGrid } from './covergrid.js';
+import { createCovers } from './covers.js';
 
 const W = 1.8, H = 1.2, Z = -0.9;
 // Aynı sonucu veren küçük rastgele üreteç (mulberry32)
@@ -138,3 +140,70 @@ test('denge: 1.8 x 1.2 m sipere dağılan mermiyle tahta ~25, torba ~55, beton ~
     assert.ok(Math.abs(got - want) < want * 0.15, `${m} ${got}, beklenen ~${want}`);
   }
 });
+
+// ---- Dönük siper: covers.js dünya koordinatı alır ----
+const TURNS = [0, 0.7, Math.PI / 2, Math.PI];
+/** Siperin yerelinden dünyaya */
+const world = (c, lx, ly, lz) => v(c.x + lx * Math.cos(c.rot) + lz * Math.sin(c.rot), c.y + ly, c.z - lx * Math.sin(c.rot) + lz * Math.cos(c.rot));
+/** Math.random'ı sabitler ki her dönüşte aynı siper kurulsun. */
+function seeded(run) { const old = Math.random; Math.random = rng(7); try { return run(); } finally { Math.random = old; } }
+
+test('dönük siperde ışın ve hasar aynı yerel hücreyi vurur, delikten geçer', () => seeded(() => {
+  for (const material of ['wood', 'sandbag', 'concrete', 'log', 'metal']) for (const both of [false, true]) {
+    let want = null;
+    for (const rot of TURNS) for (const face of [1, -1]) {
+      Math.random = rng(7);
+      const chunks = [], covers = createCovers(new THREE.Scene(), { onChunk: (p) => chunks.push(p.clone()) });
+      const c = covers.add({ x: 5, y: 0.2, z: Z, w: W, h: H, material, rot, both }), far = covers.add({ x: 5, y: 0.2, z: Z - 6, w: W, h: H, material, rot });
+      const g = c.grid, lx = (4 + 0.5) * g.cw - W / 2, ly = (6 + 0.5) * g.ch; // ortadan uzak hücre: ayna hatası görünsün
+      const a = world(c, lx + face * 0.3, ly, face * 3), b = world(c, lx - face * 0.3, ly, -face * 3), hit = covers.raycast(a, b);
+      assert.equal(hit.cover, c);
+      near(hit.t, (3 - g.depth / 2) / 6);
+      covers.damage(hit.point, 0.1, 1);
+      const cells = Array.from(g.hp, (hp, i) => hp > 0 ? 0 : i).filter(Boolean);
+      assert.ok(cells.some((i) => i % g.nx === 4 && Math.floor(i / g.nx) % g.ny === 6), `${material} ${rot}`);
+      if (face > 0) assert.deepEqual(cells, want ??= cells, `${material} rot=${rot}: hücreler dönüşten bağımsız`);
+      assert.equal(covers.raycast(world(c, lx, ly, 3), world(c, lx, ly, -3)), null, 'delikten geçer');
+      assert.equal(covers.raycast(world(c, lx, ly, -3), world(c, lx, ly, 3)), null, 'arkadan da geçer');
+      assert.ok(covers.raycast(world(c, -lx, ly, 3), world(c, -lx, ly, -3)), 'ayna hücresi sağlam');
+      assert.equal(covers.integrity(far), 1, 'uzak siper etkilenmez');
+      for (const p of chunks) assert.ok(Math.hypot(p.x - hit.point.x, p.z - hit.point.z) < 0.25, 'parça vurulan yerden çıkar');
+      covers.update(0.5);
+    }
+  }
+}));
+
+test('çizilen siper dünyada ışının gördüğü yerdedir; iki yüzlüde arka katman da çizilir', () => seeded(() => {
+  for (const rot of TURNS) {
+    const covers = createCovers(new THREE.Scene()), one = covers.add({ x: 5, y: 0.2, z: Z, w: W, h: H, material: 'concrete', rot }), two = covers.add({ x: 9, y: 0.2, z: Z, w: W, h: H, material: 'concrete', rot, both: true });
+    one.mesh.updateMatrixWorld();
+    const p = one.mesh.localToWorld(new THREE.Vector3(0.6, 0.5, 0.1)), q = world(one, 0.6, 0.5, 0.1);
+    assert.ok(p.distanceTo(q) < 1e-9);
+    const back = (c) => { let n = 0; for (let i = 0; i < c.mesh.count; i++) if (c.attrs[2].array[i * 4 + 3] === 0 && c.attrs[0].array[i * 4 + 2] < -0.05) n++; return n; };
+    assert.equal(back(two), two.grid.nx * two.grid.ny);
+    assert.ok(back(one) < back(two));
+  }
+}));
+
+test('patlama siperi her açıda aynı uzaklıktan aynı kadar yıpratır', () => {
+  for (const out of [0.5, 1.2, 1.6]) {
+    const left = TURNS.map((rot) => seeded(() => {
+      const covers = createCovers(new THREE.Scene()), c = covers.add({ x: 5, y: 0, z: Z, w: W, h: H, material: 'concrete', rot });
+      covers.damage(world(c, 0.2, 0.3, out), 1.4, 6);
+      return covers.integrity(c);
+    }));
+    for (const k of left) near(k, left[0]);
+    assert.equal(left[0] < 1, out < 1.5);
+  }
+});
+
+test('ağaç her yönden vurulur ve merminin gidiş yönüne devrilir', () => seeded(() => {
+  for (let k = 0; k < 8; k++) {
+    let fell = null;
+    const a = k * Math.PI / 4, dx = Math.cos(a), dz = Math.sin(a), covers = createCovers(new THREE.Scene(), { onTopple: (c, x, z, tx, tz) => { fell = [tx, tz]; } });
+    const c = covers.add({ x: 2, y: 0, z: -4, w: 0.5, h: 6, material: 'trunk', rot: 1 });
+    for (let n = 0; n < 40 && c.grid.broken < 0; n++) covers.damage(covers.raycast(v(2 - dx * 9, 1.4, -4 - dz * 9), v(2 + dx * 9, 1.4, -4 + dz * 9)).point, 0.1, 1);
+    for (let n = 0; n < 400 && !fell; n++) covers.update(1 / 30);
+    assert.ok(fell[0] * dx + fell[1] * dz > 0.7, `yön ${k}: ${fell}`);
+  }
+}));

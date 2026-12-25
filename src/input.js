@@ -8,7 +8,12 @@ const LOOK = { mouse: 0.0021, touch: 0.0052 }; // radyan/px
 
 const PRESS = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyR: 'reload', KeyE: 'use', Digit1: 'slot0', Digit2: 'slot1', Numpad1: 'slot0', Numpad2: 'slot1', Space: 'tap', Enter: 'tap' };
 
-export function createControls() {
+// Serbest haritada A/D siper değil yön demektir; Space sipere geçer.
+const FREE_PRESS = { ...PRESS, KeyA: undefined, KeyD: undefined, ArrowLeft: undefined, ArrowRight: undefined, Space: 'cover', KeyC: 'crouch' };
+const MOVE = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift' };
+
+export function createControls({ free = false } = {}) {
+  const press = free ? FREE_PRESS : PRESS, held = new Set();
   const events = [], look = { yaw: 0, pitch: 0 }, fingers = new Map();
   let mouseStand = false, mouseFire = false, keyWrap = false, padWrap = false, owed = -1, sight = false, stood = 0;
   const has = (role) => { for (const f of fingers.values()) if (f.role === role) return f; return null; };
@@ -50,12 +55,21 @@ export function createControls() {
     // ---- tuş ve düğme ----
     key(code, down) {
       if (code === 'KeyF') { keyWrap = down; return true; }
-      const name = PRESS[code];
+      if (free && MOVE[code]) { if (down) held.add(code); else held.delete(code); return true; }
+      const name = press[code];
       if (name && down) events.push(name);
       return !!name;
     },
     pad(name, down) { if (name === 'wrap') padWrap = down; else if (name === 'sight') { if (down) sight = !sight; } else if (down) events.push(name); },
     // ---- durum ----
+    /** Yürüme isteği: x sağa, z ileri; çaprazda boyu 1'i geçmez. */
+    move(out) {
+      const on = (name) => { for (const c of held) if (MOVE[c] === name) return 1; return 0; };
+      out.x = on('d') - on('a'); out.z = on('w') - on('s'); out.sprint = !!on('shift');
+      const l = Math.hypot(out.x, out.z);
+      if (l > 1) { out.x /= l; out.z /= l; }
+      return out;
+    },
     get stand() { return mouseStand || sight || !!has('aim'); },
     /** Nişangâhın içinden bakış isteniyor mu; tuş basılı tutulursa omza döner. */
     sighted(t) { return sight && !(mouseStand && t - stood >= CLICK); },
@@ -67,7 +81,7 @@ export function createControls() {
       return !!f && (t - f.t0 > SWIPE_TIME || (t - f.t0 >= SETTLE && f.moved < STILL));
     },
     fired() { owed = -1; },
-    reset() { fingers.clear(); mouseStand = mouseFire = keyWrap = padWrap = sight = false; owed = -1; events.length = 0; look.yaw = look.pitch = 0; },
+    reset() { held.clear(); fingers.clear(); mouseStand = mouseFire = keyWrap = padWrap = sight = false; owed = -1; events.length = 0; look.yaw = look.pitch = 0; },
   };
 }
 

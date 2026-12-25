@@ -64,6 +64,20 @@ export const ALLY = {
   damage: 0.6, burst: [3, 6], hide: [1.4, 3.2], ready: 0.5, run: 4.6,
   back: 2, // ölenin yerine en erken bu kadar dalga sonra yenisi gelir
 };
+// fx: efekt boyu · sound: audio.explosion · size: blastHits ölçeği · covers: [yarıçap, güç] · flash: kandela · burn: yangın süresi
+export const BLASTS = {
+  shell: { fx: 1.7, sound: 1, size: 1.9, covers: [1.7, 9], flash: 600, shake: 1, cause: 'Top mermisi siperini buldu.' },
+  bomb: { fx: 0.8, sound: 0.4, size: 1.35, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'Dron tam üstündeydi.' },
+  crash: { fx: 0.35, sound: 0.2, size: 0.5, covers: [0.3, 1], flash: 90, shake: 0.3, cause: 'Düşen dron üstüne geldi.' },
+  grenade: { fx: 0.8, sound: 0.45, size: 1.25, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'El bombası ayağının dibindeydi.' },
+  rocket: { fx: 1.1, sound: 0.6, size: 2.1, covers: [1.2, 6], flash: 350, shake: 0.6, cause: 'Kendi roketi çok yakındı.' },
+  barrel: { fx: 1.3, sound: 0.7, size: 1.9, covers: [1.2, 5], flash: 420, shake: 0.8, burn: 14, cause: 'Yanındaki varil patladı.' },
+  crate: { fx: 1.4, sound: 0.8, size: 2.2, covers: [1.3, 6], flash: 450, shake: 0.9, burn: 6, cause: 'Yanındaki mühimmat patladı.' },
+  vehicle: { fx: 1.8, sound: 1, size: 2.6, covers: [1.6, 7], flash: 600, shake: 1, burn: 40, cause: 'Yanındaki araç patladı.' },
+};
+export const PROP_HP = { barrel: 2, crate: 4, vehicle: 9 };
+// Serbest harita. Hızlar m/sn; hits: ölmeden önceki isabet, 360° ateş altında 3 çok az kalıyor.
+export const FREE = { hits: 5, walk: 2.1, jog: 3.9, sprint: 5.4, aim: 2, crouch: 1.6, slide: 1.8, respawn: 3 };
 export const FUSE = 2; // yere düşen bombanın süresi (sn)
 
 export const lerp = (a, b, k) => a + (b - a) * k;

@@ -18,7 +18,7 @@ import { createAtmosphere } from './atmosphere.js';
 import { createFront } from './front.js';
 import { createThreats } from './threats.js';
 import {
-  ALLY, BLIND, ENEMY, OPTICS, PLAYER, SIGHTED, SOLDIERS, START_GUN, SWAP, TIMES, WEAPONS, WEATHERS,
+  ALLY, BLASTS, BLIND, ENEMY, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, START_GUN, SWAP, TIMES, WEAPONS, WEATHERS,
   blastHits, clamp, createBag, createDirector, createLoadout, jamChance, nextCover, parseBest, parseForce, passDistance, recoilImpulse, trace, waveAt,
 } from './rules.js';
 
@@ -28,19 +28,7 @@ const BEST = 'kac-metre:en-iyi';
 const NEAR = 24; // bu uzaklıktaki düşman siperleri baştan kurulur; gerisi koştukça
 const ROCKET_SPEED = 55;
 const REACH = 2.4; // yerdeki eşyaya uzanma (m)
-// fx: efekt boyu · sound: audio.explosion · size: blastHits ölçeği · covers: [yarıçap, güç] · flash: kandela · burn: yangın süresi
-const BLASTS = {
-  shell: { fx: 1.7, sound: 1, size: 1.9, covers: [1.7, 9], flash: 600, shake: 1, cause: 'Top mermisi siperini buldu.' },
-  bomb: { fx: 0.8, sound: 0.4, size: 1.35, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'Dron tam üstündeydi.' },
-  crash: { fx: 0.35, sound: 0.2, size: 0.5, covers: [0.3, 1], flash: 90, shake: 0.3, cause: 'Düşen dron üstüne geldi.' },
-  grenade: { fx: 0.8, sound: 0.45, size: 1.25, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'El bombası ayağının dibindeydi.' },
-  rocket: { fx: 1.1, sound: 0.6, size: 2.1, covers: [1.2, 6], flash: 350, shake: 0.6, cause: 'Kendi roketi çok yakındı.' },
-  barrel: { fx: 1.3, sound: 0.7, size: 1.9, covers: [1.2, 5], flash: 420, shake: 0.8, burn: 14, cause: 'Yanındaki varil patladı.' },
-  crate: { fx: 1.4, sound: 0.8, size: 2.2, covers: [1.3, 6], flash: 450, shake: 0.9, burn: 6, cause: 'Yanındaki mühimmat patladı.' },
-  vehicle: { fx: 1.8, sound: 1, size: 2.6, covers: [1.6, 7], flash: 600, shake: 1, burn: 40, cause: 'Yanındaki araç patladı.' },
-};
 const MAPS = { trench: createWorld, forest: createForest, convoy: createConvoy }; // kurulması kısa olan önce
-const PROP_HP = { barrel: 2, crate: 4, vehicle: 9 };
 const { damp, smoothstep } = THREE.MathUtils;
 const eye = new THREE.Vector3(), look = new THREE.Vector3(), aim = new THREE.Vector3(), spot = new THREE.Vector3();
 const from = new THREE.Vector3(), to = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), end = new THREE.Vector3();

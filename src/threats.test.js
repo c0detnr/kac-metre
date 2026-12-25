@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createThreats } from './threats.js';
+
+function field() {
+  const blasts = [], pans = [], noop = () => {};
+  const threats = createThreats({
+    scene: new THREE.Scene(), groundY: () => 0, fx: { smoke: noop, tracer: noop }, render: { horizon: noop },
+    audio: { drone: () => ({ set: (x) => pans.push(x), stop: noop }), impact: (m, x) => pans.push(x), whistle: (x) => pans.push(x) },
+    onBlast: (pos, kind) => blasts.push({ x: pos.x, z: pos.z, kind }),
+  });
+  const run = (seconds, me, until = () => false) => { for (let t = 0; t < seconds && !until(); t += 1 / 30) threats.update(1 / 30, t, me); };
+  return { threats, blasts, pans, run };
+}
+
+test('dron eski haritada karşıdan, serbest alanda bakışın kenarından gelip oyuncunun üstüne bırakır', () => {
+  let edge = 0;
+  for (let k = 0; k < 60; k++) {
+    const { threats, blasts, run } = field(), old = k < 10, yaw = k * 0.9;
+    const me = old ? { x: 80, y: 0 } : { x: 30, y: 0, z: 45, yaw };
+    threats.sendDrone(me);
+    const dx = threats.drone.x - me.x, dz = threats.drone.z - (me.z ?? 0), d = Math.hypot(dx, dz);
+    if (old) assert.equal(threats.drone.z, -62);
+    else if (Math.acos((dx * Math.sin(yaw) - dz * Math.cos(yaw)) / d) < 1.15) edge++;
+    run(30, me, () => blasts.length);
+    assert.equal(blasts[0].kind, 'bomb');
+    assert.ok(Math.hypot(blasts[0].x - me.x, blasts[0].z - (me.z ?? 0)) < 1.2);
+    run(30, me, () => !threats.drone);
+    assert.equal(threats.drone, null, 'uzaklaşıp gider');
+  }
+  assert.ok(edge > 30, `${edge}/50 görüş kenarından`);
+});
+
+test('top mermisi oyuncunun derinliğine, istenirse verilen derinliğe düşer', () => {
+  const { threats, blasts, run } = field(), me = { x: 3, y: 0, z: 20, yaw: 0 };
+  threats.shell(5, { x: 3, y: 0 }); threats.shell(5, me); threats.shell(5, me, null, 28);
+  run(4, me);
+  assert.deepEqual(blasts.map((b) => b.z), [-0.6, 20, 28]);
+});
+
+test('bomba oyuncunun derinliğinde elle alınır, sesi bakışa göre yandan gelir', () => {
+  const { threats, pans, run } = field(), me = { x: 0, y: 0, z: 20, yaw: Math.PI / 2 }; // +x'e bakar, sağı +z
+  threats.toss(new THREE.Vector3(8, 1.5, 21), 0.5, 21, false);
+  run(1.9, me);
+  assert.ok(pans[0] > 0.8 && pans[0] < 1.2, `${pans[0]}`);
+  assert.ok(threats.reach(me));
+  assert.equal(threats.reach({ x: 0, y: 0 }), null);
+});

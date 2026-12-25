@@ -8,7 +8,8 @@ import { CoverGrid, TrunkGrid } from './covergrid.js';
 //  - kopan kenarlar parça gölgelendiricide malzemeye göre dişlenir,
 //  - yüzey, hücreye değil ait olduğu kalasa/torbaya/bloğa göre şekillenir ve boyanır.
 
-// Kamera hep +z'dedir: +z yüzü ile oyuktan görünen iç yüzler çizilir, -z yüzü yalnızca gölge için vardır.
+// Siper yerelinde kamera +z'dedir: +z yüzü ile oyuktan görünen iç yüzler çizilir, -z yüzü yalnızca gölge için vardır.
+// `both` siperin çevresinde dolaşılır: iki yüz de çizilir.
 const KIND = { wood: 0, sandbag: 1, concrete: 2, log: 3, metal: 4 };
 const WOBBLE = { wood: '.007', sandbag: '.018', concrete: '.010', log: '.010', metal: '.004' };
 const DEBRIS = 64, DEBRIS_COARSE = 14; // siper başına düşen parça + moloz
@@ -30,7 +31,7 @@ attribute vec4 aRest;   // ilk yer (siper yereli), hasar 0..1
 attribute vec4 aUnitC;  // kalas/torba/blok merkezi, tohum
 attribute vec4 aUnitH;  // yarı boyutu, tür (0 hücre, 0.25 düşen hücre, 1 taşıyıcı, 2 moloz)
 attribute vec4 aC0, aC1; // dört köşenin çekilme yönü
-attribute vec4 aCell;  // hücre boyutu, levha yarı kalınlığı (siper başına tek değer)
+attribute vec4 aCell;  // hücre boyutu, levha yarı kalınlığı (siper başına tek değer; iki yüzlüde eksi)
 varying vec3 vRest, vQ;
 varying vec4 vInfo;     // hasar, kopma, tohum, tür
 varying vec2 vInner;    // 1: hücreler arası yüz, z'nin levhadaki yeri (-1 karşı taraf)
@@ -66,6 +67,7 @@ vec3 coverVertex(vec3 pos, vec3 nor) {
   vec2 off = mix(mix(aC0.xy, aC0.zw, k.x), mix(aC1.xy, aC1.zw, k.x), k.y);
   float broken = length(off), outer = step(.985, dot(abs(nor), a));
   vInner = vec2(1. - outer, rest.z / aCell.w);
+  if (aCell.w < 0. && dot(cameraPosition - modelMatrix[3].xyz, modelMatrix[2].xyz) > 0.) vInner.y = -vInner.y; // karşı taraf kameraya göre
   #if MAT == 1
     vec3 q2 = q*q, q4 = q2*q2;
     w.y *= (1. - .24*q4.x*q2.x) * (1. - .16*q4.z) * 1.2;
@@ -351,9 +353,9 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
   const shared = {};
   let nextSeed = 1;
 
-  function add({ x, y, z = 0, w, h, material, coarse = false }) {
+  function add({ x, y, z = 0, w, h, material, coarse = false, rot = 0, both = false }) {
     if (material === 'trunk') return addTrunk({ x, y, z, w, h, coarse });
-    const grid = new CoverGrid({ x, y, z, w, h, material, coarse }), debris = coarse ? DEBRIS_COARSE : DEBRIS;
+    const grid = new CoverGrid({ x, y, z, w, h, material, coarse, rot }), debris = coarse ? DEBRIS_COARSE : DEBRIS;
     const mats = shared[material] ??= buildMaterials(material);
     const cap = grid.total + debris + 4;
     const geo = coarse ? new THREE.BoxGeometry(1, 1, 1) : new THREE.BoxGeometry(1, 1, 1, 2, 2, 1);
@@ -363,9 +365,9 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
       geo.setAttribute(name, a);
       return a;
     };
-    geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array([grid.cw, grid.ch, grid.cd, grid.depth / 2]), 4, false, 1e6));
+    geo.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array([grid.cw, grid.ch, grid.cd, grid.depth / (both ? -2 : 2)]), 4, false, 1e6));
     const cover = {
-      x, y, z, w, h, material, coarse, grid, seed: nextSeed++ * 7.3,
+      x, y, z, w, h, rot, both, material, coarse, grid, seed: nextSeed++ * 7.3,
       attrs: [attr('aRest'), attr('aUnitC'), attr('aUnitH'), attr('aC0'), attr('aC1')],
       sag: new Float32Array(grid.total), // çöken hücrenin görünen yüksekliği hedefin ne kadar üstünde
       corners: new Float32Array((grid.nx + 1) * (grid.ny + 1) * grid.nz * 2),
@@ -380,6 +382,7 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
     mesh.castShadow = !coarse; // uzak siper gölge geçişine girmez
     mesh.receiveShadow = true;
     mesh.position.set(x, y, z);
+    mesh.rotation.y = rot;
     mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, h / 2, 0), Math.hypot(w, h) / 2 + 1.2);
     scene.add(mesh);
     list.push(cover);
@@ -429,8 +432,8 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
       const i = g.index(ix, iy, iz);
       if (g.hp[i] <= 0) continue;
       const o = iz * lay + iy * row + ix * 2;
-      // Önü ve çevresi kapalı hücre görünmez (kamera +z'de); öndeki kırıksa arkası da çizilir.
-      const covered = iz < nz - 1 && g.solid(ix, iy, iz + 1) && !broken(o + lay)
+      // Önü ve çevresi kapalı hücre görünmez; öndeki kırıksa arkası da çizilir. İki yüzlüde arkası da kapalı olmalı.
+      const covered = iz < nz - 1 && (!c.both || (iz > 0 && g.solid(ix, iy, iz - 1) && !broken(o - lay))) && g.solid(ix, iy, iz + 1) && !broken(o + lay)
         && g.solid(ix, iy + 1, iz) && (iy === 0 || g.solid(ix, iy - 1, iz)) && g.solid(ix - 1, iy, iz) && g.solid(ix + 1, iy, iz) && !c.sag[i];
       if (covered) continue;
       _m.makeTranslation((ix + 0.5) * g.cw - c.w / 2, (iy + 0.5) * g.ch + c.sag[i], (iz + 0.5) * dz - zt);
@@ -472,7 +475,7 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
     const ix = i % nx, iy = Math.floor(i / nx) % ny, iz = Math.floor(i / (nx * ny)), dz = g.cd;
     d.on = true; d.still = false; d.src = whole ? i : -1; d.tone = Math.random();
     d.p.set((ix + 0.5) * g.cw - c.w / 2, (iy + 0.5) * g.ch, (iz + 0.5 - g.nz / 2) * dz);
-    d.v.set((Math.random() - 0.5) * (whole ? 0.7 : 1.6), Math.random() * (whole ? 0.2 : 1.2), (Math.random() - 0.3) * (whole ? 0.8 : 1.5));
+    d.v.set((Math.random() - 0.5) * (whole ? 0.7 : 1.6), Math.random() * (whole ? 0.2 : 1.2), (Math.random() - (c.both ? 0.5 : 0.3)) * (whole ? 0.8 : 1.5));
     if (c.material === 'sandbag') { d.v.x *= 0.6; d.v.z *= 0.6; }
     if (blast) { d.v.x *= 5; d.v.y += Math.random() * 4; d.v.z *= 3; }
     d.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(whole ? 3 : 10);
@@ -544,7 +547,7 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
     mesh.position.set(x, y, z);
     mesh.add(stump, top);
     scene.add(mesh);
-    const cover = { x, y, z, w, h, material: 'trunk', coarse, grid, seed, mesh, stump, top, pos, nor, info, dirty: true, dir: new THREE.Vector3(0, 0, -1), axis: new THREE.Vector3(1, 0, 0), angle: 0, spin: 0, rest: 0, falling: false };
+    const cover = { x, y, z, w, h, rot: 0, material: 'trunk', coarse, grid, seed, mesh, stump, top, pos, nor, info, dirty: true, dir: new THREE.Vector3(0, 0, -1), axis: new THREE.Vector3(1, 0, 0), angle: 0, spin: 0, rest: 0, falling: false };
     list.push(cover);
     rebuildTrunk(cover);
     return cover;
@@ -581,7 +584,8 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
     const dx = c.x - point.x, dz = c.z - point.z;
     if (Math.hypot(dx, dz) > c.w) c.dir.set(dx, 0, dz);
     c.dir.y = 0; c.dir.normalize();
-    c.dir.x += (Math.random() - 0.5) * 1.4; c.dir.normalize();
+    const { x, z } = c.dir, side = (Math.random() - 0.5) * 1.4;
+    c.dir.x -= z * side; c.dir.z += x * side; c.dir.normalize();
     c.axis.set(c.dir.z, 0, -c.dir.x);
     c.falling = true; c.spin = 0.25; c.angle = 0;
     c.rest = Math.acos(Math.max(-1, -g.standing / Math.max(length, 0.01))); // ucu yere değen açı, kökü kütüğe yaslı
@@ -615,11 +619,12 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
 
   function damage(point, radius, power) {
     for (const c of list) {
-      const g = c.grid, blast = radius > 0.5;
+      const g = c.grid, blast = radius > 0.5, { cos = 1, sin = 0 } = g, dx = point.x - c.x, dz = point.z - c.z;
+      const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos; // siperin yereli; ağaç dönmez
       // Küre levhayı bir dairede keser; düzlemden uzaklaştıkça hem yarıçap hem güç düşer.
-      const off = Math.max(0, Math.abs(point.z - c.z) - (g.depth ?? c.w) / 2 - 0.02) / radius;
-      if (off >= 1 || Math.abs(point.x - c.x) > c.w / 2 + radius + 0.5) continue;
-      if (!g.damage(point.x, point.y, radius * Math.sqrt(1 - off * off), power * (1 - off * off))) continue;
+      const off = Math.max(0, Math.abs(lz) - (g.depth ?? c.w) / 2 - 0.02) / radius;
+      if (off >= 1 || Math.abs(lx) > c.w / 2 + radius + 0.5) continue;
+      if (!g.damage(c.x + lx, point.y, radius * Math.sqrt(1 - off * off), power * (1 - off * off))) continue;
       c.dirty = true;
       if (c.material === 'trunk') {
         if (!blast) onChunk?.(_chunk.copy(point), 'wood', 3);
@@ -629,14 +634,14 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
       const soft = c.material !== 'sandbag' && c.material !== 'metal';
       for (const i of g.removed) if (Math.random() < 0.55) drop(c, g.src[i], soft && g.removed.length < 12 && Math.random() < 0.15, blast);
       for (const i of g.fallen) drop(c, i, true, blast);
-      const x = THREE.MathUtils.clamp(point.x, c.x - c.w / 2, c.x + c.w / 2), y = THREE.MathUtils.clamp(point.y, c.y, c.y + c.h);
+      const x = THREE.MathUtils.clamp(lx, -c.w / 2, c.w / 2), y = THREE.MathUtils.clamp(point.y, c.y, c.y + c.h);
       if (c.leaks.length && c.material === 'sandbag') {
         const l = c.leaks[c.leakNext];
         c.leakNext = (c.leakNext + 1) % LEAKS;
         l.x = x; l.y = y; l.life = LEAK_TIME; l.timer = 0;
       }
       const lost = g.removed.length + g.fallen.length;
-      if (lost) onChunk?.(_chunk.set(x, y, c.z), c.material, lost);
+      if (lost) onChunk?.(_chunk.set(c.x + x * cos, y, c.z - x * sin), c.material, lost);
     }
   }
 
@@ -663,7 +668,10 @@ export function createCovers(scene, { onChunk, onTopple } = {}) {
           l.life -= dt; l.timer -= dt;
           if (l.timer > 0) continue;
           l.timer = LEAK_STEP * (1 + LEAK_TIME - l.life);
-          _chunk.set(l.x, l.y, c.z + c.grid.depth / 2 + 0.05); // bize bakan yüzden akar
+          // Bize bakan yüzden, iki yüzlüde ikisinden de akar. fx kumu hep dünya +z'sine savurur: ters bakan yüzde levhaya girmesin.
+          const { cos, sin, depth } = c.grid, side = c.both && Math.random() < 0.5 ? -1 : 1;
+          const lz = side * (depth / 2 + 0.05 + 0.12 * Math.max(0, -side * cos));
+          _chunk.set(c.x + l.x * cos + lz * sin, l.y, c.z - l.x * sin + lz * cos);
           onChunk?.(_chunk, 'sandbag', 1);
         }
       }

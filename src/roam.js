@@ -1,0 +1,785 @@
+// Serbest harita: oyuncu her yöne yürür, Space ile sipere yaslanır, çatışma çevresinde sürer.
+// Eski şeritli oyun game.js'te kalır; kurallar rules.js'ten ortaktır.
+import * as THREE from 'three';
+import { createRender } from './render.js';
+import { createBridge } from './bridge.js';
+import { createProps } from './props.js';
+import { createCovers } from './covers.js';
+import { createFx } from './fx.js';
+import { createSoldier } from './soldier.js';
+import { loadAppearance, saveAppearance, appearance } from './appearance.js';
+import { createAudio } from './audio.js';
+import { createHud } from './hud.js';
+import { createControls, bindInput } from './input.js';
+import { createAtmosphere } from './atmosphere.js';
+import { createFront } from './front.js';
+import { createThreats } from './threats.js';
+import { createSpace } from './body.js';
+import { createNav } from './nav.js';
+import { createSquad } from './squad.js';
+import { createTempo, spawnPoint } from './tempo.js';
+import {
+  ALLY, BLASTS, BLIND, ENEMY, FREE, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, START_GUN, SWAP, TIMES, WEAPONS, WEATHERS,
+  blastHits, clamp, createBag, createLoadout, jamChance, parseBest, parseForce, passDistance, recoilImpulse, trace,
+} from './rules.js';
+
+const BEST = 'kac-metre:serbest';
+const RADIUS = 0.35; // askerin yürürken kapladığı daire
+const ROCKET_SPEED = 55, REACH = 2.4, SHOT = 110;
+const SIGHT = { fog: 26, other: 45 };
+const SEEN = 46; // sisin yuttuğu uzaklık: ötesindeki siper ve ceset çizilmez
+const PROP_BOX = { barrel: [0.3, 0.9, 0.3], crate: [0.5, 0.84, 0.3], vehicle: [3.1, 1.9, 1.1] };
+const { damp, smoothstep } = THREE.MathUtils;
+const eye = new THREE.Vector3(), look = new THREE.Vector3(), aim = new THREE.Vector3(), spot = new THREE.Vector3(), chest = new THREE.Vector3();
+const from = new THREE.Vector3(), to = new THREE.Vector3(), dir = new THREE.Vector3(), at = new THREE.Vector3(), end = new THREE.Vector3();
+const rnd = Math.random;
+
+const store = {
+  read() { try { return parseBest(localStorage.getItem(BEST)); } catch { return 0; } },
+  write(n) { try { localStorage.setItem(BEST, String(n)); } catch { /* özel sekmede kayıt yok, oyun sürer */ } },
+};
+
+export function createRoam(canvas, hudRoot) {
+  const render = createRender(canvas), { scene } = render;
+  const force = parseForce(location.search, []);
+  const practice = { invincible: false, ammo: false, freeze: false, recoil: 1, dynamic: true };
+  const nextMan = createBag(SOLDIERS), nextGun = createBag(Object.keys(WEAPONS).filter((w) => w !== START_GUN));
+  const map = createBridge(scene), { groundY } = map;
+  const audio = createAudio(), controls = createControls({ free: true }), hud = createHud(hudRoot, (name, down) => controls.pad(name, down));
+  render.onAim = hud.moveAim;
+
+  const me = { x: 0, y: 0, z: 0, yaw: 0, state: 'walk', suppress: 0, dead: false, hitTest: (a, b) => soldier.hitTest(a, b) };
+
+  // Ses modülü +x'i sağ kulak sayar: dünya farkı bakışa göre döndürülür.
+  const right = (dx, dz) => dx * Math.cos(me.yaw) + dz * Math.sin(me.yaw), ahead = (dx, dz) => dx * Math.sin(me.yaw) - dz * Math.cos(me.yaw);
+  /** Oyuncuya göre dünya farkı alan ses: atmosfer böyle çağırır; threats me.yaw'ı kendi okur. */
+  const near = {
+    ...audio,
+    shot: (who, x, z = 0, gun) => audio.shot(who, right(x, z), ahead(x, z), gun),
+    impact: (material, x, z = 0) => audio.impact(material, right(x, z), ahead(x, z)),
+    explosion: (x, size, z = 0) => audio.explosion(right(x, z), size, ahead(x, z)),
+    flare: (x, z = 0) => audio.flare(right(x, z), ahead(x, z)),
+    stone: (x, z = 0) => audio.stone(right(x, z), ahead(x, z)),
+    drone() { const d = audio.drone(); return { ...d, set: (x, dist, throttle, z = 0) => d.set(right(x, z), dist, throttle) }; },
+  };
+  const world = (name) => (x, z) => audio[name](right(x - me.x, z - me.z), ahead(x - me.x, z - me.z));
+  const sound = {
+    shot(who, x, z, gun) { near.shot(who, x - me.x, z - me.z, gun); if (Math.hypot(x - me.x, z - me.z) < 38) quiet = 0; },
+    impact: (material, x, z) => near.impact(material, x - me.x, z - me.z),
+    scream: world('scream'), groan: world('groan'), bodyfall: world('bodyfall'), headshot: world('headshot'), collapse: world('collapse'), treeFall: world('treeFall'),
+  };
+
+  const fx = createFx(scene, { groundY, onStone(pos) { if (Math.hypot(pos.x - me.x, pos.z - me.z) < 14 && rnd() < .38) near.stone(pos.x - me.x, pos.z - me.z); } });
+  const props = createProps(scene, { groundY });
+  const covers = createCovers(scene, {
+    onChunk(pos, material, count) { fx.chunk(pos, material, count); if (count > 14) sound.collapse(pos.x, pos.z); },
+    onTopple: topple,
+  });
+  const space = createSpace({ solids: map.solids, bounds: map.bounds });
+  const spots = map.covers.map((c) => ({ ...c, cover: null, solid: null }));
+
+  const taught = new Set(), rockets = [], fuses = [], fires = [], fallen = [], bodies = [];
+  const arrivals = []; // asker kurmak ~7 ms: karede en çok biri doğar
+  const env = { covers, targets: [], props, groundY }, step = { x: 0, z: 0, sprint: false };
+  let phase = 'loading', paused = false, time = 0, clock = 0, quiet = 99, lesson = null, tended = 0, waking = false; // waking: ölümden sonra ekran karanlıktan açılır
+  let soldier, man, mood, p, gear, tempo, uniform = loadAppearance();
+
+  furnish();
+  const nav = createNav({ space, bounds: map.bounds, groundY });
+  const threats = createThreats({ scene, groundY, fx, audio, render, onBlast: blast });
+  const squad = createSquad({ scene, space, nav, covers, fx, sound, render, createSoldier, groundY, spots, onShot: squadShot, toss: enemyGrenade });
+  const atmosphere = createAtmosphere({ scene, map: { coverSpots: [], ...map }, me, audio: near, fx, render });
+  // Hava ve uzak ateş eski oyundaki zamanlayıcıdan gelir; yan mevzi olayı şeritli oyuna özgü.
+  const front = createFront({
+    me, allies: { list: [] }, audio: near, render, change: weather,
+    threats: { shells: threats.shells, shell: (x, who, witness, z) => threats.shell(x, me, null, me.z + (rnd() < .5 ? -1 : 1) * Math.abs(z)) },
+  });
+  render.onDistant = (dx, size) => { if (phase === 'play') audio.explosion(dx, size, -130); };
+  render.onThunder = () => { if (phase === 'play') audio.thunder(); };
+  render.setObstacle((a, b) => { const hit = space.raycast(a, b, { covers: true }); return hit ? hit.t : 1; });
+  map.corpseSpots.forEach(lay);
+
+  // ---- Dünya ----
+  /** Yıkılabilir siperler ve prop'lar: hem çizim hem yürüme engeli. */
+  function furnish() {
+    for (const s of spots) {
+      if (s.solid) space.remove(s.solid);
+      const y = groundY(s.x, s.z) - 0.04, trunk = s.material === 'trunk';
+      s.cover = covers.add({ x: s.x, y, z: s.z, w: s.w, h: s.h, material: s.material, coarse: false, rot: s.rot ?? 0, both: true });
+      s.solid = { x: s.x, z: s.z, hw: s.w / 2, hd: trunk ? s.w / 2 : (s.cover.grid.depth ?? 0.36) / 2, rot: s.rot ?? 0, y0: y, y1: y + s.h, material: s.material, cover: s.cover, thin: trunk };
+      space.add(s.solid);
+    }
+    for (const c of map.props) {
+      const prop = props.add(c), [hw, h, hd] = PROP_BOX[c.type];
+      prop.solid = { x: c.x, z: c.z, hw, hd, rot: c.rot ?? 0, y0: prop.y, y1: prop.y + h, material: c.type === 'crate' ? 'wood' : 'metal', cover: c.type === 'vehicle' ? undefined : prop };
+      space.add(prop.solid);
+    }
+  }
+  function unblock(solid) {
+    space.remove(solid); nav.refresh(solid.x, solid.z, Math.max(solid.hw, solid.hd) + 1);
+    if (p?.hold?.solid === solid) release();
+  }
+  function lay(c, i) {
+    const cos = Math.cos(c.rot), sin = Math.sin(c.rot);
+    const s = createSoldier({ side: i % 3 ? 'enemy' : 'player', seed: 40 + i, groundY: (x) => groundY(c.x + (x - c.x) * cos, c.z - (x - c.x) * sin) });
+    s.group.position.set(c.x, groundY(c.x, c.z), c.z);
+    s.die();
+    if (i % 4 === 1) s.sever(i % 8 === 1 ? 'legR' : 'armL');
+    for (let k = 0; k < 260; k++) s.update(1 / 60);
+    s.group.rotation.y = c.rot;
+    s.group.traverse((o) => { o.castShadow = false; });
+    s.group.visible = false;
+    scene.add(s.group);
+    fallen.push({ s, x: c.x, z: c.z });
+  }
+  function weather(time, weather, duration = 0) {
+    mood = { time, weather };
+    render.setMood(mood, duration); audio.setWeather(weather, duration);
+    squad.setSight(weather === 'fog' ? SIGHT.fog : SIGHT.other);
+  }
+
+  /** Oyunun başı: dünya, birlikler ve tempo sıfırdan. */
+  function reset() {
+    front.reset(); atmosphere.clear(); render.clearEffects(); map.clearCraters();
+    threats.clear(); squad.clear(); fx.clear(); hud.clear(); controls.reset(); audio.stopAll();
+    rockets.length = fuses.length = fires.length = arrivals.length = 0;
+    weather(force.time ?? TIMES[Math.floor(rnd() * TIMES.length)], force.weather ?? WEATHERS[Math.floor(rnd() * WEATHERS.length)]);
+    tempo = createTempo({ rnd });
+    enlist(map.start.x, map.start.z, map.start.yaw);
+    for (const spot of map.loot) props.drop({ weapon: rnd() < 0.6 ? 'ammo' : nextGun(), x: spot.x, z: spot.z });
+    for (let i = 0; i < 2; i++) reinforce('ally');
+    for (let i = 0; i < 3; i++) reinforce('enemy');
+    render.update(5, time); // kamera yerine sıçrar; ekran o sırada siyah
+  }
+
+  /** Cepheye yeni asker: ölümden sonra da buradan gelir, savaş sürerken. */
+  function enlist(x, z, yaw) {
+    Object.assign(me, { x, z, y: groundY(x, z), yaw, state: 'walk', suppress: 0, dead: false });
+    man = nextMan(); gear = createLoadout();
+    soldier = createSoldier({ side: 'player', seed: 7, groundY, appearance: uniform });
+    soldier.onBleed = (pos) => fx.drip(pos);
+    soldier.group.position.set(me.x, me.y, me.z);
+    soldier.setFacing(Math.PI / 2 - yaw, true);
+    scene.add(soldier.group);
+    p = {
+      zoom: 1, scope: false, open: 0, hits: 0, hurt: 0, stagger: 0, tired: 0, kills: 0,
+      vx: 0, vz: 0, speed: 0, stride: 0, low: false, hold: null, out: 0, heading: yaw, alert: 0,
+      cool: 0, streak: 0, bloom: 0, jam: false, busy: 0, busyWith: null, clicked: false,
+      yaw, pitch: 0, kickYaw: 0, kickPitch: 0, pose: 0, hole: null, check: 0, blocked: false, onEnemy: false,
+      bleed: 0, wrap: 0, cause: '', training: false,
+    };
+    render.setHurt(0); render.setSuppress(0); controls.closeSight();
+    render.setView({ x: me.x, y: me.y, z: me.z, mode: 'walk', yaw, pitch: 0, free: true });
+    showGuns();
+  }
+
+  function begin() {
+    controls.look.yaw = controls.look.pitch = 0;
+    phase = 'play'; clock = 0; hud.card(null);
+    teach('move', 'WASD: yürü. Shift: koş. Space: sipere geç. Sağ tuş: nişan al.', 9);
+  }
+
+  // ---- Öğretme: her yazı bir kez, yapınca söner ----
+  function teach(id, line, seconds = 5) {
+    if (taught.has(id)) return;
+    taught.add(id); lesson = id; hud.hint(line, seconds);
+  }
+  function learned(id) { taught.add(id); if (lesson === id) { lesson = null; hud.hideHint(); } }
+
+  // ---- Mermi ----
+  /** Yoldaki ilk şey; duvarlar dahil. */
+  function march(a, b, targets) {
+    env.targets = targets;
+    const hit = trace(a, b, env), wall = space.raycast(a, b);
+    // Araç hem katı hem prop'tur: aynı yerdeyse hasarı prop alsın
+    return wall && (!hit || wall.t < hit.t - 0.004) ? { kind: 'wall', t: wall.t, material: wall.solid.material } : hit;
+  }
+  function fly(a, b, targets, power) {
+    const hit = march(a, b, targets);
+    if (hit) b.lerpVectors(a, b, hit.t);
+    dir.subVectors(b, a).normalize();
+    if (!hit || hit.kind === 'target') return hit;
+    const material = hit.material ?? (hit.kind === 'cover' ? hit.cover.material : hit.kind === 'prop' ? (hit.prop.type === 'crate' ? 'wood' : 'metal') : 'mud');
+    fx.impact(b, dir, material); sound.impact(material, b.x, b.z);
+    if (hit.kind === 'cover') covers.damage(b, 0.1, power);
+    if (hit.kind === 'prop') harm(hit.prop, power);
+    return hit;
+  }
+  function harm(prop, amount) {
+    if (prop.dead || prop.lit) return;
+    prop.hp = (prop.hp ?? PROP_HP[prop.type]) - amount;
+    if (prop.hp <= 0) light(prop, 0.05);
+  }
+  function light(prop, delay) { prop.lit = true; fuses.push({ prop, timer: delay }); }
+
+  const droneTarget = { hitTest: threats.hitTest }, targets = [];
+  function against(side) {
+    targets.length = 0;
+    if (side === 'enemy') targets.push(droneTarget); else if (!me.dead && phase === 'play') targets.push(me);
+    for (const e of squad.list) if (!e.dead && e.side === side) targets.push(e.target);
+    return targets;
+  }
+
+  /** Ekran ortasının gösterdiği nokta. Işın askerin önünden başlar: arkasındaki duvar nişanı kapatmaz. */
+  function findAim() {
+    render.aimRay(eye, look);
+    const gap = (me.x - eye.x) * look.x + (me.z - eye.z) * look.z;
+    from.copy(eye).addScaledVector(look, Math.max(0, gap / Math.max(0.3, 1 - look.y * look.y) + (p.hold ? 1 : 0.35)));
+    aim.copy(from).addScaledVector(look, SHOT);
+    const hit = march(from, aim, against('enemy'));
+    if (hit) aim.lerpVectors(from, aim, hit.t);
+    p.onEnemy = hit?.kind === 'target';
+  }
+  /** Göğüs hizasından nişan noktasına ilk 1.6 m kapalı mı: kendi siperi ya da burnunun dibindeki duvar. */
+  function shut(height, side = 0) {
+    chest.set(me.x + Math.cos(p.yaw) * side, me.y + height, me.z + Math.sin(p.yaw) * side);
+    to.subVectors(aim, chest).setLength(1.6).add(chest);
+    return !!covers.raycast(chest, to) || !!space.raycast(chest, to);
+  }
+  const LEANS = [0.1, 0.24, -0.04, 0.38, -0.18];
+  function findHole() {
+    if (gear.gun.weapon === 'launcher' || p.hold.tall) return null;
+    for (const lean of LEANS) if (!shut(0.86, lean)) return lean;
+    return null;
+  }
+
+  const aimSpread = (gun) => (p.scope ? gun.scoped ?? gun.spread * SIGHTED.spread : gun.spread) + p.bloom + 0.004 * p.speed;
+
+  function shoot(dtShot) {
+    const { weapon } = gear.gun, gun = WEAPONS[weapon], blind = me.state === 'blind';
+    if (gun.bloom && rnd() < jamChance(p.streak, mood.weather === 'storm')) {
+      p.jam = true; audio.jam(); controls.fired(); teach('jam', 'Tutukluk. R ile aç.', 4);
+      return;
+    }
+    p.cool = gun.rate + (p.cool >= -dtShot ? p.cool : 0);
+    if (!practice.ammo) gear.gun.mag--;
+    p.streak++; quiet = 0; controls.fired();
+    soldier.muzzle(spot);
+    dir.subVectors(aim, spot).normalize();
+    fx.muzzle(spot, dir); render.flash(spot, 0xffb460, p.scope ? 2.6 : 8, 0.062);
+    render.kick(recoilImpulse(weapon, p.streak) * practice.recoil);
+    render.shake(gun.climb * 5 * practice.recoil);
+    soldier.kick(); soldier.ejector(at);
+    fx.casing(at, end.set(Math.cos(p.yaw) * 0.9, 0.7, Math.sin(p.yaw) * 0.9));
+    audio.shot('player', 0, 0, weapon); squad.hear(me.x, me.z);
+    if (gun.bolt) { soldier.boltCycle(gun.bolt); audio.bolt(); }
+    if (weapon !== 'launcher') audio.casing();
+
+    // Namlu duvarın ya da siperin öte yüzüne geçmişse mermi gövdeden çıkar: içinden geçilmez
+    chest.set(me.x, spot.y, me.z);
+    const through = !blind && (space.raycast(chest, spot) || covers.raycast(chest, spot));
+    const start = through ? chest : spot;
+    const spread = (blind ? BLIND : aimSpread(gun)) + 0.012 * me.suppress;
+    p.bloom = Math.min(0.022, p.bloom + gun.bloom);
+    let best = null;
+    for (let i = 0; i < (gun.pellets ?? 1); i++) {
+      const r = spread * Math.sqrt(rnd()), a = rnd() * Math.PI * 2;
+      from.copy(start);
+      to.subVectors(aim, from).normalize();
+      // Sapma nişan çizgisine dik düzlemde: her yöne bakarken aynı genişlik
+      const cx = -to.z, cz = to.x, l = Math.hypot(cx, cz) || 1;
+      end.set(to.x + cx / l * Math.cos(a) * r, to.y + Math.sin(a) * r, to.z + cz / l * Math.cos(a) * r).normalize().multiplyScalar(SHOT).add(from);
+      const result = weapon === 'launcher' ? launch() : land(gun, blind);
+      if (result && (!best || result === 'kill' || (result === 'head' && best === 'hit'))) best = result;
+    }
+    if (best) hud.hit(best);
+    const climb = gun.climb * practice.recoil * (blind ? 1.5 : p.scope ? SIGHTED.climb : 1), side = (rnd() - 0.45) * climb * 0.7;
+    p.pitch += climb * 0.35; p.yaw += side * 0.35;
+    p.kickPitch += climb * 0.65; p.kickYaw += side * 0.65;
+    showGuns();
+    if (gear.spent) swap();
+  }
+
+  function land(gun, blind) {
+    at.copy(end);
+    const hit = fly(from, at, against('enemy'), gun.power);
+    if (p.streak % 3 === 1 || !gun.bloom) fx.tracer(spot, at);
+    for (const e of squad.list) if (!e.dead && e.side === 'enemy' && passDistance(from, at, e.x, e.y + 1, e.z) < 1.4) squad.suppress(e, (blind ? 0.3 : 0.22) * (gun.pellets ? 0.3 : gun.power));
+    if (hit?.kind !== 'target') return null;
+    if (hit.target === droneTarget) {
+      fx.impact(at, dir, 'metal'); sound.impact('metal', at.x, at.z);
+      return threats.hit(gun.damage) ? 'kill' : 'hit';
+    }
+    const head = hit.part === 'head';
+    fx.blood(at, dir, head ? 1 : 0.55);
+    if (head) sound.headshot(at.x, at.z); else sound.impact('flesh', at.x, at.z);
+    const result = squad.hit(hit.target.e, hit.part, at.copy(dir).multiplyScalar(2.8).setY(0.6), gun.damage);
+    if (result === 'kill') p.kills++;
+    return result === 'kill' ? 'kill' : head ? 'head' : 'hit';
+  }
+  function launch() {
+    const hit = march(from, end, against('enemy'));
+    if (hit) end.lerpVectors(from, end, hit.t);
+    fx.rocket(spot, end);
+    rockets.push({ pos: end.clone(), timer: from.distanceTo(end) / ROCKET_SPEED });
+    return null;
+  }
+
+  // ---- Birliklerin mermisi ----
+  function squadShot(e, a, b) {
+    const enemy = e.side === 'enemy';
+    from.copy(a);
+    const hit = fly(from, b, against(enemy ? 'ally' : 'enemy'), enemy ? ENEMY.power : 0.6);
+    fx.tracer(a, b);
+    for (const o of squad.list) if (!o.dead && o.side !== e.side && passDistance(a, b, o.x, o.y + 1.1, o.z) < 1.25) squad.suppress(o, 0.15);
+    if (enemy && !me.dead && passDistance(a, b, me.x, me.y + (me.state === 'aim' ? 1.5 : 1.1), me.z) < 1.3) {
+      quiet = 0;
+      if (hit?.kind !== 'cover') audio.flyby(right(b.x - me.x, b.z - me.z) > 0 ? 0.6 : -0.6);
+      me.suppress = Math.min(1, me.suppress + (hit?.kind === 'cover' ? 0.07 : 0.15));
+    }
+    if (hit?.kind !== 'target' || hit.target === droneTarget) return false;
+    fx.blood(b, dir, 0.7); sound.impact('flesh', b.x, b.z);
+    at.copy(dir).multiplyScalar(2.4).setY(0.5);
+    if (hit.target === me) {
+      p.threat = { x: e.x, y: e.y + 1, z: e.z, left: 1.6 };
+      hurt(1, p.hold ? 'Siperi eridi, mermi delikten geçti.' : me.state === 'run' ? 'Koşarken vuruldu.' : 'Açıkta vuruldu.', at);
+    } else squad.hit(hit.target.e, hit.part, at, enemy ? 1 : ALLY.damage);
+    return true;
+  }
+  function enemyGrenade(a, x, z) {
+    const thrown = threats.toss(a, x, z, false);
+    if (thrown && Math.hypot(x - me.x, z - me.z) < 7) teach('grenade', 'El bombası. Kaç ya da E ile geri at.', 4);
+    return thrown;
+  }
+
+  function hurt(hits, cause, impulse, sever) {
+    if (practice.invincible || me.dead || phase !== 'play' || hits <= 0) return;
+    quiet = 0;
+    render.soil(.94, 0, 0);
+    p.hits += hits; p.cause = cause; p.stagger = Math.max(.3, p.stagger); me.suppress = 1;
+    render.shake(0.5);
+    if (p.hits >= FREE.hits) { die(cause, impulse, sever); return; }
+    soldier.flinch(impulse);
+    if (p.bleed <= 0) p.bleed = PLAYER.bleed;
+    teach('wrap', 'Kanıyorsun. F basılı tut, sar.', 6);
+  }
+
+  function blast(pos, kind, mine = false) {
+    const b = BLASTS[kind], { x, y, z } = pos, far = Math.hypot(x - me.x, z - me.z);
+    pos = pos.clone(); // çağıranın geçici vektörü olabilir
+    fx.explosion(pos, b.fx);
+    if (y - groundY(x, z) < b.fx * .8) { atmosphere.hit(pos, b.fx); if (b.fx > .5) map.crater(x, z, b.fx); }
+    if (b.fx > 0.5) fx.smoke(pos, b.fx);
+    if (b.burn) { fx.burn(at.set(x, y, z), b.fx, b.burn); fires.push({ x, z, end: time + b.burn }); }
+    render.flash(at.set(x, y + 0.6, z), 0xff7a2c, b.flash, 0.6);
+    render.shake(b.shake * Math.max(0, 1 - far / 30));
+    near.explosion(x - me.x, b.sound, z - me.z);
+    if (far < 40) quiet = 0;
+    const shock = Math.min(1, b.sound * 1.65 * Math.max(0, 1 - far / (9 + 10 * b.sound)));
+    if (shock > .2 && !me.dead) {
+      audio.ring(shock); me.suppress = Math.min(1, me.suppress + shock);
+      if (shock > .42) { const reflex = .16 + .36 * shock; soldier.protect(reflex); p.stagger = Math.max(p.stagger, reflex + .08); render.soil(0, shock * render.climate.wet, shock); }
+    }
+    from.set(x, y + 0.5, z); to.set(me.x, me.y + 0.7, me.z);
+    const walled = !!space.raycast(from, to), shielded = walled || !!covers.raycast(from, to);
+    covers.damage(at.set(x, y + 0.4, z), ...b.covers);
+    if (squad.blast(pos, b.size) && mine && phase === 'play') hud.hit('kill');
+    for (const prop of props.list) { // zincirleme
+      if (prop.dead || prop.lit) continue;
+      const d = Math.hypot(prop.x - x, prop.z - z);
+      if (d < b.size * 1.9) light(prop, 0.12 + d * 0.06 + rnd() * 0.12);
+    }
+    // Arada duvar varsa basınç geçmez; yalnız siper bir isabet azaltır
+    const hits = walled ? 0 : blastHits(Math.hypot(far, 0.3), b.size, shielded);
+    const push = new THREE.Vector3(me.x - x, 0, me.z - z); if (push.lengthSq() < 0.01) push.x = 0.1; push.setLength(4); push.y = 3.5;
+    hurt(hits === 3 ? FREE.hits : hits, b.cause, push, hits === 3);
+  }
+
+  function topple(cover, x, z, dirX, dirZ, length) {
+    const y = groundY(x, z);
+    sound.treeFall(x, z); render.shake(0.5 * Math.max(0, 1 - Math.hypot(x - me.x, z - me.z) / 25));
+    from.set(x, y + 0.5, z); to.set(x + dirX * length, y + 0.5, z + dirZ * length);
+    for (const e of [...squad.list]) if (!e.dead && passDistance(from, to, e.x, y + 0.5, e.z) < 0.6) squad.kill(e, at.set(dirX * 2, -1, dirZ * 2));
+    if (!me.dead && passDistance(from, to, me.x, y + 0.5, me.z) < 0.55) hurt(FREE.hits, 'Ağaç üstüne devrildi.', new THREE.Vector3(dirX * 2, -1, dirZ * 2));
+  }
+
+  function die(cause, impulse, sever) {
+    me.dead = true; me.state = 'dead'; p.zoom = 1; p.scope = false; p.hold = null; controls.closeSight(); phase = 'dead'; clock = 0;
+    soldier.die(impulse);
+    if (sever) for (const limb of ['legL', 'armR', 'legR']) if (rnd() < 0.55) soldier.sever(limb, impulse);
+    hud.clear(); audio.bodyfall(0, 0);
+    const last = store.read(), best = p.training ? last : Math.max(last, p.kills);
+    if (!p.training && p.kills > last) store.write(p.kills);
+    hud.card([[`${man.name}, ${man.age}. ${man.was}`], [p.kills ? `${p.kills} düşman vurdu.` : 'Kimseyi vuramadı.'], [cause, 'small'], [`En iyi: ${best}`, 'small']]);
+  }
+
+  /** En yakın dost mevzi: düşmana uzak ve onun gözünden kapalı olan. Hiçbiri uymazsa en uzağı. */
+  function rejoin() {
+    bodies.push(soldier);
+    if (bodies.length > 3) bodies.shift().dispose();
+    let best = map.posts.ally[0], cost = Infinity;
+    for (const post of map.posts.ally) {
+      let c = Math.hypot(post.x - me.x, post.z - me.z);
+      for (const e of squad.list) if (!e.dead && e.side === 'enemy') {
+        const d = Math.hypot(post.x - e.x, post.z - e.z);
+        if (d < 22) c += 400 - d; else if (d < 45 && visible(post, e)) c += 120;
+      }
+      if (c < cost) { cost = c; best = post; }
+    }
+    let yaw = p.yaw, gap = Infinity;
+    for (const e of squad.list) if (!e.dead && e.side === 'enemy') { const d = Math.hypot(e.x - best.x, e.z - best.z); if (d < gap) { gap = d; yaw = Math.atan2(e.x - best.x, best.z - e.z); } }
+    render.clearEffects(); controls.reset(); audio.setHurt(0);
+    enlist(best.x, best.z, yaw);
+    render.update(5, time);
+    phase = 'play'; clock = 0; waking = true; hud.card(null);
+  }
+  function visible(a, b) {
+    from.set(a.x, groundY(a.x, a.z) + 1.5, a.z); to.set(b.x, groundY(b.x, b.z) + 1.4, b.z);
+    return !space.raycast(from, to);
+  }
+
+  // ---- Oyuncunun yaptıkları ----
+  function work(name, seconds) { p.busy = seconds; p.busyWith = name; }
+  function reload() {
+    if (p.busy > 0) return;
+    if (p.jam) { work('jam', PLAYER.unjam); soldier.clearJam(PLAYER.unjam); audio.clearJam(); learned('jam'); return; }
+    if (!gear.canLoad) return;
+    const { reload: seconds } = WEAPONS[gear.gun.weapon];
+    work('reload', seconds); soldier.reload(seconds); audio.reload();
+  }
+  function finish() {
+    if (p.busyWith === 'jam') p.jam = false;
+    if (p.busyWith === 'reload') gear.load();
+    if (p.busyWith === 'swap') wield();
+    if (p.busyWith) p.streak = 0;
+    p.busyWith = null; showGuns();
+  }
+  function swap() {
+    if (p.busyWith === 'swap' || p.jam || p.wrap || !gear.swap()) return;
+    p.streak = 0; p.bloom = 0; controls.closeSight();
+    if (p.busyWith === 'reload') wield();
+    else if (!soldier.swapWeapons(SWAP)) wield();
+    work('swap', SWAP); audio.swap(); learned('swap'); showGuns();
+  }
+  function wield() { soldier.setWeapon(gear.gun.weapon); soldier.setBack(gear.back?.weapon ?? null); }
+  function showGuns() {
+    const view = (s) => s && { name: WEAPONS[s.weapon].name, mag: s.mag, reserve: s.reserve };
+    hud.guns(view(gear.gun), view(gear.back), gear.gun.mag <= WEAPONS[gear.gun.weapon].mag * 0.17);
+  }
+  function pickupNear() {
+    let best = null, rank = Infinity;
+    for (const k of props.pickups) {
+      const d = Math.hypot(k.x - me.x, k.z - me.z);
+      if (d > REACH) continue;
+      const r = (k.weapon === 'ammo' ? 0 : 2) + (k.left ? 3 : 0) + d * 0.1;
+      if (r < rank) { rank = r; best = k; }
+    }
+    return best;
+  }
+  function label(k) {
+    if (k.weapon === 'ammo') return 'mermi al';
+    const { name } = WEAPONS[gear.gun.weapon], item = WEAPONS[k.weapon].name;
+    return gear.back && !gear.slots.some((s) => s.weapon === k.weapon) ? `${item} al, ${name} bırak` : `${item} al`;
+  }
+  function use() {
+    const g = threats.reach(me);
+    if (g) { // baktığı yere geri atar
+      threats.drop(g); soldier.throwGrenade(0.5); learned('grenade');
+      from.set(me.x, me.y + 1.5, me.z);
+      const d = clamp(Math.hypot(aim.x - me.x, aim.z - me.z), 9, 32);
+      threats.toss(from, me.x + Math.sin(p.yaw) * d, me.z - Math.cos(p.yaw) * d, true);
+      return;
+    }
+    const k = pickupNear();
+    if (!k || p.busy > 0 || p.jam) return;
+    const { x, z, weapon, state } = k;
+    props.take(k); audio.pickup();
+    if (weapon === 'ammo') gear.refill();
+    else {
+      const { how, dropped } = gear.take(weapon, state);
+      if (dropped && dropped.mag + dropped.reserve > 0) Object.assign(props.drop({ weapon: dropped.weapon, x, z }), { left: true, state: dropped });
+      if (how !== 'ammo') { controls.closeSight(); wield(); p.streak = 0; work('swap', how === 'hand' ? SWAP : 0.3); }
+      if (how === 'back') teach('swap', 'İkinci silah sırtında. 1, 2 ya da tekerlek: değiştir.', 5);
+    }
+    showGuns();
+  }
+
+  // ---- Siper ----
+  function toggleCover() {
+    if (p.hold) { release(); return; }
+    const found = space.findCover(me, p.yaw, 3);
+    if (!found) return;
+    p.hold = found; p.low = false; p.vx = p.vz = 0; p.check = 0; audio.step(); learned('cover'); learned('move');
+    teach('leave', found.tall ? 'Uca kay, sağ tuşla çık. Space: siperden ayrıl.' : 'Sağ tuş: doğrul, nişan al. Sol tuş: kör ateş. Space: ayrıl.', 6);
+  }
+  function release() { p.hold = null; p.out = 0; p.hole = null; soldier.setLean?.(0); }
+
+  /** Siperde yaslanma, kayma ve uçtan çıkma. */
+  function holdCover(dt, standing) {
+    const h = p.hold;
+    if (h.solid.cover?.grid && covers.integrity(h.solid.cover) < 0.12) { unblock(h.solid); return; }
+    const want = step.x * (Math.cos(p.yaw) * h.tx + Math.sin(p.yaw) * h.tz) + step.z * (Math.sin(p.yaw) * h.tx - Math.cos(p.yaw) * h.tz);
+    if (!standing && Math.abs(want) > 0.35) space.slide(h, Math.sign(want) * FREE.slide * dt);
+    // Yüksek siperin üstünden ateş edilmez: nişan alınca yakın uca kayar ve oradan taşar
+    const aiming = standing && h.tall;
+    if (aiming && !h.edge) { const left = h.along - h.min, r = h.max - h.along; if (Math.min(left, r) < 2.2) space.slide(h, (r < left ? 1 : -1) * FREE.sprint * 0.6 * dt); }
+    p.out = damp(p.out, aiming && h.edge ? h.edge * 0.62 : 0, 13, dt);
+    const lean = h.tall ? 0.07 : 0; // omuz yüksek duvara değsin
+    const gx = h.x + h.tx * p.out - h.nx * lean, gz = h.z + h.tz * p.out - h.nz * lean, k = 1 - Math.exp(-13 * dt), x = me.x, z = me.z;
+    space.move(me, (gx - me.x) * k, (gz - me.z) * k, RADIUS * 0.8, me.y);
+    p.speed = Math.hypot(me.x - x, me.z - z) / dt;
+    soldier.setLean?.(h.tall ? h.edge || (want < 0 ? -1 : 1) : 0);
+  }
+
+  function walk(dt, aiming, wrapping) {
+    const run = step.sprint && step.z > 0.3 && !aiming && !p.low && p.busyWith !== 'reload' && !wrapping;
+    const top = wrapping || p.stagger > 0.2 ? 0.9 : aiming ? FREE.aim : p.low ? FREE.crouch : run ? FREE.sprint : FREE.jog;
+    const sin = Math.sin(p.yaw), cos = Math.cos(p.yaw), k = 1 - Math.exp(-(step.x || step.z ? 8 : 11) * dt);
+    p.vx += ((step.x * cos + step.z * sin) * top - p.vx) * k;
+    p.vz += ((step.x * sin - step.z * cos) * top - p.vz) * k;
+    const x = me.x, z = me.z;
+    space.move(me, p.vx * dt, p.vz * dt, RADIUS, me.y);
+    p.speed = Math.hypot(me.x - x, me.z - z) / dt;
+    if (p.speed > 0.4) p.heading = Math.atan2(me.x - x, z - me.z);
+    p.tired = clamp(p.tired + dt * (run ? 0.12 : -0.1), 0, 1);
+    if (p.speed > 1) learned('move');
+    if ((p.stride += p.speed * dt) > (p.speed > 3 ? 1.35 : 0.85)) { p.stride = 0; audio.step(); }
+  }
+
+  function updatePlayer(dt, now) {
+    for (const name of controls.events.splice(0)) {
+      if (name === 'cover') toggleCover();
+      else if (name === 'crouch') { if (!p.hold) p.low = !p.low; }
+      else if (name === 'reload') reload();
+      else if (name === 'use') use();
+      else if (name === 'swap' || (name === 'slot0' && gear.held) || (name === 'slot1' && !gear.held)) swap();
+    }
+    p.yaw += controls.look.yaw / p.zoom;
+    p.pitch = clamp(p.pitch + controls.look.pitch / p.zoom, -0.75, 0.75);
+    controls.look.yaw = controls.look.pitch = 0;
+    const back = WEAPONS[gear.gun.weapon].recovery;
+    p.kickPitch = damp(p.kickPitch, 0, back, dt); p.kickYaw = damp(p.kickYaw, 0, back, dt);
+    p.cool -= dt; p.stagger -= dt; p.check -= dt; p.alert -= dt;
+    p.bloom = damp(p.bloom, 0, 5, dt);
+    if (p.cool < -0.35) p.streak = 0;
+    if (p.busy > 0 && (p.busy -= dt) <= 0) finish();
+    if (p.busy <= 0 && gear.spent) swap();
+    if (!gear.gun.mag && p.busy <= 0 && p.cool <= 0 && !p.jam) reload();
+
+    const wrapping = controls.wrap && p.bleed > 0 && p.busy <= 0;
+    if (wrapping) {
+      controls.closeSight();
+      if (!p.wrap) { soldier.tourniquet(PLAYER.wrap); audio.tourniquet(); }
+      p.wrap += dt;
+      if (p.wrap >= PLAYER.wrap) { p.bleed = 0; p.wrap = 0; p.hits = Math.max(0, p.hits - 1); learned('wrap'); }
+    } else if (p.wrap) { p.wrap = 0; soldier.cancel(); }
+    if (p.bleed > 0) {
+      if (!wrapping) p.bleed -= dt;
+      if (rnd() < dt * 5) { at.set(me.x + (rnd() - 0.5) * 0.3, me.y + 0.7, me.z + (rnd() - 0.5) * 0.3); fx.drip(at); }
+      if (p.bleed <= 0) { die('Kanaması durmadı.', null); return; }
+    }
+
+    controls.move(step);
+    const free = !wrapping && p.stagger <= 0, trigger = controls.fire(now), loaded = gear.gun.mag > 0 && !p.jam && p.busy <= 0;
+    if (!trigger) p.clicked = false;
+    else if (!loaded && p.busy <= 0 && !p.clicked) { p.clicked = true; audio.empty(); }
+    const standing = free && controls.stand;
+    if (free && trigger && loaded && !p.hold) p.alert = 0.7; // nişan almadan ateş: silah bir süre omuzda kalır
+    if (p.hold) holdCover(dt, standing);
+    if (!p.hold) walk(dt, standing || p.alert > 0, wrapping);
+    me.y = groundY(me.x, me.z);
+
+    let state;
+    if (p.hold) {
+      state = standing ? 'aim' : p.hold.tall ? 'lean' : 'crouch';
+      if (!standing) {
+        if (p.check <= 0) { findAim(); p.check = 0.12; p.hole = findHole(); }
+        const last = me.state === 'blind' || me.state === 'crouchAim';
+        if (free && trigger && loaded && (!p.hold.tall || p.hold.edge)) state = p.hole === null ? 'blind' : 'crouchAim';
+        else if (free && loaded && p.cool > -0.25 && last) state = me.state;
+      }
+    } else {
+      state = standing || p.alert > 0 ? 'aim' : p.low || wrapping ? 'crouch' : p.speed > 2.7 ? 'run' : 'walk';
+    }
+    const gun = WEAPONS[gear.gun.weapon], optic = OPTICS[gear.sight];
+    p.open = state === 'aim' && standing && p.busy <= 0 && controls.sighted(now) ? p.open + dt : 0;
+    p.scope = p.open > optic.open; p.zoom = p.scope ? optic.zoom : 1;
+    if (state !== me.state) { p.pose = 0; soldier.setState(state); }
+    me.state = state;
+    soldier.setFacing(Math.PI / 2 - (p.hold ? Math.atan2(-p.hold.nx, p.hold.nz) : p.speed > 0.4 ? p.heading : p.heading = settle(p.heading, p.yaw)));
+    trackPlayer(dt);
+    findAim();
+    if (state === 'aim' || state === 'blind' || state === 'crouchAim') {
+      p.pose += dt;
+      soldier.aimAt(aim);
+      if (p.pose < 0.25) p.blocked = false;
+      else { soldier.muzzle(spot); p.blocked = state === 'aim' && shut(spot.y - me.y, 0.12); }
+      const ready = gun.pellets || gun.bloom ? PLAYER.raise : 0.35;
+      if (trigger && loaded && !(p.blocked && gear.gun.weapon === 'launcher') && p.cool <= 0 && p.pose >= ready) shoot(p.streak ? dt : 0);
+    } else { p.pose = 0; p.blocked = false; }
+    if (me.dead) return;
+
+    me.suppress = Math.max(0, me.suppress - dt * (p.hold && state !== 'aim' ? 0.34 : 0.16));
+    const pixels = innerHeight * .5 / Math.tan(render.camera.fov * Math.PI / 360);
+    hud.cross(state === 'aim' || state === 'crouchAim', aimSpread(gun) + 0.012 * me.suppress, p.blocked, pixels, p.scope);
+    hud.wrap(p.bleed > 0 ? p.bleed / PLAYER.bleed : null, p.wrap / PLAYER.wrap);
+    const nade = threats.reach(me), pick = pickupNear();
+    if (pick && !nade && state !== 'aim' && project(pick.x, pick.y + 0.55, pick.z)) hud.offer(`E: ${label(pick)}`, at.x, at.y); else hud.offer('');
+  }
+  /** Dururken gövde bakışa ancak boyun yetmeyince döner. */
+  function settle(heading, yaw) {
+    const d = Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading));
+    return Math.abs(d) > 0.9 ? heading + d - Math.sign(d) * 0.3 : heading;
+  }
+  /** Dünya noktasını ekran oranına çevirir (at.x, at.y); arkadaysa kenara iter ve false döner. */
+  function project(x, y, z) {
+    at.set(x, y, z).applyMatrix4(render.camera.matrixWorldInverse);
+    const behind = at.z > -0.1, sx = at.x;
+    if (behind) { at.set((sx >= 0 ? 1 : -1) * 2 + 0.5, 0.6, 0); return false; }
+    at.applyMatrix4(render.camera.projectionMatrix);
+    at.x = at.x / 2 + 0.5; at.y = 0.5 - at.y / 2;
+    return true;
+  }
+
+  // ---- Tempo ----
+  const hidden = (post) => {
+    let seen = Math.hypot(post.x - me.x, post.z - me.z) < SEEN && visible(me, post);
+    return seen;
+  };
+  function reinforce(side, count = 1) {
+    const post = spawnPoint(side === 'enemy' ? map.posts.enemy : map.posts.ally, me, hidden, rnd);
+    if (!post) return false;
+    for (let i = 0; i < count; i++) {
+      let x = post.x, z = post.z;
+      for (let k = 0; k < 8; k++) { x = post.x + (rnd() - 0.5) * 5; z = post.z + (rnd() - 0.5) * 5; if (nav.free(x, z)) break; }
+      arrivals.push(nav.free(x, z) ? { side, x, z } : { side, x: post.x, z: post.z });
+    }
+    return true;
+  }
+  function happen(event) {
+    if (event.type === 'patrol' || event.type === 'assault') {
+      if (!reinforce('enemy', event.count)) return;
+      if (event.type === 'assault' && mood.time === 'night') { render.flare(me.x + (rnd() - 0.5) * 10); near.flare(6, 20); }
+    }
+    if (event.type === 'ally') reinforce('ally');
+    if (event.type === 'drone') { threats.sendDrone(me); teach('drone', 'Dron. Vur ya da binaya gir.', 5); }
+    if (event.type === 'shell') threats.shell(me.x + (rnd() - 0.5) * 9, me, null, me.z + (rnd() - 0.5) * 9);
+    if (event.type === 'calm') resupply();
+  }
+  /** Sessizlikte uzaktaki boş ganimet yerlerinden biri dolar: mermi hep yürüme mesafesinde. */
+  function resupply() {
+    if (props.pickups.length > 14) return;
+    let best = null, gap = Infinity;
+    for (const l of map.loot) {
+      const d = Math.hypot(l.x - me.x, l.z - me.z);
+      if (d > 8 && d < gap && !hidden(l) && props.pickups.every((k) => Math.hypot(k.x - l.x, k.z - l.z) > 1)) { gap = d; best = l; }
+    }
+    if (best) props.drop({ weapon: rnd() < 0.65 ? 'ammo' : nextGun(), x: best.x, z: best.z });
+  }
+
+  const state = { contact: false, enemies: 0, allies: 0, wounded: false };
+  function updatePlay(dt, now) {
+    if (practice.invincible || practice.freeze || practice.ammo || practice.recoil !== 1) p.training = true;
+    updatePlayer(dt, now);
+    if (phase !== 'play' || practice.freeze) return;
+    if (arrivals.length) { const a = arrivals.shift(); squad.spawn(a.side, a.x, a.z); }
+    state.contact = quiet === 0; quiet += dt;
+    state.enemies = squad.count('enemy') + arrivals.filter((a) => a.side === 'enemy').length; state.allies = squad.count('ally') + arrivals.filter((a) => a.side === 'ally').length; state.wounded = p.bleed > 0 || p.hits >= 3;
+    const event = tempo.update(dt, state);
+    if (event) happen(event);
+    front.update(dt, mood, practice.dynamic);
+    audio.breath(Math.min(1, 0.15 + p.tired * 0.35 + me.suppress * 0.35 + p.hits * 0.12 + (p.bleed > 0 ? 0.15 : 0)));
+    threats.warn((x, y, z, urgency) => { project(x, y, z); hud.mark(at.x, at.y, urgency); });
+    if (p.threat && (p.threat.left -= dt) > 0) { project(p.threat.x, p.threat.y, p.threat.z); hud.mark(at.x, at.y, 0.7); }
+    // Yıkılan siperin yeri açılır; karede birkaç tanesine bakmak yeter
+    for (let i = 0; i < 4; i++) {
+      const s = spots[tended++ % spots.length];
+      if (s?.solid && covers.integrity(s.cover) < 0.12) { unblock(s.solid); s.solid = null; }
+    }
+  }
+
+  function trackPlayer(dt) {
+    const sway = phase === 'play' ? (p.scope ? 0 : 0.0015) + 0.009 * me.suppress + 0.004 * p.tired + 0.0012 * p.hits : 0;
+    me.yaw = p.yaw;
+    render.setView({
+      x: me.x, y: me.y, z: me.z, free: true, weapon: gear.gun.weapon, zoom: p.zoom, optic: gear.sight,
+      mode: me.dead ? 'dead' : p.scope ? 'scope' : me.state === 'aim' && controls.stand ? 'aim' : p.hold ? (p.hold.tall ? 'high' : 'cover') : me.state === 'run' && step.sprint ? 'run' : 'walk',
+      yaw: p.yaw + p.kickYaw + Math.sin(time * 1.9) * sway / p.zoom,
+      pitch: p.pitch + p.kickPitch + Math.sin(time * 2.7 + 1) * sway / p.zoom,
+    });
+    const range = phase === 'play' && me.state !== 'run' && clock > dt ? render.camera.position.distanceTo(aim) : 0;
+    const correction = render.track(dt, time, range);
+    p.yaw += correction.x; p.pitch = clamp(p.pitch + correction.y, -.75, .75);
+  }
+
+  // ---- Akış ----
+  function update(dt) {
+    if (paused) { controls.events.length = 0; return; }
+    if (!(dt > 0)) return;
+    time += dt; clock += dt;
+    const now = performance.now() / 1000;
+    let fade = 1, hurtGoal = 0;
+    if (phase === 'title' || phase === 'loading') {
+      if (phase === 'title') fade = 1 - smoothstep(clock, 0, .55);
+      if (controls.events.splice(0).some((e) => e === 'tap' || e === 'cover') && phase === 'title') begin();
+    } else if (phase === 'play') {
+      fade = waking ? 1 - smoothstep(clock, 0, .7) : 0;
+      updatePlay(dt, now);
+      hurtGoal = Math.max(Math.min(1, p.hits / FREE.hits), p.bleed > 0 ? 0.45 + 0.45 * (1 - p.bleed / PLAYER.bleed) : 0);
+    } else if (phase === 'dead') {
+      fade = smoothstep(clock, 0.8, FREE.respawn - 0.1); hurtGoal = 0.8 * (1 - smoothstep(clock, 0.6, 2));
+      controls.events.length = 0;
+      if (clock > FREE.respawn) rejoin();
+    }
+    p.hurt = damp(p.hurt, hurtGoal, 2.5, dt);
+    render.setHurt(p.hurt); render.setSuppress(me.dead ? 0 : me.suppress);
+    audio.setHurt(phase === 'play' ? hurtGoal * 0.8 : 0);
+    render.setFade(fade);
+
+    if (phase !== 'play') trackPlayer(dt);
+    soldier.group.position.set(me.x, me.y, me.z);
+    soldier.group.visible = !render.scoped;
+    soldier.update(dt);
+    for (const b of bodies) b.update(dt);
+    if ((!practice.freeze && phase === 'play') || phase === 'dead') { squad.update(dt, me); threats.update(dt, time, me); }
+    for (const r of [...rockets]) if ((r.timer -= dt) <= 0) { rockets.splice(rockets.indexOf(r), 1); blast(r.pos, 'rocket', true); }
+    for (const f of [...fuses]) if ((f.timer -= dt) <= 0) {
+      fuses.splice(fuses.indexOf(f), 1);
+      const { prop } = f;
+      props.explode(prop);
+      if (prop.type !== 'vehicle' && prop.solid) unblock(prop.solid);
+      blast(new THREE.Vector3(prop.x, groundY(prop.x, prop.z) + 0.3, prop.z), prop.type);
+    }
+    atmosphere.update(dt, time, soldier, phase === 'play');
+    covers.update(dt); fx.update(dt); props.update(dt);
+    for (const s of spots) {
+      const d = Math.hypot(s.x - me.x, s.z - me.z);
+      s.cover.mesh.visible = d < SEEN; s.cover.mesh.castShadow = d < 13; // eriyen siper gölge geçişinde pahalı
+    }
+    for (const c of fallen) c.s.group.visible = Math.hypot(c.x - me.x, c.z - me.z) < 30;
+    map.update(dt, time, me.x, me.z);
+    render.update(dt, time, true);
+    audio.setFire(fires.reduce((d, f) => (f.end > time ? Math.min(d, Math.hypot(f.x - me.x, f.z - me.z)) : d), Infinity));
+    audio.update(dt); hud.update(dt);
+  }
+
+  function setPaused(on) {
+    if (paused === on || phase !== 'play') return;
+    paused = on; audio.pause(on); controls.reset();
+    hud.card(on ? [['Durdu'], ['Tıkla, devam et', 'small']] : null);
+  }
+
+  reset();
+  bindInput(canvas, controls, {
+    onGesture(kind) { audio.unlock(); if (kind === 'mouse' && !document.pointerLockElement) setPaused(false); },
+    onLock(locked) { setPaused(!locked); }, // Esc oyunu durdurur
+  });
+  render.render(); // shader'lar siyah ekranda derlenir
+  audio.ready.then(() => { phase = 'title'; clock = 0; hud.card(null); });
+
+  return {
+    update, draw: render.render, resize: render.resize, render, covers, props, squad, threats, space, nav, spots, me, controls, audio, fx, practice, weather, blast, hurt, reset, begin,
+    front: { ...front, available: () => false }, demo() {},
+    customize(data) { uniform = appearance(data); soldier.setAppearance(uniform); return saveAppearance(uniform); },
+    equip(weapon) {
+      if (p.busy > 0 || me.dead || !WEAPONS[weapon]) return false;
+      if (gear.back?.weapon === weapon) gear.swap();
+      if (gear.gun.weapon !== weapon) { const { mag, reserve } = WEAPONS[weapon]; Object.assign(gear.gun, { weapon, mag, reserve }); p.jam = false; p.bloom = p.streak = p.cool = 0; }
+      p.training = true; wield(); showGuns();
+      return true;
+    },
+    setPaused, held: false, event: happen,
+    get paused() { return paused; }, get phase() { return phase; }, get player() { return p; }, get clock() { return clock; }, get tempo() { return tempo; },
+    get map() { return map; }, get mood() { return mood; }, get man() { return man; }, get aim() { return aim; }, get soldier() { return soldier; }, get gear() { return gear; },
+  };
+}

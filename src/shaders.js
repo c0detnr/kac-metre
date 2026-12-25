@@ -4,7 +4,7 @@ import * as THREE from 'three';
 // Vakit ve hava. Düz nesneler: three.js uniform klonlarken bunları kopyalamaz, bütün malzemeler aynı değeri okur.
 export const mood = {
   uMoodFog: { value: { x: 0.012, y: 0.05, z: 22, w: 41 } }, // sabit yoğunluk, alçak yoğunluk, ufuk pusunun inceliği, fon pusunun başladığı uzaklık
-  uFogAir: { value: { x: 0, y: 0 } }, // x: 1 iken kamera drondadır, sis kameradan uzaklıkla koyulaşır
+  uFogAir: { value: { x: 0, y: 0 } }, // x: 1 iken kamera drondadır, sis kameradan uzaklıkla koyulaşır. y: serbest kipte sisin kameradan kaç metre sonra başladığı, 0 = eski harita
   uSunDir: { value: { x: -0.42, y: 0.40, z: -0.82, w: 26 } }, // güneş ya da ay; w: hâlenin darlığı
   uSunGlow: { value: { x: 0, y: 0, z: 0 } },
   uFrost: { value: 0 },
@@ -19,6 +19,14 @@ uniform vec3 uSunGlow;
 vec3 sunGlow(vec3 dir) { return uSunGlow * pow(max(dot(dir, uSunDir.xyz), 0.0), uSunDir.w); }
 `;
 
+/** Serbest kipte ufuk oyuncuyu izleyen bir halkadır; x, -z'den sağa doğru yay uzunluğudur (m). */
+export const RING = 130;
+// yay, genişlik, güç: geniş kızıllık ile içindeki çekirdek. Aralıklar düzensizdir ki yönler birbirine benzemesin.
+const RING_FIRES = [[-62, 18, 0.4], [9, 24, 0.62], [16, 7, 1.1], [104, 7, 1], [112, 26, 0.55], [196, 16, 0.35], [278, 32, 0.5],
+  [352, 8, 0.9], [361, 20, 0.45], [-352, 28, 0.38], [-290, 24, 0.5], [-282, 7, 1.05], [-186, 15, 0.35], [-118, 20, 0.4]];
+const RING_SMOKE = [[16, 0], [104, 0], [196, 1], [352, 0], [-282, 0], [-118, 1]]; // yay, ince mi
+const glsl = (list) => list.map((v) => `vec${v.length}(${v.map((n) => n.toFixed(2))})`);
+
 // Yangınlar z=-130 düzleminde; hem gökyüzü hem sis aynı fonksiyonu kullanır ki dikiş görünmesin.
 const FIRE = /* glsl */`
 uniform vec2 uFogAir;
@@ -27,7 +35,17 @@ float fireBlob(vec2 p, vec3 f) { // f: x, genişlik, güç
   return f.z * exp(-d * d) * exp(-max(p.y + 2.0, 0.0) / (f.y * 0.6))
     * mix(1.0, exp(min(p.y + 2.0, 0.0) / (f.y * 0.5)), uFogAir.x); // dron aşağı bakınca parıltı ayağının altına uzamasın
 }
+float ringWrap(float d) { return d - ${(2 * Math.PI * RING).toFixed(3)} * floor(d / ${(2 * Math.PI * RING).toFixed(3)} + 0.5); }
+vec2 ringPoint(vec3 cam, vec3 dir) { return vec2(${RING}.0 * atan(dir.x, -dir.z), cam.y + ${RING}.0 * dir.y / max(length(dir.xz), 0.001)); }
+float ringBlob(vec2 p, vec3 f) {
+  float d = ringWrap(p.x - f.x) / f.y;
+  return f.z * exp(-d * d - max(p.y + 2.0, 0.0) / (f.y * 0.6) + uFogAir.x * min(p.y + 2.0, 0.0) / (f.y * 0.5));
+}
 float fireGlow(vec3 cam, vec3 dir) {
+  if (uFogAir.y > 0.0) {
+    vec2 r = ringPoint(cam, dir);
+    return ${glsl(RING_FIRES).map((f) => `ringBlob(r, ${f})`).join(' + ')};
+  }
   if (dir.z > -0.05) return 0.0;
   vec2 p = (cam + dir * ((-130.0 - cam.z) / dir.z)).xy;
   return fireBlob(p, vec3(-34.0, 18.0, 0.4)) + fireBlob(p, vec3(40.0, 24.0, 0.62)) + fireBlob(p, vec3(47.0, 7.0, 1.1))
@@ -69,20 +87,22 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
     // Sis yürüme şeridinin arkasında başlar: öndeki silüet hep açık fona düşer.
     vec3 away = vFogWorld - cameraPosition;
     float air = uFogAir.x, behind = mix(max(0.0, -0.8 - vFogWorld.z), length(away), air), glow = smoothstep(2.0, 24.0, behind); // siperin içi yangın rengine boyanmaz
+    if (uFogAir.y > 0.0) { behind = max(0.0, length(away) - uFogAir.y * (1.0 - air)); glow = smoothstep(2.0, 24.0, behind); }
     vec2 q = vec2(vFogWorld.x * 0.16 + fogNear * 0.16 + vFogWorld.z * 0.21, vFogWorld.y * 0.55 - fogNear * 0.03);
     float drift = fogNoise(q) * 0.65 + fogNoise(q * 2.3 + 7.0) * 0.35;
     float y1 = max(vFogWorld.y, 0.0) * 0.32, low = exp(-y1);
     float edge = 0.0;
     if (air > 0.0) {
       // Drondan: ışın boyunca ortalama alçak pus. Haritanın bittiği yer (şeridin gerisi, iki uç, çok uzak zemin) tümüyle sise gömülür.
-      edge = 0.34 * max(vFogWorld.z - 2.2 + 3.0 * drift, 0.0) + 0.4 * (max(-34.0 - vFogWorld.x, 0.0) + max(vFogWorld.x - 194.0, 0.0)) + 0.06 * max(behind - 55.0, 0.0) * low;
+      if (uFogAir.y > 0.0) edge = 0.06 * max(behind - 55.0, 0.0) * low;
+      else edge = 0.34 * max(vFogWorld.z - 2.2 + 3.0 * drift, 0.0) + 0.4 * (max(-34.0 - vFogWorld.x, 0.0) + max(vFogWorld.x - 194.0, 0.0)) + 0.06 * max(behind - 55.0, 0.0) * low;
       float y0 = max(cameraPosition.y, 0.0) * 0.32, dy = y1 - y0;
       low = abs(dy) < 0.02 ? low : (exp(-y0) - exp(-y1)) / dy;
     }
     behind += (1.0 - air) * 2.4 * smoothstep(0.3, 1.1, behind) * low; // siper içindeki pus: çömelen asker duvardan ayrılsın
     // w'den sonra yerdeki pus koyulaşır: uzak düşman çamura değil açık fona düşer.
     float amount = 1.0 - exp(-(behind * uMoodFog.x + (behind + 2.5 * max(behind - uMoodFog.w, 0.0)) * uMoodFog.y * low * drift + edge));
-    amount = max(amount, 0.10 * drift * exp(-max(vFogWorld.y, 0.0) * 2.5) * step(vFogWorld.z, 2.0));
+    amount = max(amount, 0.10 * drift * exp(-max(vFogWorld.y, 0.0) * 2.5) * (uFogAir.y > 0.0 ? smoothstep(1.5, 3.5, length(away)) : step(vFogWorld.z, 2.0)));
     vec3 look = normalize(away);
     vec3 tint = fogColor + glow * (FIRE_COLOR * fogFar * fireGlow(cameraPosition, look) + 0.55 * sunGlow(look));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, tint, amount);
@@ -170,7 +190,9 @@ export function mudMaterial(uTime) {
       mudC = mix(mudC, vec4(0.15 + 0.7 * texture2D(uNoise, mudP.yx * 0.017 + mudA.ba * 0.08).a, 0.5, 0.5, 0.5), 0.85 * mudFar);
       vec3 mudN = normalize(cross(dFdx(vFogWorld), dFdy(vFogWorld)));
       float flatness = smoothstep(0.90, 0.985, abs(mudN.y));
-      float puddle = smoothstep(0.555, 0.585, mudA.a * 0.6 + (1.0 - mudB.r) * 0.4 - (1.0 - uWet.x) * 0.07) * flatness * step(-40.0, vFogWorld.z);
+      float puddle = smoothstep(0.555, 0.585, mudA.a * 0.6 + (1.0 - mudB.r) * 0.4 - (1.0 - uWet.x) * 0.07) * flatness;
+      float mudDepth = uFogAir.y > 0.0 ? distance(cameraPosition, vFogWorld) - uFogAir.y : -vFogWorld.z;
+      puddle *= uFogAir.y > 0.0 ? 1.0 - smoothstep(30.0, 44.0, mudDepth) : step(mudDepth, 40.0);
       float wetness = smoothstep(0.35, 0.65, mudB.a * 0.6 + mudA.r * 0.4) * uWet.x;
       diffuseColor.rgb = mix(vec3(0.078, 0.053, 0.031), vec3(0.030, 0.021, 0.013), wetness) * (0.2 + 1.6 * mudC.r);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.013, 0.012), puddle);
@@ -188,7 +210,7 @@ export function mudMaterial(uTime) {
       vec2 slope = (mudA.gb - 0.5) * 0.35 + (mudB.bg - 0.5) * 0.9 + (mudC.gb - 0.5) * 1.5 + (texture2D(uNoise, mudP * 2.9).gb - 0.5) * 1.1;
       slope *= 1.0 - 0.75 * mudFar;
       slope = mix(slope, rainRings(mudP) * 0.22 * uWet.y + (mudC.gb - 0.5) * vec2(0.05, 0.16), puddle);
-      normal = normalize(normal - (viewMatrix * vec4(slope.x, -0.25 * slope.y, slope.y, 0.0)).xyz * (1.0 - 0.6 * smoothstep(8.0, 40.0, -vFogWorld.z)));`,
+      normal = normalize(normal - (viewMatrix * vec4(slope.x, -0.25 * slope.y, slope.y, 0.0)).xyz * (1.0 - 0.6 * smoothstep(8.0, 40.0, mudDepth)));`,
   });
 }
 
@@ -199,7 +221,7 @@ export function grimy(material, uTime) {
       vec4 grimeA = texture2D(uNoise, vec2(vFogWorld.x + vFogWorld.z * 0.7, vFogWorld.y * 0.45) * 0.31);
       vec4 grimeB = texture2D(uNoise, vec2(vFogWorld.x * 1.4 + vFogWorld.z, vFogWorld.y * 0.22) * 1.1);
       float grime = smoothstep(0.32, 0.68, grimeA.r * 0.6 + grimeB.a * 0.4);
-      float splash = (1.0 - smoothstep(0.0, 0.55, vFogWorld.y - 0.5 * grimeA.a)) * step(-3.0, vFogWorld.z);
+      float splash = (1.0 - smoothstep(0.0, 0.55, vFogWorld.y - 0.5 * grimeA.a)) * max(step(-3.0, vFogWorld.z), step(0.001, uFogAir.y));
       diffuseColor.rgb *= mix(1.3, 0.5, grime);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.045, 0.037, 0.028), splash * 0.75);`,
     // Ayın düz yüzeydeki yansıması dürbünde beyaz leke olmasın
@@ -224,8 +246,10 @@ export const skyShader = {
     uniform vec4 uMoodFog, uBlast; // x, y, yarıçap, güç
     varying vec3 vDir;
     ${FIRE}${SUN}
+    const vec2 RING_SMOKE[${RING_SMOKE.length}] = vec2[](${glsl(RING_SMOKE)});
     void main() {
       vec3 d = normalize(vDir);
+      bool ring = uFogAir.y > 0.0;
       float up = max(d.y, 0.0);
       vec2 uv = d.xz / (up + 0.16) * 0.13 + vec2(cameraPosition.x * 0.0006, 0.0);
       float big = texture2D(uNoise, uv + uTime * vec2(0.0016, 0.0005)).r;
@@ -236,19 +260,27 @@ export const skyShader = {
       float fire = fireGlow(cameraPosition, d) * uFlicker;
       // Bulutun altı yangını, duman sütunu ise karanlığı taşır.
       sky += FIRE_COLOR * fire * (0.55 + 0.9 * cloud);
-      vec2 p = d.z < -0.05 ? (cameraPosition + d * ((-130.0 - cameraPosition.z) / d.z)).xy : vec2(1e4);
+      vec2 p = ring ? ringPoint(cameraPosition, d) : d.z < -0.05 ? (cameraPosition + d * ((-130.0 - cameraPosition.z) / d.z)).xy : vec2(1e4);
       sky += smoothstep(.99975,.99991,dot(d,uSunDir.xyz)) * (1.15-cloud) * uSunGlow * 10.;
-      for (int i = 0; i < 3; i++) {
-        float x0 = i == 0 ? 47.0 : (i == 1 ? 160.0 : 112.);
-        float h = max(p.y, 0.0), width = 3.7 + h * (i == 2 ? .16 : .32);
-        float n = texture2D(uNoise, vec2(p.x * 0.012, h * 0.010 - uTime * 0.006) + float(i) * 0.4).r;
-        float c = (p.x - x0 - h * 0.45 - (n - 0.5) * 22.0) / width;
-        float billow = texture2D(uNoise, vec2(p.x*.032, h*.024-uTime*.021)+n*.21).a;
+      for (int i = 0; i < ${RING_SMOKE.length}; i++) {
+        if (!ring && i > 2) break;
+        float x0 = i == 0 ? 47.0 : (i == 1 ? 160.0 : 112.), px = p.x, lean = 0.45;
+        bool thin = i == 2;
+        if (ring) { // rüzgâr dünyada tek yöne eser: duman arkada ters yana yatar
+          x0 = RING_SMOKE[i].x; thin = RING_SMOKE[i].y > 0.5;
+          px = x0 + ringWrap(p.x - x0); lean *= cos(x0 / ${RING}.0);
+        }
+        float h = max(p.y, 0.0), width = 3.7 + h * (thin ? .16 : .32);
+        float n = texture2D(uNoise, vec2(px * 0.012, h * 0.010 - uTime * 0.006) + float(i) * 0.4).r;
+        float c = (px - x0 - h * lean - (n - 0.5) * 22.0) / width;
+        float billow = texture2D(uNoise, vec2(px*.032, h*.024-uTime*.021)+n*.21).a;
         float soot = (1.-smoothstep(.28,1.37,abs(c)+(.5-billow)*1.4)) * smoothstep(.13,.52,n+billow*.22);
-        sky *= 1. - .94 * soot * (1.-smoothstep(22.,i == 2 ? 44. : 73.,h)) * smoothstep(1.,8.,h);
+        sky *= 1. - .94 * soot * (1.-smoothstep(22.,thin ? 44. : 73.,h)) * smoothstep(1.,8.,h);
       }
       sky += uLift * (0.5 + 1.2 * cloud);
-      vec2 b = (p - uBlast.xy) / uBlast.z;
+      vec2 b = p - uBlast.xy;
+      if (ring) b.x = ringWrap(b.x);
+      b /= uBlast.z;
       sky += vec3(0.75, 0.50, 0.30) * uBlast.w * exp(-dot(b, b)) * (0.5 + cloud);
       vec3 horizon = uHorizon + FIRE_COLOR * fire + 0.55 * glow;
       gl_FragColor = vec4(mix(sky, horizon, exp(-up * uMoodFog.z)), 1.0);
@@ -312,6 +344,7 @@ export const finalShader = {
     uniform vec3 uCam, uLightPos[${LIGHTS}], uLightColor[${LIGHTS}], uFlarePos, uFlareColor;
     uniform vec4 uDirt;
     uniform float uDrizzle;
+    uniform vec2 uFogAir;
     uniform float uTime, uHurt, uSuppress, uFade, uAspect;
     varying vec2 vUv;
 
@@ -368,7 +401,9 @@ export const finalShader = {
       vec3 ray = wp.xyz / wp.w - uCam;
       float len = length(ray);
       vec3 dir = ray / len;
-      float mist = 0.55 + 0.9 * texture2D(uNoise, (uCam.xy + dir.xy * 14.0) * 0.045 + uTime * vec2(0.012, 0.004)).r;
+      vec2 veil = (uCam.xy + dir.xy * 14.0) * 0.045;
+      if (uFogAir.y > 0.0) veil = vec2(atan(dir.x, -dir.z) * 0.63662, (uCam.y + dir.y * 14.0) * 0.045); // tam turda 4 desen: arkada dikiş kalmaz
+      float mist = 0.55 + 0.9 * textureLod(uNoise, veil + uTime * vec2(0.012, 0.004), 0.0).r;
       for (int i = 0; i < ${LIGHTS}; i++) if (uLightColor[i].r > 0.0) c += uLightColor[i] * mix(.00017,.0015,smoothstep(2.,6.,distance(uCam,uLightPos[i]))) * mist * airlight(uLightPos[i], dir, len, 0.12);
       if (uFlareColor.g > 0.0) c += uFlareColor * 0.075 * mist * airlight(uFlarePos, dir, len, 0.10);
 
