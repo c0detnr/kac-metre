@@ -30,7 +30,7 @@ import {
 
 const RADIUS = 0.35; // askerin yürürken kapladığı daire
 const ROCKET_SPEED = 55, SHOT = 110;
-const SWARM = 4; // aynı anda havadaki düşman dronu; ses modülü de en çok dördünü çalar
+const SWARM = 3; // aynı anda havadaki düşman dronu; oyuncununkiyle ses modülünün dörtlük sınırına sığar
 const SIGHT = { fog: 26, other: 45 };
 const SEEN = 46; // sisin yuttuğu uzaklık: ötesindeki siper ve ceset çizilmez
 const TORCH = { x: 0.2, y: 1.38, z: 0.45 }; // göğüsteki fenerin yeri: sağ, yukarı, ileri (m)
@@ -897,7 +897,7 @@ export function createRoam(canvas, hudRoot) {
     chart.update(dt, plan);
   }
 
-  const state = { contact: false, enemies: 0, allies: 0, drones: 0, down: false, open: 0.4 };
+  const state = { contact: false, enemies: 0, allies: 0, drones: 0, down: false, inside: false, open: 0.4 };
   function updatePlay(dt, now) {
     if (!p.drones && !me.air && (p.refit -= dt) <= 0) { soldier.setDrone(p.drones = 1); showGuns(); }
     if (p.down) lie(dt); else if (ghost) drift(dt); else if (fpv?.flight) pilot(dt, now); else updatePlayer(dt, now);
@@ -905,7 +905,7 @@ export function createRoam(canvas, hudRoot) {
     if (arrivals.length) { const a = arrivals.shift(); squad.spawn(a.side, a.x, a.z); }
     state.contact = quiet === 0; quiet += dt;
     state.enemies = squad.count('enemy') + arrivals.filter((a) => a.side === 'enemy').length; state.allies = squad.count('ally') + arrivals.filter((a) => a.side === 'ally').length;
-    state.drones = threats.drones.length; state.down = me.dead; if (map.world) state.open = 1 - map.region.echo;
+    state.drones = threats.drones.length; state.down = me.dead; state.inside = !!me.indoor; if (map.world) state.open = 1 - map.region.echo;
     lookout(); updateCall(dt);
     const event = tempo.update(dt, state);
     if (event) happen(event);
@@ -943,7 +943,7 @@ export function createRoam(canvas, hudRoot) {
 
   /** Çatı altı ve fener: düşman fenersiz karanlıktakini ancak yakından ya da ateşinden görür. */
   function updateGloom() {
-    const on = !ghost && map.indoor(me.x, me.z);
+    const on = me.indoor = !ghost && map.indoor(me.x, me.z);
     render.setShelter(on && !fpv?.flight);
     if (on !== inside) { inside = on; audio.setIndoor(on); if (on && phase === 'play') teach('torch', 'Karanlık. T: fener. Yanarken düşman da seni görür.', 5); }
     me.lit = p.torch && !me.dead; me.dark = inside && !p.torch && p.cool < -1.5;

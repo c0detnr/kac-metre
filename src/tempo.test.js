@@ -7,13 +7,13 @@ const seeded = (a) => () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a
 const DT = 1 / 30;
 
 /** Gelen düşman `travel` sn sonra çatışır, her biri `life` sn yaşar; dron `fly` sn havada kalır. */
-function play(seed, { seconds = 900, travel = 3, life = 9, fly = 12, down = false, open = 0.4 } = {}) {
+function play(seed, { seconds = 900, travel = 3, life = 9, fly = 12, down = false, inside = false, open = 0.4 } = {}) {
   const rnd = seeded(seed), tempo = createTempo({ rnd }), foes = [], air = [], log = [];
   let allies = 0, quiet = 0, worst = 0, most = 0, swarm = 0;
   for (let t = 0; t < seconds; t += DT) {
     for (const list of [foes, air]) for (let i = list.length - 1; i >= 0; i--) if (t > list[i].end) list.splice(i, 1);
-    const contact = foes.some((f) => t > f.start), e = tempo.update(DT, { contact, enemies: foes.length, allies, drones: air.length, down, open });
-    quiet = contact ? 0 : quiet + DT;
+    const contact = foes.some((f) => t > f.start), e = tempo.update(DT, { contact, enemies: foes.length, allies, drones: air.length, down, inside, open });
+    quiet = contact || air.length ? 0 : quiet + DT; // tepede dron varken sessizlik sayılmaz
     if (e) {
       log.push({ ...e, t, enemies: foes.length });
       if (e.type === 'ally') allies++; else quiet = 0;
@@ -38,19 +38,19 @@ test('gök piyadeden bağımsız: üç tür dron ve top, üst üste binmez, sın
     const { log, most, swarm } = play(seed, { life: 14 }), sky = log.filter((e) => e.type === 'drone' || e.type === 'shell');
     sky.forEach((e, i) => { kinds.add(e.kind ?? e.type); if (i) assert.ok(e.t - sky[i - 1].t > 2.9); });
     const drones = (a, b) => sky.filter((e) => e.type === 'drone' && e.t >= a && e.t < b).length;
-    assert.ok(drones(0, 60) >= 3, `${drones(0, 60)}`); assert.ok(drones(600, 720) > drones(0, 120) * 1.3);
-    assert.ok(swarm <= 4 && most <= 12, `${swarm} ${most}`);
+    assert.ok(drones(0, 60) >= 2, `${drones(0, 60)}`); assert.ok(drones(600, 720) > drones(0, 120) * 1.3);
+    assert.ok(swarm <= 3 && most <= 14, `${swarm} ${most}`);
   }
   assert.deepEqual([...kinds].sort(), ['bomb', 'dive', 'scout', 'shell']);
 });
 
-test('temas kurulmasa da düşman birikip 12\'yi aşmaz', () => {
-  for (let seed = 1; seed <= 10; seed++) assert.ok(play(seed, { travel: 1e9, life: 1e9 }).most <= 12);
+test('temas kurulmasa da düşman birikip 14\'ü aşmaz', () => {
+  for (let seed = 1; seed <= 10; seed++) assert.ok(play(seed, { travel: 1e9, life: 1e9 }).most <= 14);
 });
 
 test('yerdeki oyuncuya gökten bir şey gelmez; açık arazide dron, şehirde piyade fazladır', () => {
   const tally = (o) => { let drones = 0, foes = 0; for (let seed = 1; seed <= 8; seed++) for (const e of play(seed, { seconds: 400, life: 30, ...o }).log) { if (e.type === 'drone') drones++; foes += e.count ?? 0; } return { drones, foes }; };
-  assert.equal(tally({ down: true }).drones, 0);
+  assert.equal(tally({ down: true }).drones, 0); assert.equal(tally({ inside: true }).drones, 0);
   const field = tally({ open: 1 }), town = tally({ open: 0 });
   assert.ok(field.drones > town.drones && field.foes < town.foes, JSON.stringify({ field, town }));
 });

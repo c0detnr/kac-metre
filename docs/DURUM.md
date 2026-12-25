@@ -18,6 +18,7 @@
 - [x] Tamamlandı — 2026-12-25 · Yeni şehir ile ağır çatışma birleştirildi. Node 125/125. Chrome'da 240 sn hızlandırılmış savaş hatasız (8 düşüş). Gece fırtınasında başlangıç noktasında ilk 5 sn'den sonra 54-59 FPS, oran 1,2. Hareketli uzun oturum ölçülmedi.
 - [x] Tamamlandı — 2026-12-25 · Yerde kalırken fareyle 360° bakış; gövde yerinde kalır. Chrome'da dört yön görüntülendi, Node 125/125.
 - [x] Tamamlandı — 2026-12-25 · Şarjör ve roket bitince otomatik dolum. Chrome'da M416 ve RPG'de tetik basılıyken ve dolum sırasında vurulunca denendi, dron uçarken denenmedi. Node 125/125.
+- [x] Tamamlandı — 2026-12-25 · Dron azaldı (240 sn'de 8), düşman arttı (ortalama 10, tavan 14), çatı altındaki oyuncuyu dron bulamıyor. Chrome'da ev içinde 60 sn: 0 dron. Node 126/126. Kare süresi yeni asker sayısıyla ölçülmedi.
 - [ ] Yeni düşme sesi, dron yoğunluğu ve koşu hissi elle ve kulakla denenmedi. Eski şerit haritalarında bandaj, tutukluk ve ganimet duruyor.
 - [ ] Şarjör kontrolü: yüksek siperde kask RPG roketinin bir kısmını örtüyor; çıkarma ve takma sesi kulakla dinlenmedi, kare süresi ölçülmedi, karanlık iç mekânda okunurluk ve elle oynanış hissi denenmedi.
 

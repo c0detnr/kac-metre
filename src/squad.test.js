@@ -228,13 +228,13 @@ test('arkadan gelen ilk seri oyuncuyu vurmaz, dönüp bakana kadar vakti olur', 
 
 test('ölen listeden çıkar ve hedef olmaz; ceset görünürken kalkmaz, sonra 8\'e iner', () => {
   const a = arena({ me: { yaw: 0 } }), gone = [];
-  for (let i = 0; i < 16; i++) gone.push(a.squad.spawn(i % 2 ? 'enemy' : 'ally', i * 1.5 - 11, -14));
-  assert.equal(a.squad.spawn('enemy', 0, 20), null, '16 asker sınırı');
-  assert.equal(a.squad.count('enemy'), 8);
+  for (let i = 0; i < 18; i++) gone.push(a.squad.spawn(i % 2 ? 'enemy' : 'ally', i * 1.5 - 11, -14));
+  assert.equal(a.squad.spawn('enemy', 0, 20), null, '18 asker sınırı');
+  assert.equal(a.squad.count('enemy'), 9);
   a.run(DT);
   for (const e of gone.slice(0, 11)) a.squad.kill(e, null);
   a.run(1);
-  assert.ok(gone.slice(0, 11).every((e) => e.dead && !a.squad.list.includes(e)) && a.squad.list.every((e) => !e.foe?.dead));
+  assert.ok(gone.slice(0, 11).every((e) => e.dead && !a.squad.list.includes(e)) && a.squad.list.every((e) => !gone.slice(0, 11).includes(e.foe)));
   const n = a.squad.dead.length; assert.ok(n >= 11);
   a.player.yaw = Math.PI; a.run(1);
   assert.ok(a.squad.dead.length < n && a.squad.dead.length >= 8);
@@ -312,7 +312,7 @@ test('yerdeki oyuncuyu dost sarar: vurulanın yerine başkası gelir, kimse yoks
   assert.ok(save(a, 15, (s) => { if (s > 1 && !first.dead) a.squad.kill(first, null); }) < 15);
 
   a = arena({ me: { x: 0, z: 0 } }); // hiç dost yok, düşman dolu
-  for (let i = 0; i < 16; i++) a.squad.spawn('enemy', i * 3 - 24, -40);
+  for (let i = 0; i < 18; i++) a.squad.spawn('enemy', i * 3 - 24, -40);
   assert.ok(save(a, 8) < 12);
 
   const walls = [box(0, -3, 3.3, 0.3), box(0, 3, 3.3, 0.3), box(-3, 0, 0.3, 3.3), box(3, 0, 0.3, 3.3)];

@@ -4,7 +4,7 @@ import { ALLY, DOWN, ENEMY, WAVES, aimError, clamp, pickFoe, range, wound } from
 
 const RADIUS = 0.35, BACK = 0.75; // gövde; siperin arkasında durduğu uzaklık
 const RANGE = 75; // mermi yolu (m)
-const ACTIVE = 16, KEEP = 8; // sahadaki asker, yerde kalan ceset
+const ACTIVE = 18, KEEP = 8; // sahadaki asker, yerde kalan ceset
 const SHOOTERS = 4; // oyuncuya aynı anda ateş eden
 const PRESS = [9, 14], BREAK = [2, 4]; // baskının sürdüğü ve teke düştüğü süre (sn): siperden çıkma fırsatı
 const TEMPER = WAVES[5]; // hazırlık, ilk sapma ve ilerleme sıklığı sert dalganınki

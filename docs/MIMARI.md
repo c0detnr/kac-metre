@@ -161,10 +161,10 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 
 ## src/drone.js (saf) — `createFlight({ space, groundY, bounds, from, yaw })`
 `{ x, y, z, yaw, pitch, roll, speed, battery, signal, hp, rising, dead, hurt(damage) → düştü mü, update(dt, turn, tilt, gas, body) → null | 'hit' | 'lost' }`. Önce dikine kalkar, siperi aşar. Akış `roam.js` içinde: `fpv.stage` = `prep → air → static → back`. `ground()` her aşamayı keser.
-- `createThreats({ ..., space })`: verilirse düşman dronu duvar ve çatının üstünden dolaşır, bomba çatıda patlar. Eski oyun vermez. `max` (1) aynı anda havadaki dron; `sendDrone(player, kind = 'bomb', prey = player) → bool`; `drones[i].target` ışın hedefi, `hit(damage, drone) → düştü mü`; keşif dronu görünce `onSpot()`.
+- `createThreats({ ..., space })`: verilirse düşman dronu duvar ve çatının üstünden dolaşır, bomba çatıda patlar. Eski oyun vermez. `max` (1) aynı anda havadaki dron; `sendDrone(player, kind = 'bomb', prey = player) → bool`; `drones[i].target` ışın hedefi, `hit(damage, drone) → düştü mü`; keşif dronu görünce `onSpot()`. Hedefin `indoor` alanı doğruysa dron onu son gördüğü yerde arar ve gider.
 
 ## src/tempo.js (saf) — `createTempo({ rnd })`
-`update(dt, { contact, enemies, allies, drones, down, open }) → olay | null`. Olay: `{ type: 'patrol', count } | { type: 'assault', count } | { type: 'drone', kind: 'dive' | 'bomb' | 'scout' } | { type: 'shell' } | { type: 'ally' }`. `open`: 0 sık bina, 1 açık arazi. 10 saniye kuralı burada. `spawnPoint(posts, me, clear, rnd)`: 28-60 m uzakta ve görünmeyen doğuş yeri ya da null.
+`update(dt, { contact, enemies, allies, drones, down, inside, open }) → olay | null`. Olay: `{ type: 'patrol', count } | { type: 'assault', count } | { type: 'drone', kind: 'dive' | 'bomb' | 'scout' } | { type: 'shell' } | { type: 'ally' }`. `open`: 0 sık bina, 1 açık arazi. 10 saniye kuralı burada. `spawnPoint(posts, me, clear, rnd)`: 28-60 m uzakta ve görünmeyen doğuş yeri ya da null.
 
 ## src/chart.js — `createChart(hudRoot, map)`
 `{ marks: { spot(e), clear() }, toggle(), show(on), update(dt, { x, z, yaw, allies, shells, drones }) }`. Zemini `map.chart` içindeki `river, roads, lane, trench, bridge, ford, sites` çizgilerinden bir kez çizer; yeni harita bu alanı vermeli.

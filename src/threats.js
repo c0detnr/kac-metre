@@ -5,6 +5,7 @@ import { FUSE, lob } from './rules.js';
 
 const HOVER = 4.6; // yerden yükseklik
 const HIT_RADIUS = 0.42;
+const LOST = 3; // çatı altına gireni bu kadar arar (sn)
 const DIVE = { from: 24, speed: 12.5, turn: 9, lock: 0.8, burst: 0.9, tired: 14 }; // dalan dron: kilitlendiği uzaklık (m), hız, dönüş ivmesi, uyarı (sn), patladığı uzaklık (m), hedefi göremezse vazgeçme (sn)
 const SCOUT = { high: 13, orbit: 15, spot: 2.5, stay: 24 }; // keşif: yükseklik ve daire (m), yer bildirmeden önce görmesi, kalış (sn)
 const GRENADES = 3;
@@ -52,7 +53,7 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast, onSp
     // Bombacı çoğunlukla görüş açısının kenarından, ötekiler her yönden gelir
     const a = player.z === undefined ? 0 : kind !== 'bomb' ? turn : (player.yaw ?? 0) + (Math.random() < 0.75 ? (Math.random() < 0.5 ? -1 : 1) * (0.55 + Math.random() * 0.4) : turn);
     const ax = Math.sin(a), az = -Math.cos(a);
-    const d = { kind, prey, body, ax, az, x: prey.x + ax * 62 - az * side, y: 10, z: (prey.z ?? 0) + az * 62 + ax * side, vx: 0, vy: 0, vz: 0, hp: kind === 'dive' ? 1 : 2, timer: 0, spin: 0, lock: 0, seen: 0, age: 0, phase: 'approach', loaded: kind !== 'scout', sound: audio.drone() };
+    const d = { kind, prey, body, ax, az, x: prey.x + ax * 62 - az * side, y: 10, z: (prey.z ?? 0) + az * 62 + ax * side, vx: 0, vy: 0, vz: 0, hp: kind === 'dive' ? 1 : 2, timer: 0, spin: 0, lock: 0, seen: 0, age: 0, lost: 0, last: null, phase: 'approach', loaded: kind !== 'scout', sound: audio.drone() };
     d.target = { drone: d, hitTest: (from, to) => strike(d, from, to) };
     body.busy = true; body.group.rotation.set(0, 0, 0);
     drones.push(d);
@@ -90,9 +91,14 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast, onSp
   }
 
   /** Hedefi görüyor mu: arada duvar ya da çatı yok. */
-  const clear = (d) => !space?.raycast(p.set(d.x, d.y, d.z), q.set(d.prey.x, d.prey.y + 1, d.prey.z ?? 0));
+  const clear = (d) => !d.prey.indoor && !space?.raycast(p.set(d.x, d.y, d.z), q.set(d.prey.x, d.prey.y + 1, d.prey.z ?? 0));
   function updateDrone(d, dt, time, me) {
-    const player = d.prey, { group, led, bomb } = d.body, high = space && d.phase !== 'fall' ? roof(d) + 1.4 : -Infinity, hover = Math.max(player.y + HOVER, high) + Math.sin(time * 1.7) * 0.12;
+    // Hedef çatı altına girince dron onu son gördüğü yerde arar, bulamayınca gider
+    const hidden = !!d.prey.indoor;
+    if (!hidden || !d.last) d.last = { x: d.prey.x, y: d.prey.y, z: d.prey.z };
+    d.lost = hidden ? d.lost + dt : 0;
+    if (d.lost > LOST && (d.phase === 'approach' || d.phase === 'watch' || d.phase === 'look' || d.phase === 'hunt')) { d.phase = 'leave'; d.timer = 0; }
+    const player = hidden ? d.last : d.prey, { group, led, bomb } = d.body, high = space && d.phase !== 'fall' ? roof(d) + 1.4 : -Infinity, hover = Math.max(player.y + HOVER, high) + Math.sin(time * 1.7) * 0.12;
     const px = d.x - player.x, pz = d.z - (player.z ?? 0), out = px * d.ax + pz * d.az;
     d.timer -= dt; d.age += dt;
     switch (d.phase) {
@@ -130,7 +136,7 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast, onSp
       case 'hunt':
         steer(d, player, 0.1, 0, hover, 4.4, dt);
         // Üstüne gelince kilitlenir; bir kez kilitlendi mi oyuncu kaçsa da olduğu yere bırakır
-        if (d.lock > 0 || Math.hypot(px, pz) < 0.8) d.lock += dt;
+        if (d.lock > 0 || (!hidden && Math.hypot(px, pz) < 0.8)) d.lock += dt;
         if (d.lock > 1) {
           falling.push({ body: d.body, x: d.x, y: d.y - 0.2, z: d.z, v: 0 });
           d.loaded = false; d.phase = 'leave'; d.timer = 0; d.vy = 1;
@@ -147,7 +153,7 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast, onSp
         }
         break;
     }
-    if (player.dead && d.phase !== 'fall' && d.phase !== 'leave') { d.phase = 'leave'; d.timer = 0; }
+    if (d.prey.dead && d.phase !== 'fall' && d.phase !== 'leave') { d.phase = 'leave'; d.timer = 0; }
     if (d.phase !== 'fall' && d.phase !== 'dive' && (d.y < high - 1 || blocked(d.x, d.y, d.z, d.x + d.vx * dt, d.y + d.vy * dt, d.z + d.vz * dt, p))) { d.vx = d.vz = 0; d.vy = Math.max(d.vy, 5); } // önce yükselir
     d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
     group.position.set(d.x, d.y, d.z);

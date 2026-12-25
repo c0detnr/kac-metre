@@ -98,3 +98,13 @@ test('keşif dronu açıktakini bildirir', () => {
   threats.sendDrone(me, 'scout'); run(60, me);
   assert.ok(spots.n >= 1 && spots.n <= 4, `${spots.n}`); assert.equal(blasts.length, 0); assert.equal(threats.drones.length, 0);
 });
+
+test('çatı altına girince dronlar izini kaybeder: arar, vuramaz, bildiremez, gider', () => {
+  for (const kind of ['dive', 'bomb', 'scout']) for (const early of [0, 3, 5]) {
+    const { threats, blasts, spots, run } = field(3), me = { x: 0, y: 0, z: 0, yaw: 0 };
+    threats.sendDrone(me, kind); run(early, me);
+    const before = spots.n; me.x = 9; me.indoor = true; run(40, me);
+    assert.equal(threats.drones.length, 0, `${kind} ${early}`); assert.equal(spots.n, before);
+    for (const b of blasts) assert.ok(Math.hypot(b.x - me.x, b.z - me.z) > 5, `${kind} ${early}: ${b.x},${b.z}`);
+  }
+});

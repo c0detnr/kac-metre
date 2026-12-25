@@ -5,14 +5,14 @@ const HUSH = [2.5, 4]; // çatışmadan sonraki sessizlik (sn)
 const LULL = 1; // silahlar bu kadar susunca çatışma bitmiş sayılır
 const IDLE = 6; // çağrılan bu sürede temas kurmadıysa yenisi: 10 sn dolmadan yolda biri olur
 const FIGHT = [35, 60]; // takviyenin sürdüğü süre (sn)
-const MORE = [7, 11]; // iki takviye arası (sn)
+const MORE = [6, 9]; // iki takviye arası (sn)
 const HARD = 300; // en sert hâline geliş (sn)
-const FOES = [6, 11], SWARM = [2, 4]; // aynı anda düşman ve havadaki dron, başta ve en sertte
-const MOST = 12; // haritadaki düşman tavanı
-const DRONE = [[9, 14], [4, 8]], SHELL = [[32, 50], [18, 30]]; // iki dron ve iki top arası (sn), başta ve en sertte
+const FOES = [8, 13], SWARM = [1, 3]; // aynı anda düşman ve havadaki dron, başta ve en sertte
+const MOST = 14; // haritadaki düşman tavanı
+const DRONE = [[16, 24], [9, 14]], SHELL = [[32, 50], [18, 30]]; // iki dron ve iki top arası (sn), başta ve en sertte
 const APART = 3; // top ile dron üst üste binmez (sn)
 
-/** update(dt, now): now = { contact, enemies, allies, drones, down, open }. open: 0 sık bina, 1 açık arazi; açıkta gök, şehirde piyade ağır basar. */
+/** update(dt, now): now = { contact, enemies, allies, drones, down, inside, open }. inside: çatı altında, dron gelmez. open: 0 sık bina, 1 açık arazi; açıkta gök, şehirde piyade ağır basar. */
 export function createTempo({ rnd = Math.random } = {}) {
   let quiet = true, met = false, left = 2, age = 0, idle = 0, fight = 0, more = 0, ally = 0;
   let drone = 10, shell = range(SHELL[0], rnd), sky = 0; // sky: gökten son geleni bu kadar önce yolladı
@@ -26,8 +26,9 @@ export function createTempo({ rnd = Math.random } = {}) {
     return { type: count > 2 ? 'assault' : 'patrol', count };
   }
   /** Dron ve top piyadeden bağımsız işler; yerde yatan oyuncuya gelmez. */
-  function heaven(dt, { drones = 0, down = false, open = 0.4 }) {
-    drone -= dt * lerp(0.8, 1.25, open); shell -= dt; sky += dt;
+  function heaven(dt, { drones = 0, down = false, inside = false, open = 0.4 }) {
+    drone -= dt * lerp(0.8, 1.25, open); if (inside) drone = Math.max(drone, 4); // kapıdan çıkar çıkmaz dalmasın
+    shell -= dt; sky += dt;
     if (down || sky < APART) return null;
     if (drone <= 0 && drones < Math.round(at(SWARM))) {
       drone = next(DRONE); sky = 0;

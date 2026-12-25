@@ -19,7 +19,7 @@ Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgu
 **Serbest haritada korku ve duygu**
 - **Karanlık iç mekân:** çatı altında ortam kararır, dışarının sesi boğulur, betonda ayak sesi ve damla duyulur. Fenersiz oyuncuyu düşman en çok 12 m'den görür; ateş edince 1,5 sn görünür olur. T feneri yakar, düşmanın görüşü 15 m uzar.
 - **Yerde kalma:** 4 isabette düşersin, kıpırdayamazsın ama fareyle etrafa bakarsın, savaş sürer. 5-10 sn sonra bir dost gelip 3 sn'de kaldırır; gelen vurulursa başkası gelir, en geç 20 sn'de kurtulursun. Aynı yerde, aynı silahlarla kalkarsın, 2,5 sn vurulmazsın. Bandaj ve kanama yok; 6 sn vurulmazsan sağlık yavaşça toparlanır.
-- **Gök:** aynı anda 2, zamanla 4 düşman dronu. Dalan dron sana ya da dostuna çakılır, son anda yana kaçılır; bombacı tepeden bırakır; keşif dronu yerini bildirir ve yakınına top düşer. Vur ya da çatı altına gir.
+- **Gök:** başta 1, zamanla en çok 3 düşman dronu. Çatı altına girince izini kaybederler, 3 sn arayıp giderler; içerideyken yenisi gelmez. Dalan dron sana ya da dostuna çakılır, son anda yana kaçılır; bombacı tepeden bırakır; keşif dronu yerini bildirir ve yakınına top düşer. Vur ya da binaya gir.
 - **Baskı:** aynı anda en çok 4 düşman sana ateş eder, arada 2-4 sn'lik çıkma fırsatı verir.
 - **Ölünün telefonu:** en erken 2,5 dk sonra, çatışma dinince yakındaki bir ölünün yanında çalar. Ekranda “Annem” yazar, açan olmaz. Sonraki en erken 8 dk sonra.
 - **Patlamadan sonra sessizlik:** yakına düşen top mermisinden sonra kulak çınlar, toz kalkar, 35 m içindeki askerler siner. 5 sn sonra uzaktan biri bağırır. En çok 25 sn'de bir.
