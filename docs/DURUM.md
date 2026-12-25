@@ -5,6 +5,7 @@
 ## Three.js web | Aktif geliştirme
 
 - [ ] Devam ediyor — 2026-12-25 · Sonsuz dünya 5–7. Tohumlu arazi ve parça yükleme, yollar, nehirler, yerleşimler ve bölgesel atmosfer.
+- [ ] Devam ediyor — 2026-12-25 · [Şehir üretimi baştan yazılıyor](SEHIR.md). Bütün şehir planı ve bina modelleri yazıldı, oyuna bağlanmadı ve tarayıcıda görülmedi. Çalışma kopyasında serbest harita şu an açılmıyor, çalışan sürüm `e12f008`. `landscape.test.js` düşüyor, diğer testler 106/106.
 
 **25 Aralık 2026 — [Sonsuz açık dünya planı](SONSUZ-DUNYA.md).** Her oturumda yeni savaş, serbest hedef seçimi, fiziksel şarjör kontrolü, yoğun siper baskısı, daha sık dron ve hareketsiz oyuncunun düştüğü yerde garantili kurtarılması kaydedildi. Mevcut web akışlarıyla karşılaştırıldı. Yol uzunluğu hedefi, tuşlar ve süreler öneri aşamasında. Oyun kodu değişmedi, oynanış testi yapılmadı.
 
