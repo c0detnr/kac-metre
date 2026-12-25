@@ -184,11 +184,12 @@ test('köprü ve sığlık yürünür, derin su geçilmez, bot kıyıdan geçide
   const {map,space,nav,visit}=field();
   for(const i of [-30,0,20]) {
     const col=map.world.riverColumn(i);
-    visit(col*64,30);
-    for (const j of [0,1]) {
+    const country=[-9,-8,-7,-6,-5,5,6,7,8,9].find(j=>!map.world.urban(col,j) && !map.world.urban(col,j+1) && j%2===0);
+    visit(col*64,country*64+30);
+    for (const j of [country,country+1]) {
       const {crossing:c}=map.chunks.get(col+','+j);
       const {x,z}=c;
-      assert.equal(c.bridge,j===0);
+      assert.equal(c.bridge,j===country);
       for(let u=-14;u<=14;u+=.25) assert.ok(nav.free(x+u,z));
       const pos={x:x-13,z};
       space.move(pos,26,0,.35,map.groundY(pos.x,pos.z)); close(pos.x,x+13);
@@ -199,6 +200,40 @@ test('köprü ve sığlık yürünür, derin su geçilmez, bot kıyıdan geçide
       assert.ok(path.some(p=>Math.abs(p.z-z)<4));
       assert.ok(path.every(p=>nav.free(p.x,p.z)));
     }
+  }
+});
+
+test('kentte üç köprü var; iki yaka yürünür, rıhtım ve tabliye basılan kotla aynı, derin su kapalı',()=>{
+  for(const seed of [42,7,123]) {
+    const {map,nav,space,visit}=field(seed), w=map.world, c=w.urban(0,0), x=c.river*64, types=[];
+    for(let j=c.j0;j<=c.j1;j++) {
+      visit(x,j*64);
+      const t=map.chunks.get(c.river+','+j), k=t.crossing;
+      types.push(k?.type);
+      // Her parçadan karşı yakaya yol: geçitsiz parçada bot komşu köprüye sapar.
+      const path=nav.path({x:x-26,z:j*64},{x:x+26,z:j*64});
+      assert.ok(path?.length>1,seed+' yaka '+j); assert.ok(path.every(p=>nav.free(p.x,p.z)));
+      for(const s of t.stairs) for(let e=1;e>-4;e-=.25) assert.ok(nav.free(x+s.side*(19+e),s.z),'basamak '+e);
+      if(!k) { assert.ok(!nav.free(x+18,j*64+1)); continue; }
+      const pos={x:x-24,z:k.z};
+      space.move(pos,48,0,.35,map.groundY(pos.x,pos.z)); close(pos.x,x+24);
+      for(let u=-26;u<26;u+=.25) assert.ok(Math.abs(map.groundY(x+u,k.z)-map.groundY(x+u+.25,k.z))<.3,k.type+' basamak '+u);
+      assert.ok(!nav.free(x,k.z+k.d/2+1));
+    }
+    assert.deepEqual(types.filter(Boolean).toSorted(),['broken','foot','great']);
+  }
+});
+
+test('zemin kaplaması, direkler ve bordür komşu parçada aynı, eşya sırayı bozmaz',()=>{
+  const make=()=>field(42), a=make(), b=make(), {world}=a.map, c=world.urban(0,0);
+  for(let i=c.i0;i<c.i1;i++) for(let j=c.j0;j<=c.j1;j++) {
+    const p=terrain(world.plan(i,j)).geo.attributes.street.array, q=terrain(world.plan(i+1,j)).geo.attributes.street.array;
+    for(let k=0;k<65;k++) for(let n=0;n<4;n++) close(p[(k*65+64)*4+n],q[k*65*4+n]);
+  }
+  a.visit(0,0); b.visit(140,60); b.visit(-90,-40); b.visit(0,0);
+  for(const [id,t] of a.map.chunks) if(b.map.chunks.has(id)) assert.deepEqual(t.solids,b.map.chunks.get(id).solids);
+  for(const t of a.map.chunks.values()) for(const o of t.poles ?? []) {
+    assert.ok(world.cityOf(c).road(o.x,o.z)>.3 && !a.map.indoor(o.x,o.z));
   }
 });
 
@@ -215,7 +250,7 @@ test('parça yüklemesi sınırlı, uzak gözlem asker çevresini korur, dönü�
     visit(x,-2);
     assert.ok(map.chunks.size<35);
     assert.ok(!map.loaded(0,0)); assert.equal(nav.free(0,0),false);
-    const line=map.chunks.get(cell(x)+',0').roads.flatMap(([line])=>line).filter(([a,b])=>map.loaded(a,b));
+    const line=[...map.chunks.values()].find(t=>t.j===0 && t.roads.length).roads.flatMap(([line])=>line).filter(([a,b])=>map.loaded(a,b));
     assert.ok(line.length); for(const p of line) assert.ok(nav.free(...p));
   }
   visit(0,0);
