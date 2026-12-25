@@ -19,6 +19,7 @@
 - [x] Tamamlandı — 2026-12-25 · Yerde kalırken fareyle 360° bakış; gövde yerinde kalır. Chrome'da dört yön görüntülendi, Node 125/125.
 - [x] Tamamlandı — 2026-12-25 · Şarjör ve roket bitince otomatik dolum. Chrome'da M416 ve RPG'de tetik basılıyken ve dolum sırasında vurulunca denendi, dron uçarken denenmedi. Node 125/125.
 - [x] Tamamlandı — 2026-12-25 · Dron azaldı (240 sn'de 8), düşman arttı (ortalama 10, tavan 14), çatı altındaki oyuncuyu dron bulamıyor. Chrome'da ev içinde 60 sn: 0 dron. Node 126/126. Kare süresi yeni asker sayısıyla ölçülmedi.
+- [x] Tamamlandı — 2026-12-25 · Şehir 2 ve 5: asfalt, kaldırım, bordür, direk ve kablolar; 38 m'lik nehir, rıhtım, büyük, çökmüş ve yaya köprüsü. Node 128/128. Chrome'da 360 sn hızlandırılmış savaş hatasız. Ekran kartı süresi önceki sürümle aynı düzeyde (yön başına 23-31 ms, 1920×1020, oran 1,5). Köprüde çatışma elle denenmedi.
 - [ ] Yeni düşme sesi, dron yoğunluğu ve koşu hissi elle ve kulakla denenmedi. Eski şerit haritalarında bandaj, tutukluk ve ganimet duruyor.
 - [ ] Şarjör kontrolü: yüksek siperde kask RPG roketinin bir kısmını örtüyor; çıkarma ve takma sesi kulakla dinlenmedi, kare süresi ölçülmedi, karanlık iç mekânda okunurluk ve elle oynanış hissi denenmedi.
 
