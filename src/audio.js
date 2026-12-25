@@ -8,7 +8,7 @@ const MAX_DRONES = 4;
 const rnd = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-// n: varyant sayısı · at: vuruşun başladığı eşik (tepeye oran), öncesi kesilir · dur: en uzun süre · loop: ek yerindeki geçiş, sn
+// n: varyant sayısı · at: vuruşun başladığı eşik (tepeye oran), öncesi kesilir · dur: en uzun süre (döngüde baştan bu kadarı) · loop: ek yerindeki geçiş, sn
 // synth: yedek ses [süzgeç, Hz, sönüm sn, gövde Hz]; yoksa dosya açılmayınca o ses hiç çalmaz
 const SOUNDS = {
   shot_player: { n: 5, at: 0.3, dur: 1.1, synth: ['bp', 1700, 0.035, 120] },
@@ -53,7 +53,7 @@ const SOUNDS = {
   helmet: { n: 1, loop: 0.42 }, wire: { n: 1, loop: 0.6 },
   rotor: { n: 1 }, shouts: { n: 1 }, groan: { n: 1 }, gear: { n: 2, at: 0.03 },
   radio: { n: 1, at: 0.05, dur: 3.2 },
-  music_death: { n: 1, at: 0.01, dur: 14, stereo: true },
+  music_death: { n: 1, loop: 1.2, dur: 8.2, stereo: true }, // kaydın gerisi sessiz
   music_tension: { n: 1, loop: 1.5, stereo: true },
   drone: { n: 2, loop: 0.15 },
   drone_body: { n: 1, loop: 0.3 },
@@ -154,7 +154,7 @@ function prepare(channels, { at = 0, dur = Infinity, loop, stereo }) {
   const lead = ch[0];
   if (loop) {
     // MP3 dolgusu bazı tarayıcılarda uçlarda kalır; iki uçtan pay bırakıp kalanı kendi üstüne geçiririz
-    const cut = Math.floor(SR * 0.06), x = Math.floor(SR * loop), n = lead.length - 2 * cut - x;
+    const cut = Math.floor(SR * 0.06), x = Math.floor(SR * loop), n = Math.min(lead.length, Math.floor(dur * SR)) - 2 * cut - x;
     ch = ch.map(c => {
       const out = c.slice(cut, cut + n);
       for (let i = 0; i < x; i++) out[i] = out[i] * Math.sin(i / x * Math.PI / 2) + c[cut + n + i] * Math.cos(i / x * Math.PI / 2);
@@ -602,7 +602,7 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
     }
     const buffer = name && pick(`music_${name}`);
     if (!buffer) return;
-    const tension = name === 'tension', src = bufferSource(buffer, tension), amp = ctx.createGain();
+    const tension = name === 'tension', src = bufferSource(buffer, true), amp = ctx.createGain();
     amp.gain.value = 0;
     amp.gain.setTargetAtTime(tension ? 0.075 : 0.45, now, tension ? 2.5 : 0.5);
     src.connect(amp).connect(out);

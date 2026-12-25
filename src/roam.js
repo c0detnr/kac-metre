@@ -510,7 +510,7 @@ export function createRoam(canvas, hudRoot) {
     me.dead = true; me.state = 'crawl'; soldier.setState('crawl');
     p.zoom = 1; p.scope = false; p.open = p.vx = p.vz = p.speed = p.alert = p.busy = 0; p.busyWith = null; wield();
     p.down = { time: 0, wait: range(DOWN.wait), called: false };
-    hud.clear(); hud.hint(cause, 3.5); audio.bodyfall(0, 0);
+    hud.clear(); hud.hint(cause, 3.5); audio.bodyfall(0, 0); audio.music('death');
     if (!squad.count('ally')) reinforce('ally');
   }
   function lie(dt) {
@@ -529,7 +529,7 @@ export function createRoam(canvas, hudRoot) {
   function rise() {
     p.down = null; p.hits = 1; p.calm = 0; p.grace = DOWN.grace; p.low = true;
     me.dead = false; me.state = 'crouch'; me.suppress = 0; soldier.setState('crouch');
-    controls.reset(); showGuns(); hud.hint(`“Kalk hadi. ${nextMan().name} ben.”`, 4);
+    audio.music(null); controls.reset(); showGuns(); hud.hint(`“Kalk hadi. ${nextMan().name} ben.”`, 4);
   }
   function visible(a, b) {
     from.set(a.x, groundY(a.x, a.z) + 1.5, a.z); to.set(b.x, groundY(b.x, b.z) + 1.4, b.z);
