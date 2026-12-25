@@ -34,7 +34,7 @@ export function createPalette() {
 export function buildScenery(t,palette,{WATER,DECK}) {
   reseed(t.seed);
   const {x:cx,z:cz,sites,type,land,track,crossing:c} = t, yAt = land.groundY;
-  const solids = t.solids = [], roofs = t.roofs = [], covers = t.covers = [], loot = t.loot = [];
+  const solids = t.solids = [], roofs = t.roofs = [], covers = t.covers = [];
   t.posts = {ally:[],enemy:[]}; t.props = [];
   const main = new Soup(), fine = new Soup(), smoke = [], grass = [], stains = [], flames = [];
   t.buildings=[]; t.fires=[];
@@ -412,8 +412,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
   for(let n=0;n<90;n++) {
     const x=cx+jit(29), z=cz+jit(29);
     if(!clear(x,z,.7) || covers.some(s=>Math.hypot(s.x-x,s.z-z)<2.3)) continue;
-    if(loot.length<2) loot.push({x,z,weapon:pick(['ammo','ammo','ammo','fpv','aug','sniper','mg','launcher','shotgun'])});
-    else if(t.posts.enemy.length<5) t.posts.enemy.push({x,z});
+    if(t.posts.enemy.length<5) t.posts.enemy.push({x,z});
     else if(t.posts.ally.length<5) t.posts.ally.push({x,z});
     else break;
   }

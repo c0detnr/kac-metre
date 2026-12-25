@@ -69,14 +69,14 @@ export function terrain(plan, scars = []) {
 export function createLandscape(scene, seed, palette = createPalette()) {
   const chunks = new Map(), changes = new Map();
   let world;
-  const posts = { ally:[], enemy:[] }, loot = [];
+  const posts = { ally:[], enemy:[] };
   let hooks, queue = [], last = '', region;
   const loaded = (x,z) => chunks.has(key(cell(x),cell(z)));
   const groundY = (x,z) => chunks.get(key(cell(x),cell(z)))?.land.groundY(x,z) ?? 0;
   const indoor = (x,z) => chunks.get(key(cell(x),cell(z)))?.roofs.some(r => boxDistance(r,x,z)<0) ?? false;
   function remember(id,state) {
     changes.delete(id);
-    if (state.holes?.length || state.items || state.damage?.length || state.props?.length) changes.set(id,state);
+    if (state.holes?.length || state.damage?.length || state.props?.length) changes.set(id,state);
     if (changes.size > 512) changes.delete(changes.keys().next().value);
   }
   function load(i,j) {
@@ -121,9 +121,9 @@ export function createLandscape(scene, seed, palette = createPalette()) {
     for (const t of chunks.values()) if (distance(t,x,z)>146 && distance(t,body.x,body.z)>146) unload(t);
   }
   function refreshPosts(body) {
-    posts.ally.length = posts.enemy.length = loot.length = 0;
+    posts.ally.length = posts.enemy.length = 0;
     for (const t of chunks.values()) if (distance(t,body.x,body.z)<86) {
-      posts.ally.push(...t.posts.ally); posts.enemy.push(...t.posts.enemy); loot.push(...t.loot);
+      posts.ally.push(...t.posts.ally); posts.enemy.push(...t.posts.enemy);
     }
   }
   function update(dt,time,x,z,body={x,z}) {
@@ -180,7 +180,7 @@ export function createLandscape(scene, seed, palette = createPalette()) {
   }
   restart(seed);
   return {
-    id:'world', name:'Sonsuz dünya', chunks, posts, loot, loaded, restart,
+    id:'world', name:'Sonsuz dünya', chunks, posts, loaded, restart,
     get seed() { return seed; }, get world() { return world; }, get start() { return world.start; },
     bounds:{x0:-Infinity,x1:Infinity,z0:-Infinity,z1:Infinity}, solids:[], covers:[], props:[], corpseSpots:[],
     groundY, indoor, crater, clearCraters, update,
