@@ -12,7 +12,7 @@ Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgu
 **Silah ve mühimmat (serbest harita):** elde M416, sırtta nişangâhsız RPG; başka silah ve ganimet yok. Yedek şarjör ve roket sınırsız, ekranda mermi sayısı yok, tutukluk yok.
 - **V basılı:** asker şarjörü çıkarıp pencereli yüzünü gösterir (0,45 sn), bırakınca aynısını takar (0,4 sn). Makinelide kutu elde, pompalıda fişekler ve RPG'de roket silahın üstünde görünür. Yedekler yelekte ve kemerde durur, yalnız eldeki silahınkiler görünür.
 - **R:** dolu şarjör takar. Yeni şarjör yuvaya oturmadan kesilirse eskisi kalır.
-- Boş silah kendiliğinden dolmaz ve değişmez, tetik boş ses verir. İncelerken ateşe basılırsa önce şarjör oturur; tuş hâlâ basılıysa ateş edilir.
+- Şarjör ya da roket bitince asker kendiliğinden yenisini takar. İncelerken ateşe basılırsa önce şarjör oturur; tuş hâlâ basılıysa ateş edilir.
 
 **Dron (5):** çömelip 1,8 sn'de kaldırırsın, 20 sn uçar. Fare yön, W/S hız, sol tuş ya da çarpma patlatır, 5 bırakır. Bedenin yerinde kalır, vurulursa yayın kopar. Sayısı sınırsız: patladıktan ya da bırakıldıktan 5 sn sonra yenisi sırtında. [Ayrıntı](DRON.md)
 

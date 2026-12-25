@@ -732,6 +732,7 @@ export function createRoam(canvas, hudRoot) {
       if (p.busy <= 0) finish();
     }
     inspect(dt, now);
+    if (!gear.gun.mag && p.cool < -0.15 && !fpv && !p.look && p.stagger <= 0) reload(); // boş silah kendiliğinden dolar
 
     p.grace -= dt;
     if ((p.calm += dt) > FREE.calm + FREE.heal && p.hits) { p.hits--; p.calm = FREE.calm; } // ateşten uzakta yavaşça toparlanır
@@ -739,7 +740,7 @@ export function createRoam(canvas, hudRoot) {
     controls.move(step);
     const free = !fpv && !p.look && p.stagger <= 0, trigger = controls.fire(now), loaded = gear.gun.mag > 0 && p.busy <= 0 && !p.look;
     if (!trigger) p.clicked = false;
-    else if (!loaded && p.busy <= 0 && !p.look && !p.clicked) { p.clicked = true; audio.empty(); teach('mag', 'R: şarjör değiştir. V basılı tut: şarjöre bak.', 5); }
+    else if (!loaded && p.busy <= 0 && !p.look && !p.clicked) { p.clicked = true; audio.empty(); }
     const standing = free && controls.stand;
     if (free && trigger && loaded && !p.hold) p.alert = 0.7; // nişan almadan ateş: silah bir süre omuzda kalır
     if (p.hold) holdCover(dt, standing);

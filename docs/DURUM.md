@@ -17,6 +17,7 @@
 - [x] Tamamlandı — 2026-12-25 · Kasma. Savaş ortasında derlenen shader'lar (280-550 ms donma) açılışa alındı; kalan en uzunu 13 ms. Kare yetişmeyince iç çözünürlük 1,5'ten 1'e kademeli iner, ışık ve efektler aynı. Intel UHD, 1920×1020, gece fırtınası, başsız Chrome: 15-23 FPS yerine 36-60 FPS (çoğu 39). Açılış önbelleksiz 12,6 sn'den 15 sn'ye çıktı.
 - [x] Tamamlandı — 2026-12-25 · Yeni şehir ile ağır çatışma birleştirildi. Node 125/125. Chrome'da 240 sn hızlandırılmış savaş hatasız (8 düşüş). Gece fırtınasında başlangıç noktasında ilk 5 sn'den sonra 54-59 FPS, oran 1,2. Hareketli uzun oturum ölçülmedi.
 - [x] Tamamlandı — 2026-12-25 · Yerde kalırken fareyle 360° bakış; gövde yerinde kalır. Chrome'da dört yön görüntülendi, Node 125/125.
+- [x] Tamamlandı — 2026-12-25 · Şarjör ve roket bitince otomatik dolum. Chrome'da M416 ve RPG'de tetik basılıyken ve dolum sırasında vurulunca denendi, dron uçarken denenmedi. Node 125/125.
 - [ ] Yeni düşme sesi, dron yoğunluğu ve koşu hissi elle ve kulakla denenmedi. Eski şerit haritalarında bandaj, tutukluk ve ganimet duruyor.
 - [ ] Şarjör kontrolü: yüksek siperde kask RPG roketinin bir kısmını örtüyor; çıkarma ve takma sesi kulakla dinlenmedi, kare süresi ölçülmedi, karanlık iç mekânda okunurluk ve elle oynanış hissi denenmedi.
 
