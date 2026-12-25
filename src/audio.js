@@ -135,6 +135,17 @@ function toBuffer(channels, sampleRate = SR) {
   return b;
 }
 
+// Ölünün cebindeki telefon: kısa melodi ve titreşim, kumaşın altından
+function phoneRing() {
+  const notes = [1175, 1397, 1760, 1397], a = new Float32Array(1.5 * SR);
+  for (let i = 0; i < a.length; i++) {
+    const t = i / SR, u = t * 8 % 1, fade = Math.min(1, (1.5 - t) * 8);
+    const w = TAU * notes[Math.floor(t * 8) % 4] * t;
+    a[i] = fade * ((Math.sin(w) + 0.25 * Math.sin(3 * w)) * Math.min(1, u * 30) * Math.exp(-3 * u) + 0.35 * Math.tanh(4 * Math.sin(TAU * 158 * t)) * (0.7 + 0.3 * Math.sin(TAU * 23 * t)));
+  }
+  return norm(a, 0.8);
+}
+
 // ---------- Örnekleri hazırlama ----------
 // Baştaki sessizliği ve uzun kuyruğu keser, seviyeyi eşitler, döngünün ek yerini kapatır
 function prepare(channels, { at = 0, dur = Infinity, loop, stereo }) {
@@ -201,6 +212,7 @@ async function loadBank() {
     }
     bank[name] = { list: ok, last: -1 };
   }));
+  bank.phone = { list: [toBuffer([phoneRing()])], last: -1 };
   if (missing.length) console.warn('Açılamayan sesler:', missing.join(', '));
   return bank;
 }
@@ -220,10 +232,11 @@ const NO_DRONE = { set() {}, stop() {} };
 export function createAudio({ ctx = null, ambient = true } = {}) {
   const offline = !!ctx;
   let bank = null, paused = false;
-  let out, world, muffle, echo, wanderBuf, loops = null;
+  let out, world, yard, muffle, echo, wanderBuf, loops = null;
   const voices = new Set(), drones = new Set();
   let hurt = 0, deaf = 0, lastMuffle = -1, breathLevel = 0, lastBreath = -1, heartT = 0, ringVoice = null, track = null;
   let weather = 'rain', fireLevel = 0, piloted = false, windT = 0, quiet = 0, voicesT = rnd(14, 34), groanT = 0;
+  let indoor = false, shelter = 0, dripT = 0, deafFor = 0; // çatı altı; sağırlığın azalmadan sürdüğü süre
 
   const ready = (shared ??= loadBank()).then(b => { bank = b; startLoops(); });
 
@@ -257,7 +270,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   }
 
   // Bir sese yer açar: doluysa önemi en düşük, en eski sesi keser. Uzaklık kısılması, boğulma ve gecikme burada.
-  function open({ x = 0, z = 0, gain = 1, ref = 20, lp = 20000, send = 0.1, prio = 1, delay = 0, pan, bus = world }) {
+  function open({ x = 0, z = 0, gain = 1, ref = 20, lp = 20000, send = 0.1, prio = 1, delay = 0, pan, bus = Math.hypot(x, z) > 6 ? yard : world }) {
     const d = Math.hypot(x, z), g = gain / (1 + d / ref);
     if (g < 0.002) return null;
     if (!offline && ctx.currentTime > 0 && ctx.state !== 'running') return null;
@@ -327,10 +340,14 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     muffle.Q.value = -3;
     world = ctx.createGain();
     world.connect(muffle).connect(out);
+    yard = ctx.createBiquadFilter(); // dışarısı: çatı altında duvarın ardından gelir
+    yard.frequency.value = ctx.sampleRate / 2;
+    yard.Q.value = -3;
+    yard.connect(world);
     echo = ctx.createConvolver();
     // ConvolverNode yalnızca bağlamın örnekleme hızını kabul eder (telefonlarda çoğunlukla 48000)
     echo.buffer = toBuffer([0, 1].map(() => resample(fieldEcho(), ctx.sampleRate)), ctx.sampleRate);
-    echo.connect(world);
+    echo.connect(yard);
     wanderBuf = toBuffer([wanderLoop()], WANDER_RATE);
     startLoops();
   }
@@ -348,7 +365,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       src.start(0, rnd(buffer.duration));
       loops[name] = { src, gain: amp.gain };
     };
-    if (ambient) { start('rain', RAIN[weather], world); start('wind', 0.02, world); start('fire', 0, world); start('helmet', RAIN[weather] * .68, world); start('wire', 0, world); }
+    if (ambient) { start('rain', RAIN[weather], yard); start('wind', 0.02, yard); start('fire', 0, yard); start('helmet', indoor ? 0 : RAIN[weather] * .68, world); start('wire', 0, yard); }
     start('feed', 0, out);
     start('breath_calm', 0, out);
     start('breath_panic', 0, out);
@@ -372,7 +389,14 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   function update(dt) {
     if (!ctx || !loops) return;
     const now = ctx.currentTime;
-    deaf *= Math.exp(-dt / 1.8);
+    if ((deafFor -= dt) <= 0) deaf *= Math.exp(-dt / 1.8);
+    const roof = indoor ? 1 : 0;
+    if (shelter !== roof) {
+      shelter = Math.abs(shelter - roof) < 0.01 ? roof : shelter + (roof - shelter) * Math.min(1, dt * 5);
+      const top = ctx.sampleRate / 2;
+      yard.frequency.setTargetAtTime(top * (620 / top) ** shelter, now, 0.05);
+    }
+    if (indoor && ambient && (dripT -= dt) <= 0) { drip(); dripT = rnd(1.2, 5); }
     const m = Math.max(hurt * 0.75, deaf, piloted ? 0.35 : 0);
     if (Math.abs(m - lastMuffle) > 0.004) {
       lastMuffle = m;
@@ -422,6 +446,24 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   const SAME = { log: 'wood', trunk: 'wood' };
   function impact(material, x = 0, z = 0) {
     play(`impact_${SAME[material] ?? material}`, { x, z, gain: 0.45 * rnd(0.75, 1.1), rate: rnd(0.88, 1.14), ref: 10, send: 0.05 });
+  }
+
+  /** Çatıdan sızan damla: suya değince perde yükselir, boş odada iki kez yankılanır. */
+  function drip() {
+    const x = rnd(-5, 5), z = rnd(-5, 5), f = rnd(700, 1250);
+    for (const [delay, gain] of [[0, 0.11], [0.11, 0.04], [0.24, 0.016]]) {
+      const v = open({ x, z, gain, delay, ref: 6, send: 0, prio: 0, bus: world });
+      if (!v) return;
+      const o = ctx.createOscillator(), g = v.gain.gain;
+      o.frequency.setValueAtTime(f, v.t0);
+      o.frequency.exponentialRampToValueAtTime(f * 1.9, v.t0 + 0.05);
+      g.setValueAtTime(0, v.t0);
+      g.linearRampToValueAtTime(v.g, v.t0 + 0.004);
+      g.setTargetAtTime(0, v.t0 + 0.01, 0.024);
+      o.connect(v.input);
+      addSource(v, o);
+      o.stop(v.t0 + 0.25);
+    }
   }
 
   function thunder() { play('thunder', { gain: rnd(0.35, 0.8), pan: rnd(-0.6, 0.6), rate: rnd(0.85, 1.05), delay: rnd(0.2, 1.5), send: 0.1, prio: 2 }); }
@@ -476,7 +518,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     // Dört motor: iki kaydın birbirinden hafif kaymış dört hâli; gövde kaydı yalnızca yakında duyulur
     const motors = [1, 1.004, 1.034, 0.977].map((ratio, i) => layer(whine[i % whine.length], ratio, 0.5));
     const near = body && layer(body, 1, 0);
-    thin.connect(air).connect(delay).connect(amp).connect(panner).connect(world);
+    thin.connect(air).connect(delay).connect(amp).connect(panner).connect(yard);
     panner.connect(send).connect(echo);
     let first = true, stopped = false, lastThrottle = 0;
 
@@ -572,6 +614,18 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       else unlock();
     },
     hush(seconds) { quiet = seconds; },
+    /** Çatı altı: dışarısı boğulur, adım betona basar, su damlar. */
+    setIndoor(on) {
+      if (on === indoor) return;
+      indoor = on; dripT = rnd(0.6, 2);
+      loops?.helmet?.gain.setTargetAtTime(on ? 0 : RAIN[weather] * .68, ctx.currentTime, .15);
+    },
+    /** Yakın büyük patlamanın ardı: çınlama sürer, silahlar uzaklaşır, sonra uzaktan biri bağırır. */
+    aftermath() {
+      deafFor = 2.2; quiet = 7; voicesT = rnd(27, 50);
+      play('shouts', { x: rnd(-30, 30), z: -40, gain: .55, lp: 1700, delay: 5, send: .35, prio: 3 });
+    },
+    phone(x, z) { play('phone', { x, z, gain: .42, ref: 5, lp: 3400, send: .03, prio: 3 }); },
     groan(x, z) {
       if (quiet > 0 || groanT > 0) return;
       groanT = rnd(8,15);
@@ -605,7 +659,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       weather = name in RAIN ? name : 'dry';
       windT = 0;
       loops?.rain?.gain.setTargetAtTime(RAIN[weather], ctx.currentTime, .4 + duration * .36);
-      loops?.helmet?.gain.setTargetAtTime(RAIN[weather] * .68, ctx.currentTime, .4 + duration * .36);
+      if (!indoor) loops?.helmet?.gain.setTargetAtTime(RAIN[weather] * .68, ctx.currentTime, .4 + duration * .36);
     },
     /** Yanan araç: en yakın yangının uzaklığı, yoksa Infinity. */
     setFire(dist) {
@@ -619,6 +673,13 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     empty() { play('empty', { gain: 0.15, send: 0.02, prio: 3 }); },
     step() {
       play('gear', { gain: .12, rate: rnd(1,1.25), delay: .055, send: .01 });
+      if (indoor) { // beton: kuru topuk, kum çıtırtısı, odanın kısa yankısı
+        const rate = rnd(1.3, 1.5);
+        play('step', { gain: .3 * rnd(.8, 1.1), rate, lp: 6000, send: 0 });
+        play('step', { gain: .08, rate, lp: 1700, delay: .1, send: 0, prio: 0 });
+        play('impact_concrete', { gain: .035, rate: rnd(.6, .8), delay: .02, send: 0, prio: 0 });
+        return;
+      }
       if (RAIN[weather]) play('impact_mud', { gain: .15, rate: rnd(.7,.94), send: .02 });
       play('step', { gain: 0.24 * rnd(0.75, 1.15), rate: rnd(0.9, 1.12), pan: rnd(-0.12, 0.12), send: 0.02 }); },
     flyby(x = 0, z = 0) {
@@ -632,7 +693,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     setHurt(v) { hurt = clamp(v, 0, 1); },
     // Yağmur ve rüzgâr sürer
     stopAll() {
-      quiet = groanT = 0; voicesT = rnd(14,34); hurt = deaf = breathLevel = 0; piloted = false;
+      quiet = groanT = deafFor = 0; voicesT = rnd(14,34); hurt = deaf = breathLevel = 0; piloted = false;
       if (!ctx) return;
       loops?.feed?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
       for (const v of [...voices]) kill(v, 0.08);

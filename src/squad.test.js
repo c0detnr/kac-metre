@@ -293,3 +293,30 @@ function realCovers(spots, solids, space) {
   };
 }
 test('gerçek body, nav ve covergrid ile 60 sn savaş', () => { for (let seed = 1; seed <= 3; seed++) battle({ space: createSpace, nav: createNav, covers: realCovers }, seed); });
+
+test('yaralı dost yardım bekler: sürüklenir, sarılınca döner, sarılmazsa ölür', () => {
+  const a = arena({ me: { x: 0, z: 0 } }), down = () => {
+    const e = a.squad.spawn('ally', 3, 3);
+    for (let i = 0; i < 200 && e.phase !== 'crawl' && !e.dead; i++) a.squad.hit(e, 'torso', new THREE.Vector3(), 1);
+    return e;
+  };
+  let e = down();
+  while (e.dead) e = down();
+  assert.equal(a.squad.count('ally'), 0); assert.equal(a.squad.wounded(3, 3, 1.6), e);
+  e.drag = true;
+  const { x, z } = e;
+  a.run(3); assert.ok(e.x === x && e.z === z, 'sürüklenirken kendi gitmez');
+  const left = e.timer;
+  a.run(3, () => { e.bound = true; }); assert.ok(Math.abs(e.timer - left) < 0.1, 'sarılırken kan durur');
+  a.squad.mend(e); a.run(2);
+  assert.ok(!e.dead && e.phase !== 'crawl' && a.squad.count('ally') === 1 && !a.squad.wounded(e.x, e.z, 5));
+  a.squad.kill(e, null);
+  e = down(); while (e.dead) e = down();
+  a.run(30); assert.ok(!e.dead); a.run(30); assert.ok(e.dead);
+});
+
+test('karanlıkta uzaktan görülmez, fener görüş mesafesini aşar', () => {
+  const shots = (me, z) => { const a = arena({ me }); a.squad.setSight(26); const e = a.squad.spawn('enemy', 0, z); let seen = false; a.run(0.6, () => { seen ||= e.see === 2; }); return seen; };
+  assert.equal(shots({}, -20), true); assert.equal(shots({ dark: true }, -20), false); assert.equal(shots({ dark: true }, -9), true);
+  assert.equal(shots({}, -34), false); assert.equal(shots({ lit: true }, -34), true);
+});

@@ -4,10 +4,14 @@
 
 ## Three.js web | Aktif geliştirme
 
+**25 Aralık 2026 — Oynanış fikirleri.** Ternograd'ın köprü çevresi, çatışma temposu ve yeniden doğma akışı koddan incelendi. Dostların tuttuğu hattın metreyle izlenmesi, sisle geçiş ve gece aydınlatmasının görünürlüğe etkisi öneri aşamasında. Tasarım kararı alınmadı, oyun kodu değişmedi ve oynanış testi yapılmadı.
+
 **25 Aralık 2026 — Açık harita planı.** Serbest WASD hareketi ve düzensiz yerleşimli 600×600 m Ternograd haritası [planlandı](HARITA.md), yerleşim onaylandı. Kod yazılmadı, oyun testi yapılmadı.
 
 - [x] Tamamlandı — 2026-12-25 · Ternograd 1. aşama: 140×120 m köprü çevresi, WASD, 360° kamera, Space ile siper, her yönden düşman, ölünce dost mevzide doğma. Bilgisayarda varsayılan harita. Intel UHD, 1080×608, Chrome: 25 sn otomatik çatışmada kare süresi ortanca 16,7 ms, %95 16,9 ms, iki takılma (en uzunu 333 ms). 90 sn hızlandırılmış çatışmada 6 düşman, 2 ölüm, hata yok. Duvar siperi 18 denemede 15 kez tuttu. Node 93/93.
 - [x] Tamamlandı — 2026-12-25 · 0 ile serbest kamera, sağ altta kâğıt minimap, M ile büyük harita. Chrome’da iki boyut da görüntülendi, harita çizimi 0,02 ms. Node 94/94.
+- [x] Tamamlandı — 2026-12-25 · Korku ve duygu: karanlık iç mekân ve fener, yaralı dostu sürükleme ve sarma, ölünün telefonu, büyük patlamadan sonra sessizlik. Chrome’da yedi senaryo görüntülendi. Fener kapalı, açık ve aç-kapa bölümlerinde ortanca kare 17 ms, en uzunu 167 ms. Çatışmalı ölçümler bilgisayar yükü yüzünden tutarsız, tekrar gerekiyor. Sesler kulakla dinlenmedi. Node 96/96.
+- [ ] [Oyuncunun FPV dronu](DRON.md): plan yazıldı, onay bekliyor.
 - [ ] Ternograd: elle oynanış hissi, ses yönleri, iki takılmanın nedeni, dronların duvardan geçmesi, telefon kontrolleri, suya isabet efekti.
 - [ ] Devam ediyor — 2026-12-25 · Yan mevzi anonslarını kaldır, altı silahı sabit 1× kırmızı noktaya geçir. Silah değiştirme, ikmal ve Chrome kontrolleri bekliyor.
 

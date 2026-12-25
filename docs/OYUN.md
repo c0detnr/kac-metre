@@ -5,7 +5,13 @@ Bu belge web sürümünü anlatır. Godot sürümünün güncel kapsamı [Godot 
 **Tek cümle:** Siperin eriyor, karşıdan geliyorlar, ne kadar dayanırsın?
 Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgusal. Bayrak yalnızca oyuncunun görünümünü değiştirir.
 
-**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, F sar, E al, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, F sar, E al, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+
+**Serbest haritada korku ve duygu**
+- **Karanlık iç mekân:** çatı altında ortam kararır, dışarının sesi boğulur, betonda ayak sesi ve damla duyulur. Fenersiz oyuncuyu düşman en çok 12 m'den görür; ateş edince 1,5 sn görünür olur. T feneri yakar, düşmanın görüşü 15 m uzar.
+- **Yaralı dost:** başından vurulmayan dostların çoğu yere düşer, 38-55 sn dayanır. Yanında F'yi 3 sn basılı tut: kalkar, savaşa döner. E sürükler ya da bırakır; sürüklerken ateş edilmez. Sarılmazsa ölür.
+- **Ölünün telefonu:** en erken 2,5 dk sonra, çatışma dinince yakındaki bir ölünün yanında çalar. Ekranda “Annem” yazar, açan olmaz. Sonraki en erken 8 dk sonra.
+- **Patlamadan sonra sessizlik:** yakına düşen top mermisinden sonra kulak çınlar, toz kalkar, 35 m içindeki askerler siner. 5 sn sonra uzaktan biri bağırır. En çok 25 sn'de bir.
 
 ## Asker hazırlığı
 

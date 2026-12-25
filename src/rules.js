@@ -77,7 +77,7 @@ export const BLASTS = {
 };
 export const PROP_HP = { barrel: 2, crate: 4, vehicle: 9 };
 // Serbest harita. Hızlar m/sn; hits: ölmeden önceki isabet, 360° ateş altında 3 çok az kalıyor.
-export const FREE = { hits: 5, walk: 2.1, jog: 3.9, sprint: 5.4, aim: 2, crouch: 1.6, slide: 1.8, respawn: 3 };
+export const FREE = { hits: 5, walk: 2.1, jog: 3.9, sprint: 5.4, aim: 2, crouch: 1.6, slide: 1.8, respawn: 3, drag: 1.1, help: 1.6 }; // drag: yaralı sürüklerken hız · help: yaralıya uzanma (m)
 export const FUSE = 2; // yere düşen bombanın süresi (sn)
 
 export const lerp = (a, b, k) => a + (b - a) * k;

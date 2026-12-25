@@ -43,7 +43,8 @@ const { clamp, damp, smoothstep, DEG2RAD } = THREE.MathUtils;
 const v = new THREE.Vector3();
 const basePos = new THREE.Vector3();
 const baseQuat = new THREE.Quaternion();
-export function createRender(canvas) {
+/** torch: fener ışığı olsun mu. Sönükken sahneden çıkar: açıkken her piksele maliyeti var. */
+export function createRender(canvas, { torch = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -81,6 +82,8 @@ export function createRender(canvas) {
   hemi.position.set(0, 1, 1.1); // kameraya eğik: çuval ve tahtanın ön yüzü siyaha gömülmez
   const fire = new THREE.DirectionalLight(0xff8c48, 0);
   scene.add(key, key.target, hemi, fire, fire.target);
+  const beam = torch ? new THREE.SpotLight(0xffeccc, 95, 34, 0.4, 0.75, 1.5) : null;
+  if (beam) { beam.visible = false; scene.add(beam, beam.target); }
 
   // Gökyüzü
   const skyUniforms = {
@@ -159,7 +162,7 @@ export function createRender(canvas) {
   const climate = { snow: 0, gust: 0, dust: 0, wet: 0 };
   let bolt = 0, nextBolt = 6, twin = false;
   let flareAge = FLARE_TIME, flareX = 0, flareY = 0, flareZ = -13;
-  let nextBlast = 4, blast = 0, warmed = false, sheltered = false, ghosting = false;
+  let nextBlast = 4, blast = 0, warmed = false, sheltered = false, gloom = 0, ghosting = false;
 
   function resize() {
     const w = Math.max(1, canvas.clientWidth || innerWidth), h = Math.max(1, canvas.clientHeight || innerHeight);
@@ -372,8 +375,9 @@ export function createRender(canvas) {
     lift.r += BOLT_TINT.r * 0.16 * bolt; lift.g += BOLT_TINT.g * 0.16 * bolt; lift.b += BOLT_TINT.b * 0.16 * bolt;
     scene.fog.color.setRGB(...sun.fog).multiplyScalar(air.light).add(lift);
     rainUniforms.uRainColor.value.copy(scene.fog.color).multiplyScalar(0.5);
-    hemi.intensity = sun.hemi * air.light + 5 * bolt;
-    scene.environmentIntensity = 1 + 0.5 * power + 2 * bolt;
+    const dim = 1 - 0.72 * gloom; // çatı altında gökten ışık gelmez
+    hemi.intensity = (sun.hemi * air.light + 5 * bolt) * dim;
+    scene.environmentIntensity = (1 + 0.5 * power + 2 * bolt) * dim;
   }
 
   // Geçiş sırasında yalnız ışıklar ve uniform'lar güncellenir. Ortam haritası bir kez alınır.
@@ -448,6 +452,7 @@ export function createRender(canvas) {
     time = t;
     uTime.value = t % 3600;
     if (transition) blendMood(dt);
+    gloom += ((sheltered ? 1 : 0) - gloom) * Math.min(1, dt * 2.5);
     const wash = 1 + finalPass.uniforms.uDrizzle.value * 1.5;
     dirt.x = Math.max(0,dirt.x - dt * wash * .078);
     dirt.y = Math.max(0,dirt.y - dt * wash * .067);
@@ -605,7 +610,12 @@ export function createRender(canvas) {
   function setHurt(k) { finalPass.uniforms.uHurt.value = k; }
   function setSuppress(k) { finalPass.uniforms.uSuppress.value = clamp(k, 0, 1); }
   function setFade(k) { fade = k; }
-  /** Çatı altı: yağmur çizilmez, sesi ve ıslaklığı sürer. */
+  /** Fener: from noktasından to'ya bakar; from yoksa söner. */
+  function setTorch(from, to) {
+    beam.visible = !!from;
+    if (from) { beam.position.copy(from); beam.target.position.copy(to); beam.target.updateMatrixWorld(); }
+  }
+  /** Çatı altı: yağmur çizilmez, ortam kararır. */
   function setShelter(on) { sheltered = on; rain.visible = air.rain > 0 && !on; }
 
   setMood({});
@@ -622,7 +632,7 @@ export function createRender(canvas) {
     },
     /** Ekrandaki nişangâh ya da null; doluyken oyun askeri gizlemeli (hızlı dönüşte namlusu kadraja girer). */
     get scoped() { return scoped; },
-    renderer, scene, camera, setView, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade, setShelter,
+    renderer, scene, camera, setView, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade, setShelter, setTorch,
   };
   return api;
 }

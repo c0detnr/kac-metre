@@ -147,6 +147,8 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `me = { x, y, z, yaw, state, dead, hitTest }`. `e = { side, x, y, z, s, dead, target }`, `target = { e, hitTest }`.
 - `onShot(e, from, to) → bool` ışını yürütür ve vurduğunu söyler. `toss(from, x, z)` el bombası.
 - `hear(x, z, side = 'ally')`: silah sesi, karşı taraf o yöne yönelir. `dead`: cesetler. `setSight(metre)`. Asker doğurmak ~7 ms, karede bir tane.
+- Yaralı dost: `phase: 'crawl'` ve `saved: true`. `wounded(x, z, reach) → e | null`, `mend(e)` ayağa kaldırır. Oyun `e.drag`'ı tutarken `true` yapar ve askeri kendisi taşır; sararken her karede `e.bound = true` yazar, kan durur. `timer / span` kalan ömür oranıdır.
+- `me.lit` (fener) görüşü 15 m uzatır, `me.dark` (fenersiz çatı altı) 12 m'ye indirir.
 - `sound` ses modülünün dünya koordinatı alan hâlidir: `shot(who, x, z, weapon)`, `scream(x, z)`, `bodyfall(x, z)`, `headshot(x, z)`.
 
 ## src/tempo.js (saf) — `createTempo({ rnd })`
@@ -163,4 +165,6 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `soldier.setLean(side)`: -1 sol, 1 sağ uç. `lean`'de `setFacing` sipere bakar, asker duvardan 0.38 m uzakta durur. Alçak siperde 0 ver: `blind` o zaman üstten uzanır.
 - `threats`: `me.z` ve `me.yaw` okunur, yoksa eski şerit davranışı. Derinlik 4. parametrede: `shell(x, me, witness, z)`. Ses modülünün ham hâlini ister, yönü kendi çevirir.
 - Çevresinde dolaşılan her siper `both: true` olmalı.
+- `createRender(canvas, { torch: true })`, `render.setTorch(from | null, to)`: fener. Sönükken ışık sahneden çıkar; iki hâlin shader'ları açılışta derlenir. `setShelter(on)` ortam ışığını da kısar.
+- `audio.setIndoor(on)`: 6 m'den uzaktaki sesler boğulur, damla ve beton adım açılır. `audio.aftermath()`: uzun çınlama, 7 sn kısık silahlar, 5. saniyede uzak bağırış. `audio.phone(x, z)`: tek çalış. Damla ve telefon sentezdir, dosyaları yoktur.
 - `createAtmosphere`: `me.z` okunur, yoksa 0.

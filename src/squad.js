@@ -13,6 +13,8 @@ const ESCORT = [8, 20]; // dostun oyuncuya uzaklığı (m)
 const CLUMSY = 24; // dost yakında da bu uzaklıktaki kadar dağıtır: işi oyuncu yapar
 const HOP = 18; // ateş altında tek atılım (m)
 const WALK = { enemy: 1.7, ally: 2.2 }; // dost, yürüyen oyuncuya yetişir
+const GLOOM = 12, BEAM = 15; // çatı altındaki karanlıkta görülme uzaklığı; yanan fenerin görüşe eklediği (m)
+const DYING = [38, 55], CREEP = 5; // yaralı dostun ömrü ve başta sürünmesi (sn)
 const MEMORY = 12, RUMOR = 20; // gördüğünü ve duyduğunu aklında tutma (sn)
 const RULES = { enemy: { ...ENEMY, ready: TEMPER.ready }, ally: ALLY };
 
@@ -86,7 +88,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   /** 0 görmez (duvar, uzak) · 1 hedef siperinin arkasında, siperi dövülür · 2 açıkta */
   function sees(e, f, x = peeking(e) ? e.hold.px : e.x, z = peeking(e) ? e.hold.pz : e.z, up = e.low ? 0.4 : 1.5) {
     const d = Math.hypot(f.x - x, f.z - z);
-    if (d > sight) return 0;
+    if (d > (f.lit ? sight + BEAM : f.dark ? GLOOM : sight)) return 0;
     eye.set(x, groundY(x, z) + up, z); body.set(f.x, f.y + height(f), f.z);
     if (space.raycast(eye, body)) return 0;
     const c = covers.raycast(eye, body);
@@ -368,16 +370,32 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     list.splice(i, 1); dead.push(e);
     e.dead = true; e.age = 0; e.phase = 'dead'; e.s.die(impulse);
   }
-  function crawl(e) { settle(e); e.phase = 'crawl'; e.timer = range([7, 13]); e.cry = 0.4; e.s.setState('crawl'); }
+  /** saved: sarılırsa kalkabilen dost; uzun süre yerde bekler. */
+  function crawl(e, saved = e.side === 'ally') {
+    settle(e); e.phase = 'crawl'; e.saved = saved; e.drag = e.bound = false;
+    e.timer = e.span = range(saved ? DYING : [7, 13]); e.cry = 0.4; e.s.setState('crawl');
+  }
+  /** Yanındaki yaralı dost ya da null. */
+  function wounded(x, z, reach) {
+    let best = null;
+    for (const e of list) if (e.phase === 'crawl' && e.saved) { const d = Math.hypot(e.x - x, e.z - z); if (d < reach) { reach = d; best = e; } }
+    return best;
+  }
+  /** Sarılan dost savaşa döner. */
+  function mend(e) {
+    e.hp = ALLY.hp; e.limbs = {}; e.saved = e.drag = e.bound = false; e.alert = 10;
+    settle(e); hide(e, 1);
+  }
 
   function hit(e, part, impulse, damage) {
     if (e.dead) return 'hit';
     const down = e.phase === 'crawl', w = wound(e, part, damage);
     if (w.sever) e.s.sever(part, impulse);
     if (w.sever || (e.side === 'ally' && w.state !== 'alive')) sound.scream(e.x, e.z);
-    if (w.state === 'dead') { kill(e, impulse); sound.bodyfall(e.x, e.z); return 'kill'; }
+    const spared = e.side === 'ally' && !down && !w.sever && part !== 'head' && rnd() < 0.7; // çoğu hemen ölmez, yardım bekler
+    if (w.state === 'dead' && !spared) { kill(e, impulse); sound.bodyfall(e.x, e.z); return 'kill'; }
     if (down) return 'hit';
-    if (w.state === 'crawl') { crawl(e); return 'kill'; }
+    if (w.state !== 'alive') { crawl(e, e.side === 'ally' && !w.sever); return 'kill'; }
     e.s.flinch(impulse); e.alert = 10; e.sup = Math.max(e.sup, 0.5);
     if (e.phase !== 'move') hide(e, 0.6);
     return 'hit';
@@ -490,11 +508,14 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
         if (e.timer < -1.1) hide(e);
         break;
       case 'crawl': { // geldiği yöne, ateşten uzağa
+        if ((e.cry -= dt) <= 0) { sound.groan?.(e.x, e.z); e.cry = range([4, 7]); }
+        if (e.bound) { e.bound = false; e.timer += dt; break; } // sarılırken kan durur; saran her karede yeniler
+        if (e.timer <= 0) { kill(e, null); break; }
+        if (e.drag) { e.s.setFacing(Math.atan2(e.z - me.z, me.x - e.x)); break; }
+        if (e.saved && e.timer < e.span - CREEP) break;
         know(e);
         const d = gap(e, known) || 1, gx = e.x + (e.x - known.x) / d, gz = e.z + (e.z - known.z) / d;
         e.s.setFacing(Math.atan2(e.z - gz, gx - e.x)); step(e, dt, gx, gz, 0.22);
-        if ((e.cry -= dt) <= 0) { sound.groan?.(e.x, e.z); e.cry = range([4, 7]); }
-        if (e.timer <= 0) kill(e, null);
         break;
       }
     }
@@ -543,5 +564,5 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     rumor.enemy.age = rumor.ally.age = Infinity;
   }
 
-  return { list, dead, spawn, update, hit, suppress, blast, kill, count, clear, hear, setSight(metre) { sight = metre; } };
+  return { list, dead, spawn, update, wounded, mend, hit, suppress, blast, kill, count, clear, hear, setSight(metre) { sight = metre; } };
 }
