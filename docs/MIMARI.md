@@ -111,3 +111,43 @@ Oynanış. `window.__game` test için durumu gösterir. Adım en çok 1/30 sn; s
 - `update` her karede `focusX` almalı; uzaktaki küçük ayrıntı onunla gizlenir. Orman zemini `shaders.js`'teki çamurun `puddle` ve `wetness` değişkenlerine bağlıdır, adlarını değiştirme.
 - Orman tek başına en çok 33 çizim, 106 bin üçgen. Her haritanın `dev/` sayfasında görüş hattını denetleyen `check()` vardır; yer değiştirince çalıştır.
 - Konvoy: beş patlama zinciri oyundaki tutuşma yarıçaplarına göre dizildi (araç 4,9 / sandık 4,2 / varil 3,6 m). Yarıçapı küçültürsen zincir kopar; `chains` alanıyla denetle.
+
+# Serbest hareket sözleşmesi (Ternograd, 1. aşama)
+
+Plan: [HARITA.md](HARITA.md). Eski üç harita ve `src/game.js` aynen çalışır ve atmosfer referansıdır. Serbest oyun `src/roam.js` içinde ayrı birleşir. Ortak modüllere eklenen her alan isteğe bağlıdır ve verilmezse eski davranış değişmez.
+
+**Eksenler.** Metre, saniye, +y yukarı. `yaw` sürekli artar, sarılmaz: bakış yönü `(sin yaw, 0, -cos yaw)`, + sağa. Asker açısı `setFacing(π/2 - yaw)`. `rot` three.js `rotation.y`'dir: yerel (lx, lz) → dünya `x + lx·cos + lz·sin`, `z - lx·sin + lz·cos`.
+
+**Katı (solid).** `{ x, z, hw, hd, rot, y0, y1, material, cover?, thin? }`: planda dönük kutu, `hw`/`hd` yarı boy, `y0`/`y1` dünya yüksekliği. `cover` varsa yıkılabilir siperdir: mermiyi `covers.raycast` keser, katı yalnız yürümeyi ve yaslanmayı ilgilendirir. `thin`: ağaç gibi ince gövde. Üstünden geçilecek kadar alçak (0.4 m altı) şey katı değildir.
+
+**Zemin tek katlıdır.** `groundY(x, z)` köprü üstünde tabliye yüksekliğini verir. Bu aşamada merdiven, üst kat ve köprü altı yok.
+
+## src/bridge.js — `createBridge(scene)`
+`{ id: 'bridge', name: 'Ternograd köprüsü', bounds: { x0, x1, z0, z1 }, start: { x, z, yaw }, groundY(x, z), solids: [katı], covers: [{ x, z, rot, w, h, material }], props: [{ type, x, z, rot }], corpseSpots: [{ x, z, rot }], loot: [{ x, z }], posts: { ally: [{ x, z }], enemy: [{ x, z }] }, indoor(x, z) → bool, crater(x, z, r), clearCraters(), update(dt, t, x, z), setVisible(bool) }`
+Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, haritaya yayılır.
+
+## src/body.js (saf, three.js'siz) — `createSpace({ solids, bounds })`
+- `add(solid)`, `remove(solid)`, `near(x, z, r, out) → out`
+- `push(pos, radius, y)`: daireyi katılardan ve sınırdan dışarı iter, duvar boyunca kaydırır. `pos.x`, `pos.z` değişir. Hızlı adımda tünellemez: `move(pos, dx, dz, radius, y)`.
+- `raycast(from, to, { covers = false } = {}) → { solid, t, nx, nz } | null`; `covers: true` yıkılabilir siperleri de sayar.
+- `findCover(pos, yaw, reach = 3) → tut | null`, `slide(tut, metre) → tut`. `tut = { solid, x, z, nx, nz, tx, tz, along, min, max, tall, edge }`: `x,z` askerin duracağı yer, `n` siperden askere, `t` askerin siperi yüzüne aldığında sağı, `tall` = 1.5 m ve üstü, `edge` = -1 sol uçta, 1 sağ uçta, 0 arada.
+
+## src/nav.js (saf) — `createNav({ space, bounds, step = 1, radius = 0.35 })`
+`{ free(x, z), path(from, to, out) → out | null ([{ x, z }], köşeleri düzleştirilmiş), refresh(x, z, r) }`
+
+## src/squad.js — `createSquad({ scene, space, nav, covers, fx, sound, render, createSoldier, groundY, spots, onShot, toss })`
+İki tarafın yapay zekâsı. `spots`: `map.covers` ile aynı sırada, `cover` alanı dolu.
+`{ list, spawn(side, x, z) → e | null, update(dt, me), hit(e, part, impulse, damage) → 'hit' | 'kill', suppress(e, amount), blast(pos, size), kill(e, impulse), count(side), clear() }`
+- `me = { x, y, z, yaw, state, dead, hitTest }`. `e = { side, x, y, z, s, dead, target }`, `target = { e, hitTest }`.
+- `onShot(e, from, to) → bool` ışını yürütür ve vurduğunu söyler. `toss(from, x, z)` el bombası.
+- `sound` ses modülünün dünya koordinatı alan hâlidir: `shot(who, x, z, weapon)`, `scream(x, z)`, `bodyfall(x, z)`, `headshot(x, z)`.
+
+## src/tempo.js (saf) — `createTempo({ rnd })`
+`update(dt, { contact, enemies, allies, wounded }) → olay | null`. Olay: `{ type: 'patrol', count } | { type: 'assault', count } | { type: 'drone' } | { type: 'shell' } | { type: 'ally' } | { type: 'calm' }`. 10 saniye kuralı burada. `spawnPoint(posts, me, clear, rnd)`: 28-60 m uzakta ve görünmeyen doğuş yeri ya da null.
+
+## Ortak modüllere eklenenler
+- `covers.add({ ..., rot = 0, both = false })`: levha `rot` kadar döner; `both` arka yüzü de çizer. `raycast`, `damage`, `onChunk`, `onTopple` dünya koordinatında kalır.
+- `render.setView({ ..., z = 0, free = false })`. `free: true`: kamera, gölge, yağmur, fişek ve ufuk oyuncunun yerine ve bakışına göre her yönde çalışır. Ek kipler `'walk'` ve `'high'` (ayakta yaslanma). `render.setObstacle(fn)`: `fn(from, to) → 0..1`, kamera duvarın içine girmez.
+- `soldier.setState`: ek durumlar `'walk'` (ayakta, silah göğüste, düşük hızda yürüyüş), `'lean'` (yüksek sipere sırt ya da omuz vererek ayakta bekleme). `'aim'` durumunda her yöne yürünür, ayaklar kaymaz.
+- `threats`: `me.z` ve hedefin `z`'si okunur, yoksa 0.
+- `createAtmosphere`: `me.z` okunur, yoksa 0.

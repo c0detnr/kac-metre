@@ -6,6 +6,7 @@
 
 **25 Aralık 2026 — Açık harita planı.** Serbest WASD hareketi ve düzensiz yerleşimli 600×600 m Ternograd haritası [planlandı](HARITA.md), yerleşim onaylandı. Kod yazılmadı, oyun testi yapılmadı.
 
+- [ ] Devam ediyor — 2026-12-25 · Ternograd 1. aşama: köprü çevresi, WASD, 360° kamera, Space ile siper, her yönden düşman. [Sözleşme](MIMARI.md).
 - [ ] Devam ediyor — 2026-12-25 · Yan mevzi anonslarını kaldır, altı silahı sabit 1× kırmızı noktaya geçir. Silah değiştirme, ikmal ve Chrome kontrolleri bekliyor.
 
 - [x] Tamamlandı — 2026-12-25 · [Yan mevziye isabet](yan-mevzi.jpg) ve [Merkez çağrısı](yan-mevzi-telsiz.jpg). Chrome’da 1080×608 gece sağanağında P panelinden denendi. Dost sayısı 3’ten 2’ye indi. Baş koruma, iki altyazı ve oyunun sürmesi doğrulandı. 19 saniyelik tarayıcı ses kaydında ıslık, patlama, boğulma, çınlama ve iki Türkçe çağrı dinlendi. Kaçan dost ve yeniden başlatma dahil Node testleri 45/45.
