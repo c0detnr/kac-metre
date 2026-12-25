@@ -134,7 +134,7 @@ function wing(M, at, spec) {
       const x=b*pitch, y=n*FLOOR, wide=shop && !n && side===1, ww=wide?pitch-.5:!b && floors>3?.95:w;
       if (gates.some(p=>!n && Math.abs(p-x)<ww/2+1.15) || own.some(o=>Math.abs(x-o.p)<(o.w+ww)/2+.35 && y+hi>o.y0-.3 && y+lo<o.y1+.3)) continue;
       if (y+hi>cut(x)-.1 && rnd()<.7) continue;
-      const kind=wide?'empty':clean && rnd()<.55?'dark':pick(glass), hang=balconies.includes(b) && n && side===1;
+      const kind=wide?'empty':clean && rnd()<.55?'dark':pick(glass), hang=balconies.includes(b) && n>(shop?1:0) && side===1;
       const lift=!b && floors>3 && n ? -.62 : 0; // merdiven boşluğunun penceresi yarım kat aşağıda
       holes.push(win(x,hang?w*1.25:ww,y+(wide?.5:hang?.3:lo)+lift,y+hi+lift,kind));
       if (cut(x)<y+hi+.5) continue;
@@ -355,7 +355,7 @@ function corner(M, {floors, cut, wingCut, open, paint, roof, color, tower, balco
   if (tower) {
     const T=createFrame(M.main,M.solids,7.3,A.eaves,shift+1.8,0,M.detail), q=createFrame(M.far,[],7.3,A.eaves,shift+1.8,0), r=2.7;
     for (const [n,seg] of [[-r,r,r,r],[r,r,r,-r],[r,-r,-r,-r],[-r,-r,-r,r]].entries()) {
-      wall(T,seg,{h:2.9,base:-.4,out:paints[paint],inn:inside,holes:[win(0,1.5,.6,2.2,n?'dark':'burnt')],soots:M.soots,solid:null});
+      wall(T,seg,{h:2.9,base:-.4,out:paints[paint],inn:inside,holes:[win(0,1.5,.6,2.2,n?'dark':'burnt')],solid:null});
       q.box(n%2?.1:2*r,3.2,n%2?2*r:.1,paints[paint],n===1?r:n===3?-r:0,1.3,n===0?r:n===2?-r:0);
       q.box(n%2?.14:1.5,1.6,n%2?1.5:.14,BLACK,n===1?r:n===3?-r:0,1.4,n===0?r:n===2?-r:0);
     }
