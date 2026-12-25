@@ -49,6 +49,12 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - Bina `sites` içinde `{x, z, w, d, rot, y}`; `rot` Three.js y dönüşüdür, ön yüz yerel +z. Yerel noktayı `place(s,u,v)`, uzaklığı `boxDistance(s,x,z)` verir.
 - Komşuya taşan duvar `around` üzerinden iki parçaya da eklenir; `t.solids` parçanın bütün katılarını içermelidir.
 
+### src/streets.js, src/river.js
+- `buildStreets(t, kit)` bordürü `stations[n].next`, direkleri `t.poles` verisinden kurar; tel `prev` ile komşu parçadaki direğe de gider. Ayakta kalan lambaları `[{x, z, top, street}]` döndürür. `buildRiver(t, palette, kit)` yalnız kent parçasında çağrılır. İkisi de parçanın `main` ve `fine` ağlarına ekler, yeni çizim çağrısı açmaz.
+- `plan.paving(x,z)` → `[sokağa dik uzaklık, sokak boyu, kaplama 0..1, kavşağa uzaklık]`. `terrain()` bunu `street` özniteliğine yazar, `groundMaterial(time, fires, true)` okur. Kır parçasında öznitelik yoktur, kaplama 0 sayılır.
+- `plan.platform(x,z)` toprağın üstündeki basılan yapıdır (tabliye, rıhtım, basamak), yoksa `undefined`. `groundY` önce buna bakar. Kent köprüsünün kotu `deckY(crossing, u)`; çizim aynı işlevi kullanır.
+- `plan.crossing` geçitsiz nehir parçasında `null`; `type`: `great | broken | foot | bridge | ford`. `plan.half(z)` nehrin yarı enidir. Köprülerin orta çizgisi (0,35 m yarıçapla) boş kalmalı.
+
 ## src/covers.js — `createCovers(scene, { onChunk, onTopple })`
 `{ list, add({x, y, z, w, h, material, coarse}) → cover, raycast(from, to) → {cover, point, t} | null, damage(point, radius, power), integrity(cover) → 0..1, remove(cover), update(dt), clear() }`
 - Siper z'sinde x-y düzleminde levhadır; mermi levhayı geçtiği noktada dolu hücreye çarpar ya da delikten geçer. Uzaktaki düşman siperi `coarse: true` (büyük hücre).

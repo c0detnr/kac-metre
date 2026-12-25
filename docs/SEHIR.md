@@ -44,7 +44,9 @@ Intel UHD (Raptor Lake-P), başsız Chromium, 1080×608, aynı makinede `4030a8e
 
 ## Bilinen kusurlar
 
-- Nehrin iki kıyısı boş ve rıhtım sokakları dümdüz. Her 64 m'de bir köprü veya sığlık var (5. aşama).
+- Rıhtım sokakları ve rıhtım duvarı dümdüz. Köprü tabliyesinin asfaltında zemindeki çatlak ayrıntısı yok.
+- Tabliye tek yükseklik olarak bilinir: köprünün altından geçen mermi ve dron tabliyeye çarpmış sayılır.
+- Yaya geçidi ve şerit yalnız yarı eni 3 m'den geniş sokaklarda var. Lambalar gündüz de yanık görünüyor.
 - Aynı 6 bina kalıbı dönerek tekrarlanıyor (3. aşama).
 - Çevre sokağının dış tarafında bina yok. Köşelerde boşluk kalabiliyor.
 - Savaş enkazı eski Ternograd'dan hâlâ seyrek ve rastgele (4. aşama).
@@ -54,10 +56,10 @@ Intel UHD (Raptor Lake-P), başsız Chromium, 1080×608, aynı makinede `4030a8e
 Her aşamanın sonunda oyun açılır, testler geçer, görüntüler incelenir, commit ve push yapılır.
 
 - [x] **1. Şehir planı.** 2026-12-25.
-- [ ] **2. Sokaklar (`src/streets.js`).** Kaldırım taşı, sürekli bordür, şerit ve yaya geçidi, rögar, oluk suyu, daha çok direk ve kablo. Zemin malzemesinde kent dalı; eski haritanın renkleri bozulmamalı.
+- [x] **2. Sokaklar (`src/streets.js`).** 2026-12-25. Sürekli bordür, kaldırım ve meydan plakası, şerit, yaya geçidi, rögar, oluk suyu, direk, çift tel, trafik ışığı, tabela. Zemin malzemesinin kent dalı yalnız sonsuz dünyada derlenir, Ternograd'ın shader'ı aynı kaldı.
 - [ ] **3. Binalar.** Panel blok, köşe ve L biçimli apartman, dükkân, ev. Uzakta sade model.
 - [ ] **4. Savaş izi.** Hasar kümeleri, açık odalar, pusuya düşmüş konvoy, kavşakta tank, barikat.
-- [ ] **5. Nehir.** Rıhtım, büyük köprü, çökmüş köprü, yaya köprüsü. Köprü sayısı azalacak.
+- [x] **5. Nehir (`src/river.js`).** 2026-12-25. Kentte nehir 38 m, iki yanda beton rıhtım, korkuluk ve basamak. Beş geçit yerine üç: bulvarda büyük köprü ve kontrol noktası, bir uçta çökmüş köprü, öteki yanda yaya köprüsü. Suda mavna, araç ve beton parçaları. Tohum 42, 7 ve 123'te iki yaka arası bot yolu testle sınanıyor.
 - [ ] **6. Çeşitlilik.** Sekiz karakter, kademeli çıkış, yankı, pus ve kül. En az 5 tohumda tarayıcı doğrulaması.
 
 Deneme sayfası: `dev/city.html?seed=42&x=0&z=0&yaw=0&time=&weather=`. Konsolda `snap([...])` görüntü, `cost([...])` maliyet verir. Zaman adımı en az 1e-3 olmalı, yoksa `space.raycast` sonsuz döngüye giriyor.

@@ -34,12 +34,13 @@ export function buildRiver(t, palette, { put, box, block, main, fine, yAt }) {
         }
         continue;
       }
-      const bridged = c && Math.abs(z-cz)<c.d/2+1.2, steps = stairs.some(s=>s.side===side && Math.abs(z-s.z)<4);
+      const gap = z => c && Math.abs(z-cz)<c.d/2+1.2 || stairs.some(s=>s.side===side && Math.abs(z-s.z)<4);
       box(at(.3),-.75,z,.6,3.6,4.02,shade(CONCRETE,range(.44,.56)));
       for (const k of [-1,1]) box(at(.3),LIP-.13,z+k,.86,.3,1.97,shade(ASH,range(.7,.92)));
       box(at(1.86),LIP-.1,z,2.28,.22,3.97,shade(CONCRETE,range(.56,.7)));
       if (z%8===2) box(at(-.12),-.5,z+2,.24,2.6,.26,shade(TIMBER,.6));
-      if (bridged || steps) continue;
+      if (gap(z)) continue;
+      if (gap(z+4)) block(at(.34),LIP+.5,z+2,.3,1.02,.3,shade(CONCRETE,.8));
       // Korkuluk: beton baba, iki boru. Kimi göz şarapnelle kopmuş.
       const lost = rnd()<.13;
       block(at(.34),LIP+.5,z-2,.3,1.02,.3,shade(CONCRETE,.8));
