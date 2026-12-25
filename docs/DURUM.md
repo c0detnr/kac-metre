@@ -4,6 +4,9 @@
 
 ## Three.js web | Aktif geliştirme
 
+- [x] Tamamlandı — 2026-12-25 · Sürülebilir Leopard tankı (serbest harita): T ile bin ve in, kule, top, ezme, zırh ve yanma. Node 149/149. Başsız Chromium'da paraşütle iniş, tanka yürüme, sürme, ateş, isabet, yanma ve yeniden yerleşme hatasız. Beş tohumda, başlangıç çevresindeki 150 m'lik karede tank yolun %92-93'üne varabiliyor (hesapla). Tank kare süresine yaklaşık 3 ms ekliyor (Intel, 1920×1080, 32,2 → 34,9 ms).
+- [ ] Tank: motor sesi kulakla dinlenmedi, sürüş hissi elle denenmedi.
+- [x] Tamamlandı — 2026-12-25 · Uçaktan atlayış. Helikopterin yerini F-35 aldı (19 bin üçgen, 1 MB). Bölge haritadan seçiliyor, kanopiden atlanıyor, uçak ardından vuruluyor, paraşütle iniliyor. Node 136/136. Chrome'da 16 tohumda rastgele inişin hepsi açık zemine oldu, ardından 20 sn savaş hatasız. Intel, 1920×1020: uçakta ortanca kare 16,7 ms, paraşütte 33,2 ms; uçakta bir kez 133 ms takılma. Sesler kulakla dinlenmedi.
 - [ ] Devam ediyor — 2026-12-25 · Sonsuz dünya 5–7. Tohumlu arazi ve parça yükleme, yollar, nehirler, yerleşimler ve bölgesel atmosfer.
 - [x] Tamamlandı — 2026-12-25 · [Şehir planı, 1. aşama](SEHIR.md). Şehir yaklaşık 270 m, sokaklar kıvrılıyor, binalar sokağı izliyor, pazar meydanı ve avlular var. Oyun köprünün yakınında başlıyor, dört yandan banliyö, sanayi, siper hattı, çamlık veya çiftliğe çıkılıyor. Başsız Chromium'da tohum 42 ve 123 görüntülendi. 150 sn hızlandırılmış çatışmalı koşuda şehirden kıra çıkıldı ve ikinci şehre varıldı, hata yok. Kare süresi `4030a8e` ile aynı düzeyde. Node 118/118.
 - [ ] Şehir 2–6. aşamalar: sokak kaplaması, yeni binalar, savaş izi, nehir ve köprüler, sekiz karakter. Elle oynanış ve telefon denenmedi.

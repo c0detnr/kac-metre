@@ -409,6 +409,7 @@ const POSES = {
   prone: { hx: -0.58, hy: 0.145, pp: 1.47, sp: 1.27, nk: 0.55, hd: 0.10, yaw: 0.42, hz: 0.06, fLx: -1.36, fLp: 2.65, fRx: -1.33, fRp: 2.75, sz: 0.13, bx: 0.05, by: 0.05, ga: 0.0, gr: 0, aw: 1, lw: 1, cw: 0 },
   crawl: { hx: -0.45, hy: 0.15, pp: 1.50, sp: 1.32, nk: 0.85, hd: 0.45, yaw: 0, hz: 0, fLx: -1.22, fLp: 2.7, fRx: -1.24, fRp: 2.8, sz: 0.07, bx: 0.3, by: -0.1, ga: 0.04, gr: 1.35, aw: 0, lw: 1, cw: 1 },
   walk: { hx: -0.02, hy: 0.87, pp: 0.14, sp: 0.24, nk: 0.38, hd: 0.08, yaw: 0.52, hz: 0, fLx: 0.13, fLp: 0, fRx: -0.17, fRp: 0.06, sz: 0.035, bx: 0.18, by: -0.13, ga: -0.50, gr: 0, aw: 0, lw: 0, cw: 0, gy: 0.54, gz: -0.03 },
+  hang: { hx: 0, hy: 0.93, pp: 0.02, sp: 0.10, nk: 0.42, hd: 0.22, yaw: 0.30, hz: 0, fLx: 0.20, fLp: 0.55, fRx: 0.04, fRp: 0.85, sz: 0.04, bx: 0.14, by: -0.30, ga: -0.95, gr: 0, aw: 0, lw: 0, cw: 0, gy: 0.4 },
   lean: { hx: 0, hy: 0.875, pp: 0.05, sp: 0.09, nk: 0.18, hd: 0.06, yaw: 0.10, hz: 0, fLx: 0.13, fLp: 0, fRx: -0.10, fRp: 0, sz: 0.04, bx: 0.15, by: -0.42, ga: 1.30, gr: 0, aw: 0, lw: 0, cw: 0, gz: -0.10, lz: 0.10 },
 };
 // Yüksek siperin köşesinden kör ateş: gövde o yana döner, iki kol silahı yandan uzatır
@@ -418,7 +419,7 @@ const SIDE = {
 };
 for (const p of [...Object.values(POSES), ...Object.values(SIDE)]) for (const k of ['gy', 'gz', 'lz']) p[k] ??= 0;
 const KEYS = Object.keys(POSES.aim);
-const SPEED = { walk: 7.5, lean: 8, crouch: 8.5, crouchAim: 8.5, blind: 8, aim: 10, run: 6.5, prone: 5.5, crawl: 6 }; // yay açısal hızı: ağır gövde
+const SPEED = { walk: 7.5, lean: 8, crouch: 8.5, crouchAim: 8.5, blind: 8, aim: 10, run: 6.5, prone: 5.5, crawl: 6, hang: 5 }; // yay açısal hızı: ağır gövde
 
 // ---- Parçacıklar ----
 const N = { waist: 0, hipL: 1, hipR: 2, shL: 3, shR: 4, head: 5, elL: 6, elR: 7, haL: 8, haR: 9, knL: 10, knR: 11, anL: 12, anR: 13, toL: 14, toR: 15, cAL: 16, cAR: 17, cLL: 18, cLR: 19, butt: 20, muz: 21, magp: 22 };
@@ -1430,6 +1431,7 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
         _b.subVectors(gp, last); rotL(_b, _a);
         const k = 1 - Math.exp(-10 * dt);
         speed += (clamp(_a.x / dt, -6, 6) - speed) * k; side_ += (clamp(_a.z / dt, -6, 6) - side_) * k;
+        if (self.state === 'hang') { speed = side_ = 0; planted = false; } // havada adım atılmaz
         // Kopmuş parça ve düşmüş silah dünyada yerinde kalır; asker yürür ve döner
         const c = cs * lastC + sn * lastS, n = sn * lastC - cs * lastS;
         const turn = (p) => { const px = p.x; p.x = px * c - p.z * n; p.z = px * n + p.z * c; };

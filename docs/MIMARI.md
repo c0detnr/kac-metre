@@ -27,10 +27,16 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - `yaw` (+ sağ, ±0.9), `pitch` (+ yukarı, -0.35..0.6) her modda bakışı döndürür. `aimRay` ekran ortasından geçen ışını verir (sarsıntısız).
 - Vakit seçenekleri `morning, noon, evening, night`. Hava seçenekleri `dry, rain, storm, fog, gale, winter`. Sağanak `storm`, fırtına `gale` olarak geçer. Düşman silüeti siste 25 m, diğer durumlarda 40 m uzaktan seçilebilmeli.
 
+## Uçaktan atlayış: src/drop.js, src/jet.js
+- `createJet()` → `{ group, ready, flame, lid(k) }`. `models/f35.glb` bir kez iner, burun -z. Dosyayı `tools/f35.py`, f35-astra'daki ZM144 modelinden üretir. `ready` model açılmazsa `false` verir, oyun o zaman yerde başlar.
+- `createDrop({ scene, groundY, fits, fx, onJump, onHit, onOpen, onCrash })`: aşamalar `jet → climb → fall → chute → done`. `glide`, `findLanding` ve `footprint` saftır (`drop.test.js`). `fits(x, z)` inilebilir yeri söyler.
+- `roam.js` içinde `dropping` doğruyken tempo çalışmaz, oyuncu vurulmaz, askerin zemini kendi ayağıdır. 45 m altında iniş yerinin çevresine iki taraf çağrılır. `?drop=0` yerde başlatır.
+- `chart.wide(on, x, z)` renkli geniş harita; `view.reach` daire, `view.landing` çarpı. `render.setThin(0..1)` havada sisi inceltir. `audio.jet()` → `{ set(pan, dist, güç), stop() }`.
+
 ## Cephe olayları
 
 - `src/front.js` vakit, hava ve yan mevzi olaylarını oyun süresiyle yönetir. Normal oyunda son 1,4 saniyede ateş eden komşu seçilir. Merminin konumu sabit kalır. Patlama sonrasında aynı askerin öldüğü doğrulanınca Merkez çağrıları başlar.
-- `src/atmosphere.js` keşif uçuşunu, helikopteri, uzak çatışmayı, karı, rüzgârı ve mevzi ayrıntılarını yönetir. Keşif dronu görseldir. Bomba taşıyan hedef dronu `src/threats.js` yönetir.
+- `src/atmosphere.js` keşif uçuşunu, geçen F-35'i, uzak çatışmayı, karı, rüzgârı ve mevzi ayrıntılarını yönetir. Keşif dronu görseldir. Bomba taşıyan hedef dronu `src/threats.js` yönetir.
 - `src/craters.js` üç haritanın zemin parçalarına ve yükseklik sorgusuna aynı çukur profilini uygular. Yeni elde özgün konum ve normaller geri yüklenir. Oyuncunun yürüdüğü tahta yol korunur.
 
 ## src/props.js — `createProps(scene, { groundY })`
@@ -182,6 +188,12 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 ## src/drone.js (saf) — `createFlight({ space, groundY, bounds, from, yaw })`
 `{ x, y, z, yaw, pitch, roll, speed, battery, signal, hp, rising, dead, hurt(damage) → düştü mü, update(dt, turn, tilt, gas, body) → null | 'hit' | 'lost' }`. Önce dikine kalkar, siperi aşar. Akış `roam.js` içinde: `fpv.stage` = `prep → air → static → back`. `ground()` her aşamayı keser.
 - `createThreats({ ..., space })`: verilirse düşman dronu duvar ve çatının üstünden dolaşır, bomba çatıda patlar. Eski oyun vermez. `max` (1) aynı anda havadaki dron; `sendDrone(player, kind = 'bomb', prey = player) → bool`; `drones[i].target` ışın hedefi, `hit(damage, drone) → düştü mü`; keşif dronu görünce `onSpot()`. Hedefin `indoor` alanı doğruysa dron onu son gördüğü yerde arar ve gider.
+
+## src/tank.js — `createTank({ space, groundY, bounds, loaded, crush, onBump })`
+- Sürüş saf ve testlidir: `drive(dt, gas, steer)`, `aimAt(target, dt)`, `muzzle(out, dir)`, `fire()`, `gap(x, z)` gövdeye uzaklık (içeride eksi), `hitTest(a, b)`, `exit(radius) → {x, z} | null`, `settle(near, [min, max], ok) → bool`. `park(on)` tankı `space`'e katı olarak koyar ya da kaldırır.
+- Bina, su ve `TANK.climb`'den (1,42 m) yüksek katı durdurur; alçak enkazın üstünden geçilir. `cover` taşıyan katı `crush(solid)` ile oyuna bildirilir, kaldırmak oyunun işidir.
+- `dressTank(tank) → { ready, sync }` modeli giydirir (`models/tank.glb`, `tools/tank.py` üretir). Model açılmazsa tank hiç yerleşmez.
+- `roam.js`: `riding` iken `ride()` çalışır, `me` tankın yerini izler, `me.hitTest` tankınkidir. Tanka yalnız `ARMOR` türleri (`shell`, `bomb`) işler. `audio.engine()` → `{ set(devir, hız), stop() }`.
 
 ## src/tempo.js (saf) — `createTempo({ rnd })`
 `update(dt, { contact, enemies, allies, drones, down, inside, open }) → olay | null`. Olay: `{ type: 'patrol', count } | { type: 'assault', count } | { type: 'drone', kind: 'dive' | 'bomb' | 'scout' } | { type: 'shell' } | { type: 'ally' }`. `open`: 0 sık bina, 1 açık arazi. 10 saniye kuralı burada. `spawnPoint(posts, me, clear, rnd)`: 28-60 m uzakta ve görünmeyen doğuş yeri ya da null.

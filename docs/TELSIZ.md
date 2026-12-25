@@ -19,7 +19,7 @@ Merkez’in iki repliği aynı kurmaca Türkçe sesle Sound’da üretildi. Kay�
 
 Çağrılar yalnız merminin hedef aldığı dost o patlamada ölürse başlar. Dost askerden cevap gelmez. Oyun ve çevre sesleri sürer. Çağrılar boyunca diğer asker sesleri seyrekleşir ve silah sesleri kısılır. Yeni elde bekleyen çağrılar temizlenir.
 
-Sound ile hazırlanan çevre efektleri `helmet`, `wire`, `rotor`, `shouts`, `groan` ve iki `gear` dosyasıdır. İnleme ve uzak bağırışlar ortak çevre efektleridir. Bunlar ve Merkez kayıtları `tools/sounds.mjs` kapsamı dışındadır.
+Sound ile hazırlanan çevre efektleri `helmet`, `wire`, `shouts`, `groan` ve iki `gear` dosyasıdır. İnleme ve uzak bağırışlar ortak çevre efektleridir. Bunlar ve Merkez kayıtları `tools/sounds.mjs` kapsamı dışındadır.
 
 ## Oyuncu telsizle ne yapar?
 

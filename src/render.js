@@ -230,9 +230,9 @@ export function createRender(canvas, { torch = false } = {}) {
   }
 
   /** yaw + sağ, pitch + yukarı (radyan). y isteğe bağlı: askerin bastığı zemin. free: bakış her yöne döner, ışık ve ufuk onu izler. 'fpv': pos dünya konumu, roll + sağa yatış. */
-  function setView({ x: atX = view.x, y: atY = 0, z: atZ = 0, free = false, pos, roll = 0, signal = 1, mode = 'cover', yaw = 0, pitch = 0, weapon = 'm416', optic = 'sniper', zoom: by = mode === 'scope' ? OPTICS[optic].zoom : 1 }) {
+  function setView({ x: atX = view.x, y: atY = 0, z: atZ = 0, free = false, pos, fov = 60, roll = 0, signal = 1, mode = 'cover', yaw = 0, pitch = 0, weapon = 'm416', optic = 'sniper', zoom: by = mode === 'scope' ? OPTICS[optic].zoom : 1 }) {
     view.x = atX; view.y = atY; view.mode = mode; view.yaw = yaw; view.pitch = pitch; view.zoom = by; view.optic = optic;
-    view.z = atZ; view.free = free;
+    view.z = atZ; view.free = free; view.fov = fov;
     mood.uFogAir.value.y = free ? (mode === 'ghost' ? .01 : rig[2] + .8) : 0;
     if (free !== baked && !transition) bake();
     view.weapon = weapon; view.roll = roll; view.signal = signal;
@@ -276,9 +276,11 @@ export function createRender(canvas, { torch = false } = {}) {
     zoom = scoped ? view.zoom : 1;
   }
 
-  let region = null;
+  let region = null, thin = 0;
+  /** Havadayken sis incelir (0..1): inilecek yer yukarıdan seçilsin. */
+  function setThin(k) { if (k !== thin) { thin = k; setFog(); } }
   function setFog() {
-    const d = density * (region?.fog ?? 1);
+    const d = density * (region?.fog ?? 1) * (1 - .82 * thin);
     Object.assign(mood.uMoodFog.value, { x: d * 0.4, y: d * 1.35 * (1 + .22 * (region?.town ?? 0)), z: THREE.MathUtils.lerp(sun.haze,4,fogAmount), w: 41 - fogAmount * 14 });
   }
 
@@ -293,7 +295,7 @@ export function createRender(canvas, { torch = false } = {}) {
       scoped = null; zoom = 1; hold = punch = 0; ghosting = true;
       x = view.x; y = view.y; z = view.z;
       camera.position.copy(view.pos); camera.rotation.set(view.pitch, -view.yaw, 0);
-      camera.fov = 60; camera.near = .2;
+      camera.fov = view.fov; camera.near = .2;
       camera.updateProjectionMatrix(); camera.updateMatrixWorld();
       return;
     }
@@ -672,7 +674,7 @@ export function createRender(canvas, { torch = false } = {}) {
     },
     /** Ekrandaki nişangâh ya da null; doluyken oyun askeri gizlemeli (hızlı dönüşte namlusu kadraja girer). */
     get scoped() { return scoped; },
-    renderer, scene, camera, pace, setView, setPeek, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade, setShelter, setTorch,
+    renderer, scene, camera, pace, setView, setPeek, setObstacle, update, render, resize, aimRay, setMood, flash, flare, horizon, shake, kick, setHurt, setSuppress, setFade, setThin, setShelter, setTorch,
   };
   return api;
 }
