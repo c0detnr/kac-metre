@@ -27,6 +27,7 @@ Referans his: gece, yağmur, alçak bulut, uzakta yanan bir şey. Soluk gri-yeş
 
 - **Işıklar:** zayıf soğuk ay ışığı (gölge atan tek ışık), yarımküre ışığı, ufukta titreyen turuncu yangın. Olaylar: namlu alevi, patlama, yavaşça inen aydınlatma fişeği.
 - Olay ışıkları önceden yaratılmış bir havuzdan gelir. Çalışırken sahneye ışık eklenip çıkarılmaz; shader yeniden derlenir ve takılma olur.
+- **Sokak lambası:** `color.a` 1,16 olan yüzey. `mood.uLamp` gündüz ve sabah 0, akşam 0,7, gece 1. Yakındaki yanan lambalar yangın ışığından boş kalan yerleri kullanır.
 - **Shader işleri:**
   - Islak çamur: gürültüyle normal ve roughness; su birikintileri parlak, yağmur halkaları var. `onBeforeCompile` ile Standard malzeme üstüne.
   - Yükseklik sisi: zemine yakın yoğun, sürüklenen; fişek ve patlama ışığıyla aydınlanan.
