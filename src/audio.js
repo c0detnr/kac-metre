@@ -103,7 +103,7 @@ function synth(name) {
   }
   // Dron ve ıslık oynanış bilgisidir, yedeksiz kalamaz
   if (name === 'drone') return Float32Array.from({ length: SR * 2 }, (_, i) => [1, 0.5, 0.4, 0.25, 0.15].reduce((v, g, k) => v + g * Math.sin(TAU * 490 * (k + 1) * i / SR), 0));
-  if (name === 'whistle') return Float32Array.from({ length: SR * 2.6 }, (_, i) => Math.sin(TAU * (2600 - 300 * i / SR) * i / SR));
+  if (name === 'whistle') return filt(noise(2.6), 'bp', 480, 0.5);
   if (name === 'rain' || name === 'wind') return filt(noise(4), 'bp', name === 'rain' ? 3000 : 300, 0.5);
   return null;
 }

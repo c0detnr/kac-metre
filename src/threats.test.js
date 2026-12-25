@@ -3,15 +3,15 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { createThreats } from './threats.js';
 
-function field() {
-  const blasts = [], pans = [], noop = () => {};
+function field(max) {
+  const blasts = [], pans = [], spots = { n: 0 }, noop = () => {};
   const threats = createThreats({
     scene: new THREE.Scene(), groundY: () => 0, fx: { smoke: noop, tracer: noop }, render: { horizon: noop },
     audio: { drone: () => ({ set: (x) => pans.push(x), stop: noop }), impact: (m, x) => pans.push(x), whistle: (x) => pans.push(x) },
-    onBlast: (pos, kind) => blasts.push({ x: pos.x, z: pos.z, kind }),
+    onBlast: (pos, kind) => blasts.push({ x: pos.x, z: pos.z, kind }), onSpot: () => { spots.n++; }, max,
   });
   const run = (seconds, me, until = () => false) => { for (let t = 0; t < seconds && !until(); t += 1 / 30) threats.update(1 / 30, t, me); };
-  return { threats, blasts, pans, run };
+  return { threats, blasts, pans, spots, run };
 }
 
 test('dron eski haritada karşıdan, serbest alanda bakışın kenarından gelip oyuncunun üstüne bırakır', () => {
@@ -68,4 +68,33 @@ test('dron binanın içinden geçmez, bombası çatıda patlar', async () => {
     for (const b of blasts) { bombs++; assert.ok(b.y >= 2.9, `${b.y}`); }
   }
   assert.ok(bombs >= 10, `${bombs}`);
+});
+
+test('dalan dron duranı vurur, son anda yana koşanı ıskalar, tek mermide düşer', () => {
+  let still = 0, dodged = 0;
+  for (let k = 0; k < 40; k++) {
+    const a = field(4), me = { x: 0, y: 0, z: 0, yaw: 0 };
+    a.threats.sendDrone(me, 'dive'); a.run(20, me, () => a.blasts.length);
+    if (Math.hypot(a.blasts[0].x, a.blasts[0].z) < 1.6) still++;
+    const b = field(4), run = { x: 0, y: 0, z: 0, yaw: 0 };
+    b.threats.sendDrone(run, 'dive');
+    b.run(20, run, () => { const d = b.threats.drones[0]; if (d?.phase === 'dive' && Math.hypot(d.x - run.x, d.z - run.z) < 9) { const l = Math.hypot(d.vx, d.vz); run.x -= d.vz / l * 5.4 / 30; run.z += d.vx / l * 5.4 / 30; } return b.blasts.length; });
+    if (Math.hypot(b.blasts[0].x - run.x, b.blasts[0].z - run.z) > 2) dodged++;
+  }
+  assert.ok(still >= 38, `${still}/40 duran`); assert.ok(dodged >= 25, `${dodged}/40 kaçan`);
+  const { threats, run } = field(4), me = { x: 0, y: 0, z: 0, yaw: 0 };
+  threats.sendDrone(me, 'dive'); run(1, me); assert.ok(threats.hit(1, threats.drones[0]));
+});
+
+test('aynı anda en çok max dron; yerler boşalınca yenisi gelir, düşen oyuncudan uzaklaşırlar', () => {
+  const { threats, run } = field(4), me = { x: 0, y: 0, z: 0, yaw: 0, dead: false };
+  assert.deepEqual(['dive', 'bomb', 'scout', 'dive', 'dive'].map((k) => threats.sendDrone(me, k)), [true, true, true, true, false]);
+  me.dead = true; run(40, me); assert.equal(threats.drones.length, 0);
+  assert.ok(threats.sendDrone(me, 'scout')); threats.clear(); assert.equal(threats.drones.length, 0);
+});
+
+test('keşif dronu açıktakini bildirir', () => {
+  const { threats, spots, blasts, run } = field(4), me = { x: 0, y: 0, z: 0, yaw: 0 };
+  threats.sendDrone(me, 'scout'); run(60, me);
+  assert.ok(spots.n >= 1 && spots.n <= 4, `${spots.n}`); assert.equal(blasts.length, 0); assert.equal(threats.drones.length, 0);
 });

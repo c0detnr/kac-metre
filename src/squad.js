@@ -39,7 +39,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   const list = [], dead = [], turn = [], choice = [];
   const rumor = { enemy: { x: 0, z: 0, age: Infinity }, ally: { x: 0, z: 0, age: Infinity } }; // tarafın duyduğu son silah sesi
   let me = { x: 0, y: 0, z: 0, yaw: 0, state: 'walk', dead: true }, air = null, sight = 45, seed = 100, nade = 6, frame = 0;
-  let press = range(PRESS), calm = 0, medic = null, aid = null; // press, calm: baskı ve arası · aid: { left, forced } yerdeki oyuncuya yardım
+  let press = range(PRESS), calm = 0, medic = null, aid = null; // press, calm: baskı ve arası · aid: { left, bind } yerdeki oyuncuya yardım
 
   const standing = (e) => !e.dead && e.phase !== 'crawl';
   const live = (f) => f && (f === me ? !me.dead : standing(f));
@@ -386,7 +386,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
 
   // ---- Yerdeki oyuncuya yardım ----
   /** Oyuncu yere düştü: en yakın dost yanına koşar, sarar. Vurulursa sıradaki gelir; süre dolarsa biri yanında belirir. */
-  function rescue() { aid = { left: DOWN.limit - DOWN.bind, bind: 0 }; }
+  function rescue(left) { aid = { left, bind: 0 }; }
   function assign(e) { medic = e; settle(e); e.phase = 'aid'; e.ask = true; e.stuck = e.tries = 0; e.low = e.blind = false; e.hold.x = e.hold.px = me.x; e.hold.z = e.hold.pz = me.z; }
   /** Oyuncunun yanında durulabilen boş bir yer. */
   function beside() {
@@ -619,5 +619,5 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
       e.dead=true; e.s.dispose(); group.splice(i,1);
     }
   }
-  return { list, dead, spawn, update, rescue, hit, suppress, blast, kill, count, clear, hear, retire, setSight(metre) { sight = metre; }, get aiding() { return !!aid; } };
+  return { list, dead, spawn, update, rescue, hit, suppress, blast, kill, count, clear, hear, retire, setSight(metre) { sight = metre; }, get aiding() { return !!aid; }, get binding() { return !!aid?.bind; } };
 }

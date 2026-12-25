@@ -77,7 +77,7 @@ function drawBase({ bounds: { x0, x1, z0, z1 }, chart }, PX=7) {
   return c;
 }
 
-/** view: { x, z, yaw, allies: [{x,z}], shells: [{x,z,heard}], drone: {x,z} | null } */
+/** view: { x, z, yaw, allies: [{x,z}], shells: [{x,z,heard}], drones: [{x,z}] } */
 export function createChart(root, map) {
   const box = document.createElement('div'), canvas = document.createElement('canvas'), g = canvas.getContext('2d');
   box.className = 'chart'; box.append(canvas); root.append(box);
@@ -132,7 +132,7 @@ export function createChart(root, map) {
     marks.each((x, z, k) => at(x, z, true, () => { const r = 3.7 * zoom; g.globalAlpha = k; g.beginPath(); g.moveTo(-r, -r * 0.8); g.lineTo(r, r); g.moveTo(r * 0.9, -r); g.lineTo(-r, r * 0.9); g.stroke(); }));
     g.strokeStyle = g.fillStyle = INK.danger; g.lineWidth = 1.6 * zoom;
     for (const s of view.shells) if (s.heard) at(s.x, s.z, true, () => { g.globalAlpha = 0.55 + 0.45 * Math.sin(time * 22); g.beginPath(); g.arc(0, 0, 4 * scale / 1.9, 0, 7); g.stroke(); });
-    if (view.drone) at(view.drone.x, view.drone.z, true, () => { const r = 4.4 * zoom; g.beginPath(); g.moveTo(0, r); g.lineTo(-r, -r * 0.8); g.lineTo(r, -r * 0.8); g.fill(); });
+    for (const d of view.drones) at(d.x, d.z, true, () => { const r = 4.4 * zoom; g.beginPath(); g.moveTo(0, r); g.lineTo(-r, -r * 0.8); g.lineTo(r, -r * 0.8); g.fill(); });
     at(view.x, view.z, true, () => { // oyuncu: bakışa dönük ok
       g.rotate(big ? view.yaw : 0); const r = 5.6 * zoom;
       g.fillStyle = INK.me; g.strokeStyle = '#0c0c0a'; g.lineWidth = 1.4;

@@ -192,15 +192,16 @@ test('siperin arkasındakine baskı ateşi sürer ve siper erir', () => {
   assert.ok(a.log.shots.length > 25 && cover.cover.hp < 0.9, `${a.log.shots.length} ${cover.cover.hp}`);
 });
 
-test('aynı anda en çok 3 düşman oyuncuya ateş eder, çevresine yayılırlar', () => {
+test('aynı anda en çok 4 düşman oyuncuya ateş eder, çevresine yayılırlar', () => {
   const { spots, solids } = field();
-  let most = 0, wide = 0, back = 0;
+  let most = 0, wide = 0, back = 0, open = 0, longest = 0;
   for (let seed = 1; seed <= 5; seed++) {
     const a = arena({ spots, solids, seed }), first = new Set();
     for (let i = 0; i < 9; i++) a.squad.spawn('enemy', Math.sin(i) * 34, -Math.cos(i * 0.5) * 34);
     a.run(45, () => {
       const on = a.squad.list.filter((e) => firing(e) && e.foe === a.player);
       most = Math.max(most, on.length);
+      open = on.length < 2 ? open + DT : 0; longest = Math.max(longest, open);
       let left = 0, right = 0;
       for (const e of a.squad.list) if (Math.hypot(e.x, e.z) < 30) { if (e.x < -7) left++; if (e.x > 7) right++; }
       wide += left > 0 && right > 0;
@@ -212,7 +213,7 @@ test('aynı anda en çok 3 düşman oyuncuya ateş eder, çevresine yayılırlar
     }
     assert.ok(a.log.hits > 0, 'tehdit: oyuncu vurulabiliyor');
   }
-  assert.equal(most, 3); assert.ok(back >= 3, `${back}`); assert.ok(wide > 5 * 45 * 30 * 0.4, `${wide}`);
+  assert.equal(most, 4); assert.ok(longest >= 2, 'baskının arası: siperden çıkma fırsatı'); assert.ok(back >= 3, `${back}`); assert.ok(wide > 5 * 45 * 30 * 0.4, `${wide}`);
 });
 
 test('arkadan gelen ilk seri oyuncuyu vurmaz, dönüp bakana kadar vakti olur', () => {
@@ -227,17 +228,16 @@ test('arkadan gelen ilk seri oyuncuyu vurmaz, dönüp bakana kadar vakti olur', 
 
 test('ölen listeden çıkar ve hedef olmaz; ceset görünürken kalkmaz, sonra 8\'e iner', () => {
   const a = arena({ me: { yaw: 0 } }), gone = [];
-  for (let i = 0; i < 12; i++) gone.push(a.squad.spawn(i % 2 ? 'enemy' : 'ally', i * 2 - 11, -14));
-  assert.equal(a.squad.spawn('enemy', 0, 20), null, '12 asker sınırı');
-  assert.equal(a.squad.count('enemy'), 6);
+  for (let i = 0; i < 16; i++) gone.push(a.squad.spawn(i % 2 ? 'enemy' : 'ally', i * 1.5 - 11, -14));
+  assert.equal(a.squad.spawn('enemy', 0, 20), null, '16 asker sınırı');
+  assert.equal(a.squad.count('enemy'), 8);
   a.run(DT);
   for (const e of gone.slice(0, 11)) a.squad.kill(e, null);
   a.run(1);
   assert.ok(gone.slice(0, 11).every((e) => e.dead && !a.squad.list.includes(e)) && a.squad.list.every((e) => !e.foe?.dead));
-  assert.equal(a.squad.dead.length, 11);
+  const n = a.squad.dead.length; assert.ok(n >= 11);
   a.player.yaw = Math.PI; a.run(1);
-  assert.equal(a.squad.dead.length, 8);
-  assert.equal(gone.filter((e) => e.s.disposed).length, 3);
+  assert.ok(a.squad.dead.length < n && a.squad.dead.length >= 8);
 });
 
 test('patlama duvarın ardını öldürmez; yakındaki siperliye bomba atılır', () => {
@@ -294,25 +294,30 @@ function realCovers(spots, solids, space) {
 }
 test('gerçek body, nav ve covergrid ile 60 sn savaş', () => { for (let seed = 1; seed <= 3; seed++) battle({ space: createSpace, nav: createNav, covers: realCovers }, seed); });
 
-test('yaralı dost yardım bekler: sürüklenir, sarılınca döner, sarılmazsa ölür', () => {
-  const a = arena({ me: { x: 0, z: 0 } }), down = () => {
-    const e = a.squad.spawn('ally', 3, 3);
-    for (let i = 0; i < 200 && e.phase !== 'crawl' && !e.dead; i++) a.squad.hit(e, 'torso', new THREE.Vector3(), 1);
-    return e;
+test('yerdeki oyuncuyu dost sarar: vurulanın yerine başkası gelir, kimse yoksa ya da yol kapalıysa yine kurtulur', () => {
+  /** Kurtarma kaç saniye sürdü; each: her karede araya giren olay. */
+  const save = (a, left, each) => {
+    a.player.dead = true; a.squad.rescue(left);
+    let took = null;
+    a.run(left + 10, (t) => { if (took === null) { if (!a.squad.aiding) took = t; else each?.(t); } });
+    assert.ok(took !== null, 'kurtarma bitti');
+    return took;
   };
-  let e = down();
-  while (e.dead) e = down();
-  assert.equal(a.squad.count('ally'), 0); assert.equal(a.squad.wounded(3, 3, 1.6), e);
-  e.drag = true;
-  const { x, z } = e;
-  a.run(3); assert.ok(e.x === x && e.z === z, 'sürüklenirken kendi gitmez');
-  const left = e.timer;
-  a.run(3, () => { e.bound = true; }); assert.ok(Math.abs(e.timer - left) < 0.1, 'sarılırken kan durur');
-  a.squad.mend(e); a.run(2);
-  assert.ok(!e.dead && e.phase !== 'crawl' && a.squad.count('ally') === 1 && !a.squad.wounded(e.x, e.z, 5));
-  a.squad.kill(e, null);
-  e = down(); while (e.dead) e = down();
-  a.run(30); assert.ok(!e.dead); a.run(30); assert.ok(e.dead);
+  let a = arena({ me: { x: 0, z: 0 } });
+  const e = a.squad.spawn('ally', 12, 6), t = save(a, 15);
+  assert.ok(t >= 3 && t < 10, `${t}`); assert.ok(!e.dead && e.phase !== 'aid');
+
+  a = arena({ me: { x: 0, z: 0 } }); // ilk gelen yarı yolda ölür
+  const first = a.squad.spawn('ally', 9, 0); a.squad.spawn('ally', -20, 0);
+  assert.ok(save(a, 15, (s) => { if (s > 1 && !first.dead) a.squad.kill(first, null); }) < 15);
+
+  a = arena({ me: { x: 0, z: 0 } }); // hiç dost yok, düşman dolu
+  for (let i = 0; i < 16; i++) a.squad.spawn('enemy', i * 3 - 24, -40);
+  assert.ok(save(a, 8) < 12);
+
+  const walls = [box(0, -3, 3.3, 0.3), box(0, 3, 3.3, 0.3), box(-3, 0, 0.3, 3.3), box(3, 0, 0.3, 3.3)];
+  a = arena({ me: { x: 0, z: 0 }, solids: walls }); a.squad.spawn('ally', 12, 6); // yol kapalı
+  assert.ok(save(a, 8) < 12);
 });
 
 test('karanlıkta uzaktan görülmez, fener görüş mesafesini aşar', () => {

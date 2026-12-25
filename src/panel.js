@@ -16,7 +16,7 @@ export function createPanel(game, canvas, wardrobe) {
     <div id="stats"></div>
     <button id="customize">Askeri hazırla</button>
     <fieldset><legend>01　Teçhizat</legend>
-      <label>Silah<select id="weapon">${options(Object.fromEntries(Object.entries(WEAPONS).map(([key,g])=>[key,g.name])))}</select></label>
+      <label>Silah<select id="weapon">${options(Object.fromEntries((game.guns ?? Object.keys(WEAPONS)).map(key=>[key,WEAPONS[key].name])))}</select></label>
       ${slider('brightness','Retikül',15,180)}
       ${slider('recoil','Geri tepme',0,180)}
     </fieldset>
