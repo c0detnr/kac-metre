@@ -17,7 +17,7 @@ const wreck = (w, d, h) => ({ ...slab(w, d, h), cover: true });
 /** Kapladığı yer (w, d) ve katıları: [u, v, hw, hd, h, malzeme, ince mi]. cover: arkasına saklanılır. */
 export const PIECES = {
   tank: wreck(6.4, 3.3, 1.75), hull: wreck(6.4, 3.3, 1.2), turret: wreck(2.9, 2.5, 1.1),
-  truck: wreck(6.2, 2.1, 2.3), tipped: wreck(8.9, 2.6, 2.35),
+  truck: wreck(6.2, 2.1, 2.1), tipped: wreck(8.9, 2.6, 2.35),
   car: wreck(4.24, 1.72, 1.24), van: wreck(4.24, 1.72, 1.4), open: wreck(4.24, 1.72, 1.2), roof: wreck(4.24, 1.72, 1.1), crushed: wreck(4.24, 1.8, .9),
   barrier: { ...slab(2.5, .6, .95, 'concrete'), cover: true }, blocks: { ...slab(2.5, .62, 1.18, 'concrete'), cover: true },
   bags: { ...slab(2.6, .62, 1.12, 'sandbag'), cover: true }, junk: { ...slab(2.7, 1, 1.16, 'wood'), cover: true }, bin: wreck(1.9, 1.15, 1.24),
@@ -117,8 +117,10 @@ function layout(city, seed) {
 
   // --- 1. Köprüye varamadan pusuya düşen konvoy: öncü tank köprü ağzında vuruldu, arkası sıkışıp kaldı.
   function convoy(line, n) {
-    const { w } = line[n], off = w-1.25, s = side();
-    const lead = lay(line,n,'tank',30,s*(w-1.5),s*.13), second = lay(line,n,'truck',21,s*off,s*.1);
+    const { w } = line[n], off = w-1.25;
+    let s = side(), lead;
+    for (const m of [30,30,27,27,33,33,24,24]) if (lead = lay(line,n,'tank',m,(s = -s)*(w-1.5),s*.13)) break;
+    const second = lay(line,n,'truck',21,s*off,s*.1);
     if (!lead && !second) return false;
     burn(lead); burn(second, .8, 1);
     lay(line,n,'open',13.5,-s*(w-.9),-s*.32); // pusudan çıkmaya çalışan araç
@@ -266,8 +268,12 @@ export function wreckKit() {
     s.box(.6,.06,.5,RUST,-1.3,.05,.9,0,.6); s.box(.42,.08,.3,SOOT,.6,.05,-1.3,0,1.2);
     main.turret = geo(s);
   }
-  main.truck = truckWreck(.12).translate(0,-.12,0); // lastiği yanmış, jantının üstünde
-  main.tipped = geo(soup().add(busWreck(), pose(0,0,0), color).box(.06,1.05,2.3,SOOT,4.3,1.1,0).box(8.5,1.15,.04,BLACK,0,1.8,-1.14)); // karanlık iç, kapalı burun
+  {
+    const s = soup().add(truckWreck(.12), pose(0,-.27,0), color).box(4.8,.34,.8,SOOT,-.1,.36,0); // lastiği yanmış, şasisi çökmüş
+    for (const u of [2.1,-1.2,-2.3]) s.box(.14,.14,1.9,RUST,u,.2,0);
+    main.truck = geo(s.box(1.3,.42,1.3,SOOT,2.2,.5,0));
+  }
+  main.tipped = geo(soup().add(busWreck(), pose(0,0,0), color).box(.06,1.9,2.3,SOOT,4.3,1.5,0).box(8.5,1.15,.04,BLACK,0,1.8,-1.14)); // karanlık iç, kapalı burun
   main.crushed = carWreck(false).scale(1,.72,1.05);
   {
     // Kapıları açık bırakılmış araba, yola saçılmış bavul

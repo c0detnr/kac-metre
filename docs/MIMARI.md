@@ -49,6 +49,12 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - Bina `sites` içinde `{x, z, w, d, rot, y}`; `rot` Three.js y dönüşüdür, ön yüz yerel +z. Yerel noktayı `place(s,u,v)`, uzaklığı `boxDistance(s,x,z)` verir.
 - Komşuya taşan duvar `around` üzerinden iki parçaya da eklenir; `t.solids` parçanın bütün katılarını içermelidir.
 
+## src/wreckage.js
+- `wreckPlan(city, seed)` şehrin bütün enkazını bir kez ve saf veriyle yerleştirir: `{ items, scars, burns, scenes, streets, chunk(i,j) }`. Yalnız `cityPlan`ın `sites, chunk, start, rx, x0…z1, surface` alanlarını okur. `landscape.js` parçanın payını `t.wreckage`e koyar, `terrain` çukurları (`scars`) oradan alır.
+- `PIECES` her parçanın kapladığı yeri ve katılarını tutar. `put` binayı, kapı önünü, başlangıcı ve başka enkazı reddeder; sokak ekseninin iki yanında toplam 2,6 m geçit bırakır.
+- Sınırı aşan katı değdiği her parçada aynı nesnedir. Çizim, merkezin düştüğü parçadadır. Eriyen torba parçada en çok ikidir, gerisi sabit katıdır.
+- `wreckKit()` ortak modelleri `createPalette()` içinde kurar; ayrı malzeme yoktur. `near` modeller yalnız yakındaki `detail` ağına girer.
+
 ## src/covers.js — `createCovers(scene, { onChunk, onTopple })`
 `{ list, add({x, y, z, w, h, material, coarse}) → cover, raycast(from, to) → {cover, point, t} | null, damage(point, radius, power), integrity(cover) → 0..1, remove(cover), update(dt), clear() }`
 - Siper z'sinde x-y düzleminde levhadır; mermi levhayı geçtiği noktada dolu hücreye çarpar ya da delikten geçer. Uzaktaki düşman siperi `coarse: true` (büyük hücre).

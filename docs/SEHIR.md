@@ -47,7 +47,8 @@ Intel UHD (Raptor Lake-P), başsız Chromium, 1080×608, aynı makinede `4030a8e
 - Nehrin iki kıyısı boş ve rıhtım sokakları dümdüz. Her 64 m'de bir köprü veya sığlık var (5. aşama).
 - Aynı 6 bina kalıbı dönerek tekrarlanıyor (3. aşama).
 - Çevre sokağının dış tarafında bina yok. Köşelerde boşluk kalabiliyor.
-- Savaş enkazı eski Ternograd'dan hâlâ seyrek ve rastgele (4. aşama).
+- Yeni bir şehrin enkaz planı ilk yaklaşımda bir kez yaklaşık 20–35 ms sürüyor; şehir planının süresine eklenir.
+- Botlar sabit enkazı ancak yakında eriyen siper bulamazsa seçiyor (`squad.js`).
 
 ## Aşamalar
 
@@ -56,7 +57,7 @@ Her aşamanın sonunda oyun açılır, testler geçer, görüntüler incelenir, 
 - [x] **1. Şehir planı.** 2026-12-25.
 - [ ] **2. Sokaklar (`src/streets.js`).** Kaldırım taşı, sürekli bordür, şerit ve yaya geçidi, rögar, oluk suyu, daha çok direk ve kablo. Zemin malzemesinde kent dalı; eski haritanın renkleri bozulmamalı.
 - [ ] **3. Binalar.** Panel blok, köşe ve L biçimli apartman, dükkân, ev. Uzakta sade model.
-- [ ] **4. Savaş izi.** Hasar kümeleri, açık odalar, pusuya düşmüş konvoy, kavşakta tank, barikat.
+- [x] **4. Savaş izi (`src/wreckage.js`).** 2026-12-25. Altı sahne: pusuya düşmüş konvoy, kulesi uçmuş tank, barikat, çöken cephe, kontrol noktası ve ilk yardım, ateş başı. Aralarda yaklaşık 9 m'de bir siper; her sokakta araç geçidi açık. Açık odalar 3. aşamada.
 - [ ] **5. Nehir.** Rıhtım, büyük köprü, çökmüş köprü, yaya köprüsü. Köprü sayısı azalacak.
 - [ ] **6. Çeşitlilik.** Sekiz karakter, kademeli çıkış, yankı, pus ve kül. En az 5 tohumda tarayıcı doğrulaması.
 
