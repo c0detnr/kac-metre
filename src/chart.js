@@ -25,7 +25,8 @@ function district(world,i,j) {
     if (p.river) { chart.rivers.push({line:p.river,half:6.6}); chart.crossings.push(p.crossing); }
     chart.roads.push(...p.roads); chart.sites.push(...p.sites); chart.rails.push(...p.rails);
     if (p.trench.length) chart.trenches.push(p.trench);
-    if (p.city || p.river || world.zone(a-1,b)!==p.type) chart.labels.push([p.x,p.z,world.label(a,b)]);
+    const name = world.label(a,b); // yan yana aynı adı bir kez yaz
+    if (world.label(a-1,b)!==name && (!p.city || world.label(a,b-1)!==name)) chart.labels.push([p.x,p.z,name]);
   }
   return { chart, bounds:{x0:(i-3)*TILE, x1:(i+3)*TILE, z0:(j-3)*TILE,z1:(j+3)*TILE} };
 }

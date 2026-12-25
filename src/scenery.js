@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { groundMaterial } from './bridge.js';
-import { addBlock, cityKit } from './city.js';
+import { addBlock, addWalls, cityKit } from './city.js';
+import { boxDistance, place } from './cityplan.js';
 import { grimy, noiseTexture } from './shaders.js';
 import {
   ASH, BLACK, CONCRETE, FIRES, RUST, SOOT, STEEL, TIMBER, WHITE, Soup, addFlames, addSmoke, addSoot,
@@ -113,25 +114,47 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     rubble(fine,(a,b)=>yAt(a+cx,b+cz),x-cx+hw*.65,z-cz-side*(hd+.8),2.3,1.3,0,20,.45);
   }
   sites.forEach(building);
+  for (const s of t.around) addWalls(t,s,palette);
 
-  if (type==='city') {
-    const ground=(x,z)=>yAt(x+cx,z+cz), road=t.roads[0][0];
-    const street=x=>road[Math.round((x+32)/2)][1]-cz;
-    const wires=[], drapes=new Soup();
+  /** Nokta bir katının r kadar yakınında mı? */
+  const blocked = (x,z,r) => solids.some(o => boxDistance({x:o.x,z:o.z,rot:o.rot,w:2*o.hw,d:2*o.hd},x,z)<r);
+  if (t.city) {
+    const ground=(x,z)=>yAt(x+cx,z+cz), wires=[], drapes=new Soup(), poles=[];
+    const doors=roofs.flatMap(s=>s.style===undefined ? [] : [-1,1].map(k=>place(s,0,k*(s.d/2+1))));
+    // Sokak eşyası bina kapılarını ve parça sınırını açık bırakır.
+    const open=(x,z,r)=>Math.max(Math.abs(x-cx),Math.abs(z-cz))<31-r && !blocked(x,z,r) && !doors.some(([a,b])=>Math.hypot(a-x,b-z)<r+.7);
+    const beside=(p,off)=>[p.x-p.tz*off,p.z+p.tx*off];
+    const junction=(p,r)=>t.roads.some(([line,w,street])=>street!==p.street && line.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<w+r));
+
+    // Sokak lambaları, aralarında sarkan tel
+    for (const p of t.stations) {
+      if (p.n%13!==6) continue;
+      const side=(p.street+(p.n-6)/13)%2 ? 1 : -1, [x,z]=beside(p,side*(p.w+1.5));
+      if (!open(x,z,.3) || t.surface(x,z).road<1.2) continue;
+      const rot=Math.atan2(-p.tz,p.tx), arm=(off,y,w,h,d,color)=>{
+        const [a,b]=beside(p,side*(p.w+1.5-off)); box(a,y,b,w,h,d,color,rot);
+      };
+      const top=pole(x,z,5.7,.092,STEEL,'metal');
+      arm(.91,top-.12,.11,.11,2.1,SOOT); arm(1.7,top-.07,.39,.13,.76,SOOT); arm(1.7,top-.16,.31,.076,.61,rnd()<.4?lamp:ASH);
+      const last=poles.findLast(q=>q.street===p.street);
+      if (last) {
+        const drop=range(.93,2);
+        for(let n=0;n<12;n++) for(const u of [n/12,(n+1)/12]) wires.push(last.x+(x-last.x)*u-cx,last.top+(top-last.top)*u-.12-4*drop*u*(1-u),last.z+(z-last.z)*u-cz);
+      }
+      poles.push({x,z,top,street:p.street});
+    }
     for (const s of sites) {
       if (s.kind!=='block') continue;
-      const face=-Math.sign(s.z-cz), front=s.z+face*4.5;
-      const dx = s.x-cx, dz = front-cz;
       if (s.style===2) {
         // Eski eczanenin söndürülmüş tabelası
-        const green=[.033,.123,.093,.56];
-        box(s.x+5.5,s.y+3.76,front+face*.71,.09,1.36,1.36,green);
-        box(s.x+5.5,s.y+3.76,front+face*.71,.12,.28,1.03,WHITE);
-        box(s.x+5.5,s.y+3.76,front+face*.71,.12,1.03,.28,WHITE);
+        const green=[.033,.123,.093,.56], [x,z]=place(s,5.5,5.21);
+        box(x,s.y+3.76,z,.09,1.36,1.36,green,s.rot);
+        box(x,s.y+3.76,z,.12,.28,1.03,WHITE,s.rot);
+        box(x,s.y+3.76,z,.12,1.03,.28,WHITE,s.rot);
       }
-      // Pencerelerden sarkan perdeler ve cepheden direğe inen teller
+      // Pencerelerden sarkan perdeler ve cepheden en yakın direğe inen tel
       for (let n=0;n<2;n++) {
-        const x=dx+(n?1:-1)*2.75, y=s.y+5.16;
+        const [x,z]=place(s,(n?1:-1)*2.75,4.77), y=s.y+5.16;
         const w=range(.57,1.15), h=range(1.4,2.48), tone=pick([[.17,.16,.137],[.072,.055,.039],[.076,.091,.088]]);
         const cloth=new THREE.PlaneGeometry(w,h,4,4), p=cloth.attributes.position, colors=[];
         for(let k=0;k<p.count;k++) {
@@ -140,87 +163,93 @@ export function buildScenery(t,palette,{WATER,DECK}) {
           colors.push(...tone.map(a=>a*(.85+.15*Math.sin(2*u))),v*v);
         }
         cloth.setAttribute('color',new THREE.Float32BufferAttribute(colors,4));
-        drapes.add(cloth,pose(x,y,dz+face*.27,0,s.rot));
+        drapes.add(cloth,pose(x-cx,y,z-cz,0,s.rot));
       }
-      const sign=Math.sign(dx);
-      for(let n=0;n<9;n++) for(const u of [n/9,(n+1)/9])
-        wires.push(dx*(1-u)+6.6*sign*u,s.y+8.7-u*3.2-6*u*(1-u),dz*(1-u)-6.3*face*u);
+      const [x,z]=place(s,0,4.6), q=poles.find(q=>boxDistance({...s,d:s.d+22},q.x,q.z)<0 && Math.hypot(q.x-x,q.z-z)<18);
+      if (q) for(let n=0;n<9;n++) for(const u of [n/9,(n+1)/9])
+        wires.push(x+(q.x-x)*u-cx,s.y+7.4+(q.top-s.y-7.4)*u-6*u*(1-u),z+(q.z-z)*u-cz);
     }
-    for(const k of [-1,1]) {
-      const drop=range(.93,2);
-      for(let n=0;n<12;n++) for(const u of [n/12,(n+1)/12])
-        wires.push(k*6.6,ground(0,0)+5.58-4*drop*u*(1-u),12.6*u-6.3);
+    if (wires.length) {
+      const cable=new THREE.BufferGeometry();
+      cable.setAttribute('position',new THREE.Float32BufferAttribute(wires,3));
+      t.group.add(new THREE.LineSegments(cable,wireMaterial));
     }
-    const cable=new THREE.BufferGeometry();
-    cable.setAttribute('position',new THREE.Float32BufferAttribute(wires,3));
-    t.group.add(new THREE.LineSegments(cable,wireMaterial));
-    detail.add(new THREE.Mesh(drapes.geometry(),palette.cloth));
-    if (t.j%2 && t.i%2) {
-      const present=sites.filter(s=>s.kind==='block');
-      const sx=-present.reduce((sum,s)=>sum+Math.sign(s.x-cx),0);
-      const sz=-present.reduce((sum,s)=>sum+Math.sign(s.z-cz),0);
-      // Dördüncü parsel pazar avlusu. Tezgâhlar arasında iki geçit var.
-      for (let i=0;i<3;i++) for(let j=0;j<2;j++) {
-        const x=cx+sx*(10+i*6.5), z=cz+sz*(11+8*j), y=yAt(x,z);
-        const color=pick([RUST,faded,TIMBER]);
-        block(x,y+.43,z,3.65,.89,1.19,TIMBER,'wood');
-        for(const a of [-1,1]) box(x+a*1.76,y+1.4,z,.095,2.64,.095,STEEL);
-        if(i!==j) box(x,y+2.62,z,4.35,.15,3.12,color,0,.19*sz);
-        else box(x,y+1.2,z+1.15,4.12,.12,2.92,color,0,1.13);
-        rubble(fine,ground,x-cx,z-cz,3,3,0,21,.36);
-      }
+    if (drapes.index.length) detail.add(new THREE.Mesh(drapes.geometry(),palette.cloth));
+
+    // Pazar tezgâhları. Kimi ayakta, kiminin tentesi önüne devrilmiş.
+    for (const s of t.stalls) {
+      const y=yAt(s.x,s.z), color=pick([RUST,faded,TIMBER]);
+      block(s.x,y+.43,s.z,3.65,.89,1.19,TIMBER,'wood',s.rot);
+      for(const a of [-1,1]) { const [x,z]=place(s,a*1.76,0); box(x,y+1.4,z,.095,2.64,.095,STEEL); }
+      const [x,z]=place(s,0,s.fallen?1.15:0);
+      if (s.fallen) box(x,y+1.2,z,4.12,.12,2.92,color,s.rot,1.13);
+      else box(x,y+2.62,z,4.35,.15,3.12,color,s.rot,.19);
+      rubble(fine,ground,s.x-cx,s.z-cz,3,3,0,14,.36);
     }
-    function wreck(geo,x,z,rot,hw,hd,h,burn=false) {
-      const y=ground(x,z);
-      main.add(geo,pose(x,y,z,0,rot));
-      solids.push({x:x+cx,z:z+cz,hw,hd,rot,y0:y-.16,y1:y+h,material:'metal'});
-      rubble(fine,ground,x,z,hw+1.6,hd+1.8,rot,38,.43);
-      if (!burn) return;
-      t.fires.push({x:cx+x,y:y+.83,z:cz+z});
-      smoke.push([cx+x,y+.9,cz+z,3.7,12,.63]);
-      for(let k=0;k<4;k++) flames.push([cx+x+jit(.83),y+.66,cz+z+jit(.6),.88,range(1.05,2.13),.88]);
-    }
-    const home = !t.i && !t.j, side = home || rnd()<.5 ? 1 : -1;
-    // Binaların arasından uzanan ana cadde ve karşılıklı açık avlular.
-    if (home || rnd()<.26) wreck(palette.tank,10,street(10)+side*3.8,-side*.16,3.2,1.65,1.75,true);
-    else if (t.j%2) wreck(palette.bus,11,street(11)+side*3.7,side*.14,4.45,1.28,2.55,rnd()<.2);
-    if (home || rnd()<.7) wreck(pick(palette.cars),-11,street(-11)-side*3.45,side*.38,2.12,.86,1.25,!home && rnd()<.29);
-    if (rnd()<.65) wreck(pick(palette.cars),24,street(24)-side*3.4,jit(.42),2.12,.86,1.23);
-    for (const k of [-1,1]) {
-      const x=cx+k*4.3, z=cz+k*14;
+
+    const wrecks=[];
+    function wreck(geo,p,side,hw,hd,h,burn=false) {
+      const [x,z]=beside(p,side*(p.w-hd-.25)), rot=Math.atan2(-p.tz,p.tx)+jit(.2), reach=hw+1.5;
+      if (!open(x,z,1) || junction(p,reach) || wrecks.some(q=>Math.hypot(q.x-x,q.z-z)<9)) return false;
       const y=yAt(x,z);
-      block(x,y+.45,z,.65,1.06,4.3,shade(CONCRETE,.72));
-      for(let n=-2;n<=2;n++) box(x,y+1.04,z+n*.82,.61,.19,.76,shade(ASH,range(.45,.86)),jit(.12));
-      for(const d of [-1,1]) {
-        const px=k*24, pz=d*6.2;
+      wrecks.push({x,z});
+      main.add(geo,pose(x-cx,y,z-cz,0,rot));
+      solids.push({x,z,hw,hd,rot,y0:y-.16,y1:y+h,material:'metal'});
+      rubble(fine,ground,x-cx,z-cz,hw+1.6,hd+1.8,rot,38,.43);
+      if (!burn) return true;
+      t.fires.push({x,y:y+.83,z});
+      smoke.push([x,y+.9,z,3.7,12,.63]);
+      for(let k=0;k<4;k++) flames.push([x+jit(.83),y+.66,z+jit(.6),.88,range(1.05,2.13),.88]);
+      return true;
+    }
+    const wide=t.stations.filter(p=>p.w>3), avenue=wide.filter(p=>p.w>4), home=!t.i && !t.j;
+    // Savaş enkazı yolun kenarında durur, ortada bir araçlık geçit kalır.
+    const spot=list=>list[Math.floor(rnd()*list.length)], side=()=>rnd()<.5?-1:1;
+    const tank=()=>wreck(palette.tank,spot(avenue),side(),3.2,1.65,1.75,true);
+    const bus=()=>wreck(palette.bus,spot(avenue),side(),4.45,1.28,2.55,rnd()<.2);
+    // Oyunun açıldığı cadde hep yanan bir tank ve devrilmiş araçlarla karşılar.
+    if (avenue.length) for (const make of home ? [tank,bus] : rnd()<.5 ? [rnd()<.5?tank:bus] : []) for(let n=0;n<(home?40:8);n++) if (make()) break;
+    if (wide.length) {
+      for(let n=0;n<6;n++) if(rnd()<.6) wreck(pick(palette.cars),spot(wide),side(),2.12,.86,1.24,rnd()<.12);
+      // Beton engel, kum torbası ve moloz
+      for(let n=0;n<3;n++) {
+        const p=spot(t.stations), k=side(), [x,z]=beside(p,k*(p.w-.6)), rot=Math.atan2(p.tx,p.tz);
+        if (!open(x,z,2.2) || junction(p,3)) continue;
+        const y=yAt(x,z);
+        block(x,y+.45,z,.65,1.06,4.3,shade(CONCRETE,.72),'concrete',rot);
+        for(let i=-2;i<=2;i++) box(x+p.tx*i*.82,y+1.04,z+p.tz*i*.82,.61,.19,.76,shade(ASH,range(.45,.86)),rot+jit(.12));
+      }
+      for(let n=0;n<9;n++) {
+        const p=spot(t.stations), [x,z]=beside(p,side()*(p.w+.2));
+        if (!open(x,z,2.5) || junction(p,3)) continue;
         const piles=[];
-        mound(main,fine,piles,ground,px,pz,2.45,1.44,jit(.3),range(.7,1.35),{chunks:18,big:.89});
+        mound(main,fine,piles,ground,x-cx,z-cz,2.45,1.3,Math.atan2(-p.tz,p.tx)+jit(.2),range(.7,1.35),{chunks:18,big:.89});
         for(const o of piles) solids.push({...o,x:o.x+cx,z:o.z+cz});
-        rubble(fine,ground,px,pz,5.1,3.9,0,60,.36);
-        const ax=cx+k*6.6, az=cz+d*6.3;
-        const top=pole(ax,az,5.7,.092,STEEL,'metal');
-        box(ax,top-.12,az-d*.91,.11,.11,2.1,SOOT,0,-d*.14);
-        box(ax,top-.07,az-d*1.7,.39,.13,.76,SOOT);
-        box(ax,top-.16,az-d*1.7,.31,.076,.61,k===d?lamp:ASH);
-        if (d<0) {
-          box(ax,top-2.4,az,.09,1.11,.72,[.03,.065,.067,.65]);
-          for(let n=0;n<3;n++) box(ax+.055,top-2.1-n*.33,az,.04,.082,.6,WHITE);
+        rubble(fine,ground,x-cx,z-cz,5.1,3.9,0,60,.36);
+      }
+      if (avenue.length && (home || rnd()<.6)) {
+        const clearing=avenue.filter(p=>!junction(p,3)), p=spot(clearing);
+        if (p) for(const off of [-3.8,-2.2,2.2,3.8]) {
+          const [x,z]=beside(p,off), y=yAt(x,z);
+          if (!open(x,z,.5)) continue;
+          for(let a=0;a<3;a++) box(x,y+.55,z,.13,1.72,.13,shade(RUST,.55),a*2.1,.86);
+          solids.push({x,z,hw:.4,hd:.4,rot:0,y0:y-.15,y1:y+1.14,material:'metal'});
         }
       }
-      // Düzensiz bordür, kaldırım döküntüleri, devrilmiş tank engelleri.
-      for(let n=-29;n<=29;n+=2) {
-        if (Math.abs(n)<6 || rnd()<.23) continue;
-        const a=street(n)+k*4.85;
-        box(cx+n,ground(n,a)+.055,cz+a,1.89,.18,.25,shade(ASH,range(.56,.96)),jit(.082),0,jit(.052),fine);
-      }
-      if (home || rnd()<.36) for(const n of [6.7,8.3,10.4]) {
-        const hx=cx+k*n, hz=cz+street(k*n)-side*k*2.53, hy=yAt(hx,hz);
-        for(let a=0;a<3;a++) box(hx,hy+.55,hz,.13,1.72,.13,shade(RUST,.55),a*2.1,.86);
-        solids.push({x:hx,z:hz,hw:.4,hd:.4,rot:0,y0:hy-.15,y1:hy+1.14,material:'metal'});
+      for(let n=0;n<12 && covers.length<2;n++) {
+        const p=spot(wide), [x,z]=beside(p,side()*(p.w-1.1));
+        if (!open(x,z,1.5) || junction(p,2) || covers.some(s=>Math.hypot(s.x-x,s.z-z)<9)) continue;
+        covers.push({x,z,w:2.2,h:1.13,rot:Math.atan2(-p.tz,p.tx)+1.4,material:covers.length?'sandbag':'concrete'});
       }
     }
-    for(let n=0;n<8;n++) rubble(fine,ground,jit(28),jit(6),4,2,0,18,.23);
-    for(const k of [-1,1]) covers.push({x:cx+k*14,z:cz+street(k*14)-k*side*3.25,w:2.4,h:1.13,rot:1.3*k,material:k===1?'sandbag':'concrete'});
+    for (const p of t.stations) {
+      if (rnd()<.06) rubble(fine,ground,p.x-cx,p.z-cz,4,2.4,0,18,.23);
+      for(const k of [-1,1]) {
+        const [x,z]=beside(p,k*(p.w+.25));
+        if (rnd()<.2 || t.surface(x,z).road<.15) continue;
+        box(x,yAt(x,z)+.055,z,1.89,.18,.25,shade(ASH,range(.56,.96)),Math.atan2(-p.tz,p.tx)+jit(.05),0,jit(.04),fine);
+      }
+    }
     if(stains.length) {
       addSoot(detail,stains);
       detail.children.at(-1).userData.ownMaterial=true;
@@ -314,7 +343,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     const s = t.surface(x,z);
     if (s.road<r || s.pad>.01 || s.cut>0 || (track!==null && Math.abs(x-track)<r+3)) return false;
     if (c && Math.abs(x-t.river[Math.round((z-cz+32)/2)][0])<11+r) return false;
-    return !solids.some(o=>Math.abs(o.x-x)<o.hw+r && Math.abs(o.z-z)<o.hd+r);
+    return !blocked(x,z,r);
   }
   // Yol kenarı direkleri ve sarkan tel
   if (t.roads.length && !t.city && !c) {
@@ -336,7 +365,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     }
   }
   // Dalları kopmuş, yer yer iğneleri kalmış gövdeler. Konik gövde boyunca dal boyu kısalır.
-  const attempts = t.city ? 0 : type==='pine'?94:type==='town'?3:type==='farm'?7:2;
+  const attempts = t.city ? (t.fringe?16:0) : type==='pine'?94:type==='town'?3:type==='farm'?7:2;
   for (let i=0;i<attempts;i++) {
     const x=cx+jit(31), z=cz+jit(31);
     if (!clear(x,z,1.3)) continue;
@@ -377,7 +406,8 @@ export function buildScenery(t,palette,{WATER,DECK}) {
   }
   if (sites.length) {
     const s=sites[0];
-    t.props.push({type:'crate',x:s.x-2,z:s.z+1.8},{type:'barrel',x:s.x+2.7,z:s.z-1.5});
+    const [a,b]=place(s,-2,1.8), [u,v]=place(s,2.7,-1.5);
+    t.props.push({type:'crate',x:a,z:b},{type:'barrel',x:u,z:v});
   }
   for(let n=0;n<90;n++) {
     const x=cx+jit(29), z=cz+jit(29);
@@ -387,7 +417,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     else if(t.posts.ally.length<5) t.posts.ally.push({x,z});
     else break;
   }
-  for(let i=0;i<(type==='farm'?2000:type==='city'?70:740);i++) {
+  for(let i=0;i<(type==='farm'?2000:t.city?(t.fringe?740:180):740);i++) {
     const z=cz+jit(32), x=c && i%2 ? t.river[Math.round((z-cz+32)/2)][0]+(i%4===1?1:-1)*range(6.8,10) : cx+jit(32);
     const s=t.surface(x,z);
     if(s.road<.6 || s.pad>.1 || s.cut>.02 || s.h<WATER || (track!==null && Math.abs(x-track)<1.8)) continue;

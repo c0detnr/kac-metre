@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { cell, geography, HALF, key, SIZE } from './geography.js';
+import { boxDistance } from './cityplan.js';
 import { buildScenery, createPalette } from './scenery.js';
 
 const N = SIZE + 1, STRIDE = N + 2, WATER = -.42, DECK = .16;
@@ -43,7 +44,7 @@ export function terrain(plan, scars = []) {
     if (i<0 || i>=N || j<0 || j>=N) continue;
     const a = j*N+i;
     positions[a*3] = i-HALF; positions[a*3+1] = y; positions[a*3+2] = j-HALF;
-    paint[a*3] = Math.min(1, s.pad*.32 + s.cut*.7 + (plan.type==='city' ? .3*Math.min(1,i/4,j/4,(SIZE-i)/4,(SIZE-j)/4) : 0));
+    paint[a*3] = Math.min(1, s.pad*.32 + s.cut*.7 + (s.town ?? 0)*.3);
     paint[a*3+1] = Math.min(1, Math.max(0,(s.road+4)/8)); paint[a*3+2] = s.bank;
   }
   for (let j=0; j<N; j++) for (let i=0; i<N; i++) {
@@ -72,7 +73,7 @@ export function createLandscape(scene, seed, palette = createPalette()) {
   let hooks, queue = [], last = '', region;
   const loaded = (x,z) => chunks.has(key(cell(x),cell(z)));
   const groundY = (x,z) => chunks.get(key(cell(x),cell(z)))?.land.groundY(x,z) ?? 0;
-  const indoor = (x,z) => chunks.get(key(cell(x),cell(z)))?.roofs.some(r => Math.abs(x-r.x)<r.w/2 && Math.abs(z-r.z)<r.d/2) ?? false;
+  const indoor = (x,z) => chunks.get(key(cell(x),cell(z)))?.roofs.some(r => boxDistance(r,x,z)<0) ?? false;
   function remember(id,state) {
     changes.delete(id);
     if (state.holes?.length || state.items || state.damage?.length || state.props?.length) changes.set(id,state);
@@ -140,7 +141,7 @@ export function createLandscape(scene, seed, palette = createPalette()) {
       const d = distance(t,x,z);
       t.group.visible = d<117;
       t.land.geo.setIndex(d<48 ? nearIndex : farIndex);
-      t.detail.visible = d<42;
+      t.detail.visible = d<36;
       t.main.castShadow = d<25;
       for (const mesh of t.buildings) mesh.castShadow = d<25;
       if (d<38 && palette.fires) for(const f of t.fires) {

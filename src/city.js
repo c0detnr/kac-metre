@@ -97,17 +97,25 @@ function tenement(style) {
 
 export const cityKit = () => paints.map((_,i)=>tenement(i));
 
+/** Duvarlar yalnız değdikleri parçaya eklenir. Komşuya taşanlar orada da bulunur. */
+export function addWalls(t,s,palette) {
+  const a=s.rot, c=Math.cos(a), b=Math.sin(a);
+  for (const o of palette.city[s.style].solids) {
+    const x=s.x+o.x*c+o.z*b, z=s.z-o.x*b+o.z*c, rot=a+o.rot, u=Math.abs(Math.cos(rot)), v=Math.abs(Math.sin(rot));
+    if (Math.abs(x-t.x)-o.hw*u-o.hd*v>33 || Math.abs(z-t.z)-o.hw*v-o.hd*u>33) continue;
+    t.solids.push({...o,x,z,rot,y0:s.y+o.y0,y1:s.y+o.y1});
+  }
+  t.roofs.push(s);
+}
+
 export function addBlock(t,s,palette,stains) {
-  const model=palette.city[s.style], a=s.rot, c=Math.cos(a), b=Math.sin(a);
-  const matrix=pose(s.x-t.x,s.y,s.z-t.z,0,a);
+  const model=palette.city[s.style], matrix=pose(s.x-t.x,s.y,s.z-t.z,0,s.rot);
   for(const [geo,parent] of [[model.main,t.group],[model.detail,t.detail]]) {
     const mesh=new THREE.Mesh(geo,palette.hard);
     mesh.applyMatrix4(matrix); mesh.receiveShadow=true; mesh.userData.sharedGeometry=true;
     parent.add(mesh);
     if (parent===t.group) t.buildings.push(mesh);
   }
-  for (const o of model.solids) t.solids.push({...o,x:s.x+o.x*c+o.z*b,z:s.z-o.x*b+o.z*c,
-    rot:a+o.rot,y0:s.y+o.y0,y1:s.y+o.y1});
   for (const m of model.soots) stains.push(matrix.clone().multiply(m));
-  t.roofs.push(s);
+  addWalls(t,s,palette);
 }
