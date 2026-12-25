@@ -23,6 +23,7 @@
 - [x] Tamamlandı — 2026-12-25 · Şehir 3 ve 4 birleşti: 34 bina kalıbı, girilebilir zemin kat, altı savaş sahnesi ve sık siper. [Görüntüler](sehir-savas.jpg). Node 134/134. Chrome'da tohum 42 ve 7'de 390 sn'lik hızlandırılmış savaş hatasız. Ekran kartı süresi önceki sürümle dönüşümlü ölçümde aynı düzeyde. Açılış önbelleksiz yaklaşık 17 sn; oyun ortasında bir kez 99 ms'lik duman derlemesi kaldı.
 - [x] Tamamlandı — 2026-12-25 · Yerde yatarken ölüm müziği çalıyor, kalkınca söner. Chrome'da art arda iki düşüşte başlama ve bitiş çağrısı doğrulandı, kulakla dinlenmedi.
 - [x] Tamamlandı — 2026-12-25 · Gerilim müziği bağlandı (dron kilidi, yoğun ateş, ağır yara; hızlandırılmış savaşın %29-39'u) ve duyulur düzeye çıktı. Kurtarma hızlandı: saran dost vurulmaz, bekleme 3-6 sn, sınır 15 sn. Chrome'da 20 düşüşte ortalama 12 sn, en uzunu 15 sn (önce 10 düşüşte 18 sn). Node 134/134. Müzik kulakla dinlenmedi.
+- [x] Tamamlandı — 2026-12-25 · Kurtarılan oyuncu çömelmeden ayağa kalkıyor. Chrome'da kalkar kalkmaz koşu hızı ölçüldü. Node 134/134.
 - [ ] Yeni düşme sesi, dron yoğunluğu ve koşu hissi elle ve kulakla denenmedi. Eski şerit haritalarında bandaj, tutukluk ve ganimet duruyor.
 - [ ] Şarjör kontrolü: yüksek siperde kask RPG roketinin bir kısmını örtüyor; çıkarma ve takma sesi kulakla dinlenmedi, kare süresi ölçülmedi, karanlık iç mekânda okunurluk ve elle oynanış hissi denenmedi.
 

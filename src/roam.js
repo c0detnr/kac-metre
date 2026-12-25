@@ -525,11 +525,11 @@ export function createRoam(canvas, hudRoot) {
     if (d.called && !squad.aiding) rise();
     trackPlayer(dt);
   }
-  /** Sarıldı: aynı yerde, aynı silahlarla çömelerek kalkar. */
+  /** Sarıldı: aynı yerde, aynı silahlarla ayağa kalkar, hemen koşabilir. */
   function rise() {
-    p.down = null; p.hits = 1; p.calm = 0; p.grace = DOWN.grace; p.low = true;
-    me.dead = false; me.state = 'crouch'; me.suppress = 0; soldier.setState('crouch');
-    audio.music(null); p.dread = 0; controls.reset(); showGuns(); hud.hint(`“Kalk hadi. ${nextMan().name} ben.”`, 4);
+    p.down = null; p.hits = 1; p.calm = 0; p.grace = DOWN.grace; p.low = false;
+    me.dead = false; me.state = 'walk'; me.suppress = 0; soldier.setState('walk');
+    audio.music(null); p.dread = 0; showGuns(); hud.hint(`“Kalk hadi. ${nextMan().name} ben.”`, 4);
   }
   function visible(a, b) {
     from.set(a.x, groundY(a.x, a.z) + 1.5, a.z); to.set(b.x, groundY(b.x, b.z) + 1.4, b.z);
