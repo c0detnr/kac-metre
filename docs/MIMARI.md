@@ -1,4 +1,6 @@
-# Mimari ve modül sözleşmeleri
+# Mimari ve modül sözleşmeleri | Three.js web prototipi
+
+Bu sözleşmeler web sürümüne aittir. Godot için [tasarım kararlarına](GODOT.md) ve [ilerleme kaydına](DURUM.md) bak.
 
 ES modülleri, importmap ile `three` → `./node_modules/three/build/three.module.js`, `three/addons/` → `./node_modules/three/examples/jsm/`.
 Tek bağımlılık three. TypeScript, bundler ve olay kütüphanesi yok.
@@ -18,12 +20,18 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 
 ## src/render.js — `createRender(canvas)`
 `{ renderer, scene, camera, setView({ x, mode, yaw, pitch }), update(dt, t), render(), resize(), aimRay(from, dir), setMood({ time, weather }), flash(pos, color, intensity, duration), flare(x), horizon(x, power), shake(amount), kick(amount), setHurt(0..1), setSuppress(0..1), setFade(0..1) }`
-- `setView({ mode: 'scope', optic, zoom })`: `optic` `'iron' | 'reddot' | 'holo' | 'x2' | 'x3' | 'aug' | 'sniper'`. Her birinin kendi gövde çerçevesi ve nişan işareti vardır; 1x olanlarda çevre açık ve net kalır (tam ekran maske yok), büyütenlerde tüpün dışı bulanık/karanlık. Zoom: 1, 1, 1, 2, 3, 1.5, 4.
+- `setView({ mode: 'scope', weapon, optic, zoom })` yakın plan silah modelini seçer. `src/optic.js` silahı `buildRifle` ile, gez ve optik gövdelerini kendi geometrileriyle kurar. İşaret camın üzerinde nişan ışınına hizalanır. Büyütme 1× üzerindeyse ikinci kamera yalnızca mercek görüntüsünü üretir, dış görüş geniş kalır.
 - `setView({ mode: 'fpv', pos, yaw, pitch, roll, signal })`: kamera `pos`'ta serbest (yaw burada sınırsız), geniş açı, son geçişte analog yayın bozulması; `signal` 1 temiz → 0 karıncalanma. Yalnız bu modda kamera oyuncudan ayrılır; ışık, gölge ve yağmur kamerayı izler.
-- `mode: 'scope'`: dürbün; kamera göz hizasına geçer, `zoom` (sniper 4), yuvarlak dürbün maskesi son geçişte. `zoom` isteğe bağlı olarak `'aim'`de de geçerli (AUG 1.5).
-- `mode`: `'cover'` askerin arkasında, siper ve üstünden karşı cephe görünür (~z +4, y ~2) · `'aim'` sağ omuz (~z +1.6, x +0.55, y ~1.7, daha dar fov) · `'run'` cover'dan biraz geniş · `'dead'` yavaşça yere iner. Geçiş ~0.2 sn, yumuşak. Yön hiç yana dönmez.
+- `track(dt, time, range)` fare hareketini ve kamera geçişini ateşten önce işler. `onAim` görsel kamera gecikmesini ve lensi hesaba katarak HUD konumunu günceller.
+- `mode`: `'cover'` askerin arkasında, siper ve üstünden karşı cephe görünür (~z +4, y ~2) · `'aim'` sağ omuz (~z +1.95, x +0.57, y ~1.7, daha dar fov) · `'run'` cover'dan biraz geniş · `'dead'` yavaşça yere iner. Geçiş ~0.2 sn, yumuşak. Yön hiç yana dönmez.
 - `yaw` (+ sağ, ±0.9), `pitch` (+ yukarı, -0.35..0.6) her modda bakışı döndürür. `aimRay` ekran ortasından geçen ışını verir (sarsıntısız).
-- `time`: `'morning' | 'noon' | 'evening' | 'night'`, `weather`: `'dry' | 'rain' | 'storm' | 'fog'`. Shader yeniden derlenmeden değişir. Düşman silüeti 40 m'de her durumda seçilebilmeli (siste 25 m).
+- Vakit seçenekleri `morning, noon, evening, night`. Hava seçenekleri `dry, rain, storm, fog, gale, winter`. Sağanak `storm`, fırtına `gale` olarak geçer. Düşman silüeti siste 25 m, diğer durumlarda 40 m uzaktan seçilebilmeli.
+
+## Cephe olayları
+
+- `src/front.js` vakit, hava ve yan mevzi olaylarını oyun süresiyle yönetir. Normal oyunda son 1,4 saniyede ateş eden komşu seçilir. Merminin konumu sabit kalır. Patlama sonrasında aynı askerin öldüğü doğrulanınca Merkez çağrıları başlar.
+- `src/atmosphere.js` keşif uçuşunu, helikopteri, uzak çatışmayı, karı, rüzgârı ve mevzi ayrıntılarını yönetir. Keşif dronu görseldir. Bomba taşıyan hedef dronu `src/threats.js` yönetir.
+- `src/craters.js` üç haritanın zemin parçalarına ve yükseklik sorgusuna aynı çukur profilini uygular. Yeni elde özgün konum ve normaller geri yüklenir. Oyuncunun yürüdüğü tahta yol korunur.
 
 ## src/props.js — `createProps(scene, { groundY })`
 `{ list, add({ type, x, z, rot }) → prop, hitTest(from, to) → { prop, point, t } | null, explode(prop), drop({ weapon, x, z }) → pickup, take(pickup), pickups, update(dt), clear() }`
@@ -43,7 +51,10 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 ## src/fx.js — `createFx(scene, { groundY })`
 Önceki imzalar geçerli, hepsi 3B: `muzzle, casing, tracer, impact, chunk, blood, drip, explosion, smoke, update, clear` + `burn(pos, size, duration)` (alev ve duman) + `rocket(from, to)`; `groundY(x, z)`.
 
-## src/soldier.js — `createSoldier({ side: 'player' | 'ally' | 'enemy', seed, groundY })`
+## src/soldier.js — `createSoldier({ side: 'player' | 'ally' | 'enemy', seed, groundY, appearance })`
+
+- `src/appearance.js` alanları doğrular ve `km.soldier.1` kaydını yönetir. `game.customize` seçimi mevcut askere ve sonraki ellere uygular. `src/wardrobe.js` aynı çiziciyi ayrı sahnede kullanır. Açıkken oyun döngüsü bekler, kaydedilene kadar seçimler taslaktır.
+- `setAppearance` oyuncunun gövdesini mevcut iskelete bağlar. `src/head.js`, `src/kit.js` ve `src/fabric.js` hem önizlemede hem sahada aynı parçaları üretir. Silah, optik ve diğer askerlerin paylaşılan geometrileri korunur. Önizleme kendi iskeletini kapatırken serbest bırakır.
 Önceki imzalar + `setFacing(angle, instant)`: 0 = +x, π/2 = -z (karşıya), -π/2 = +z (bize). `aimAt(pos)` 3B: gövde yönü ve namlu hedefe döner. `hitTest` 3B çalışır. `groundY(x, z)`.
 - Ek durumlar: `'crouchAim'` (çömelik, silah omuzda, delikten atış), `'blind'` (çömelik, silah siperin üstünden uzatılmış, baş aşağıda). Ek hareketler: `clearJam(duration)`, `tourniquet(duration)`, `throwGrenade(duration)`, `setWeapon(name)`: `'m416' | 'aug' | 'sniper' | 'mg' | 'shotgun' | 'launcher'`, `setBack(name | null, optic)` (sırtta asılı silah), `setOptic(optic | null)` (eldeki silaha takılı nişangâh), `swapWeapons(duration)` (eldeki sırta, sırttaki ele), `boltCycle(duration)` (sniper), `droneOut(duration)` (çantadan dronu çıkarır, bırakır, gözlüğü indirir), `piloting(bool)` (gözlük takılı, elde kumanda, çömelik), `droneIn(duration)` (gözlüğü kaldırır, silahı alır), `flinch(dir)`.
 
@@ -55,13 +66,14 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - `x` oyuncuya göre metredir: pan, mesafe kısılması ve gecikmesi buradan. `explosion.size` 1 = top mermisi, 0.4 = dron bombası.
 - `whistle(x, duration)` patlamadan hemen önce kesilir; `explosion` çağrısını `duration` sonunda oyun yapar. `flyby` yakından geçen mermidir, `impact` onu kendiliğinden çalmaz.
 - `breath` ve `setHurt` durumdur, değişince çağırmak yeter; kalp atışı ikisinden doğar. `update` her karede çağrılır.
-- `music` yumuşak geçer; `'tension'` çok kısıktır, sessiz anlarda `null` verilir. `stopAll` müziği de susturur, bu yüzden `music('death')` ondan sonra çağrılır. Yağmur ve rüzgâr `stopAll` sonrasında sürer.
+- Oyun sırasında müzik başlamaz. Müzik örnekleri ses deneme sayfasında kullanılabilir. P paneli açılınca ses bağlamı da durur.
 - `sounds/` dosyalarını `node tools/sounds.mjs` ElevenLabs ile üretir (var olanı atlar, yeniden üretmek için dosyayı sil); seviye ve kırpma yüklenirken yapılır.
 
 ## src/game.js, src/rules.js, src/infantry.js, src/allies.js, src/gunner.js, src/threats.js, src/input.js, src/hud.js, src/main.js, index.html
 Oynanış. `window.__game` test için durumu gösterir. Adım en çok 1/30 sn; sekme gizlenince ve fare kilidi bırakılınca durur. Adres: `?map=trench|forest|convoy&time=&weather=&wave=5`.
 - `rules.js` saf ve testli: dalga tablosu (`WAVES`), silah ve nişangâh tabloları (`WEAPONS`, `OPTICS`), oyuncu/düşman/dost sabitleri, iki silahlı envanter (`createLoadout`), mermi yolu (`trace`), tempo (`createDirector`), dostun siper seçimi. Denge yalnızca burada ayarlanır.
-- `game.js` birleştirir: oyuncu, mermiler, patlama tablosu (`BLASTS`) ve zincir, tutukluk, ölüm, yeniden başlama. İlk elin haritası yüklenirken, ötekiler başlangıç ve ölüm ekranında adım adım kurulur.
+- `game.js` birleştirir: oyuncu, mermiler, patlama tablosu (`BLASTS`) ve zincir, tutukluk, ölüm, yeniden başlama. Açılışta yalnızca seçilen harita yüklenir. Varsayılan Siper Hattı.
+- `src/panel.js` P tuşuyla açılır, simülasyonu bekletir ve fare kilidini bırakır. Deneme avantajları kullanılan elde en iyi dalga kaydı güncellenmez. Görüntü tercihleri yerel depolamada tutulur.
 - `infantry.js` düşman, `allies.js` dost; ortak atış `gunner.js`. İkisi de `foes` listesini paylaşır (`foes[0]` oyuncudur). Vurulma her iki yanda yalnızca ışından çıkar.
 - `threats.js` dron, top, el bombası. `input.js`: `createControls` saf durum (testli), `bindInput` DOM bağı. `hud.js` ekrandaki yazılar.
 
@@ -71,9 +83,9 @@ Oynanış. `window.__game` test için durumu gösterir. Adım en çok 1/30 sn; s
 ## Birleştirme notları: render ve world
 - three.js'in sis shader'ı bütün malzemeler için değiştirildi (`src/shaders.js`); `scene.fog` zaman ve yangın titremesi taşır, dokunma. Additive malzemede `fog: false` olmalı.
 - `setView` isteğe bağlı `y` alır: `world.groundY(x)` ver. `kick(1)` tek M416 atışıdır ve yalnız görüntüdür; nişan sıçramasını (yaw/pitch) oyun yapar. `setMood` ortam haritasını yeniler: ekran kararmışken çağır.
-- `render.scoped`: açık nişangâhın adı ya da `null`; doluyken oyuncu askeri gizlenir (`soldier.group.visible = !render.scoped`). Büyüten nişangâhta 1,5 m'den yakını çizilmez: oyuncunun kendi siperi görünmez, mermi ona takılıyorsa oyun belli etmeli. `optic` verilmezse `sniper` çizilir.
+- `render.scoped`: açık nişangâhın adı ya da `null`; doluyken oyuncu askeri gizlenir (`soldier.group.visible = !render.scoped`). Yakın görüşte oyuncu siperi ve namlu engeli uyarısı korunur.
 - FPV: `roll` + sağa yatış. `signal` 0,6'da okunur, ~0,35 altını kopma say. Dronu y ≤ 15, x 0..160 ile sınırla (daha yüksekten harita ucu görünür). Uçarken `map.update` dronun x'ini almalı, oyuncuya göre gizlenen siper ve askerler drona göre açılmalı. Çıkışta modu değiştirmek yeter.
-- Şimşeğin ses kancası yok; gök gürültüsünü `audio.setWeather('storm')` kendisi çalar. `props.js` aynı anda en çok 128 nesne tutar.
+- `render.onThunder` şimşekle, `render.onDistant` ufuk parlamasıyla tetiklenir. Uzak patlamanın sesi mesafeye göre gecikir. `props.js` aynı anda en çok 128 nesne tutar.
 - `flash` şiddeti kandela: namlu ~50, dron bombası ~250, top mermisi ~600. Havuzda 4 ışık var. Shader'lar ilk `render()`'da derlenir; bütün havuzlar ondan önce sahnede olmalı.
 - Siper hattı tek başına en kötü 97 draw call, 175 bin üçgen: uzaktaki ceset, siper ve prop gizlenmeli.
 - `material: null` (krater) yerinde `h` çukur dibinden ölçülür. `groundY(x, z)` 74 krateri gezer; asker başına karede birkaç çağrıyı geçme.

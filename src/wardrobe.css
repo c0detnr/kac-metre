@@ -1,0 +1,96 @@
+#prepare, #panel #customize {
+  color: #f0eae0;
+  background: #151b1ae0;
+  cursor: pointer;
+  border: 1px solid #e2a26e9c;
+  font: 600 15px system-ui;
+  padding: 11px 24px;
+  margin-top: 20px;
+  pointer-events: auto;
+}
+#prepare:hover, #panel #customize:hover { border-color:#ffc492; background:#333631; }
+#panel #customize { width:100%; font-size:14px; padding:8px; margin-top:10px; }
+body:has(#wardrobe[open]) :is(#intro,#hud,#panel) { visibility:hidden; }
+#wardrobe {
+  margin:0; padding:0; border:0; max-width:none; max-height:none;
+  width:100%; height:100%; background:none; color:#edeae2; color-scheme:dark;
+  font:15px/1.4 system-ui,sans-serif;
+}
+#wardrobe[open] { display:grid; grid-template-columns:1fr clamp(404px,36vw,540px); }
+#wardrobe::backdrop { background:transparent; }
+#wardrobe button, #wardrobe select {
+  color:inherit; font:inherit; background:none; cursor:pointer; border:0;
+  padding:0; touch-action:manipulation;
+}
+#wardrobe :is(button,select):focus-visible { outline:2px solid #f2b988; outline-offset:-2px; }
+#wardrobe button:hover { color:white; background-color:#ffffff0d; }
+.gesture { position:absolute; bottom:4%; left:24px; color:#ccd4cf; font-size:13px; pointer-events:none; }
+@media(max-width:1030px) { .gesture {display:none;} }
+.viewer { position:relative; min-height:0; }
+.turn { position:absolute; inset:0; cursor:grab; touch-action:none; outline:0; }
+.turn:active { cursor:grabbing; }
+.tools {
+  position:absolute; right:18px; bottom:4%; flex-direction:column;
+  display:flex; white-space:nowrap; background:#121817eb; border:1px solid #ffffff3d;
+}
+#wardrobe .tools button { min-width:44px; min-height:42px; font-size:22px; }
+#wardrobe .tools [data-action=reset] { min-width:68px; font-size:13px; border-block:1px solid #ffffff26; }
+.locker {
+  background:#111717; display:grid; grid-template-rows:auto auto 1fr auto;
+  padding:0 clamp(20px,2.4vw,38px); min-height:0; border-left:1px solid #ffffff26;
+}
+.locker header, .locker nav, .locker footer, .choices label { display:flex; align-items:center; justify-content:space-between; }
+.locker h2 { font:normal clamp(29px,2.8vw,42px)/1.2 Spectral,serif; letter-spacing:-.04em; margin:5vh 0 3vh; }
+#wardrobe [data-action=cancel] { font-size:26px; width:40px; height:40px; color:#bec1b9; }
+.locker nav { border-bottom:1px solid #ffffff38; }
+#wardrobe nav button { padding:12px 0; color:#b5bdb8; font-weight:500; font-size:14px; }
+#wardrobe nav [aria-pressed=true] { color:#f1ba8a; box-shadow:0 2px #e2a26e; }
+.choices { overflow-y:auto; padding-top:2vh; scrollbar-width:thin; }
+.choices fieldset { margin:2vh 0 4vh; padding:0; border:0; display:grid; gap:8px; grid-template-columns:repeat(4,1fr); min-width:0; }
+.choices .flag { grid-template-columns:repeat(5,1fr); }
+.choices legend { padding:0; margin-bottom:14px; }
+#wardrobe .choices button { font-size:13px; color:#c5c9c1; }
+#wardrobe .choices [aria-pressed=true] { color:#f2b988; }
+.choices img { display:block; width:100%; box-sizing:border-box; padding:3px; margin-bottom:5px; border:1px solid transparent; }
+.choices button:hover img { border-color:#ffffff61; }
+.choices [aria-pressed=true] img { border-color:#e2a26e; }
+.choices p, .locker output { color:#acb5b1; font-size:13px; line-height:1.5; }
+.choices p { margin-top:22px; text-wrap:pretty; }
+.choices label { min-height:clamp(51px,7vh,72px); border-bottom:1px solid #ffffff1a; }
+#wardrobe select { width:53%; padding:9px; background:#222b2a; border:1px solid #ffffff24; }
+.locker footer { flex-wrap:wrap; padding:18px 0 max(4vh,env(safe-area-inset-bottom)); border-top:1px solid #ffffff38; }
+.locker output { width:100%; color:#efb684; }
+.locker output:not(:empty) { margin-bottom:10px; }
+#wardrobe footer button { padding:13px 0; color:#c4cac5; }
+#wardrobe [data-action=save] { color:#161c1b; background:#eab07f; padding-inline:24px; font-weight:650; }
+#wardrobe [data-action=save]:hover { background:#fac393; }
+@media(max-height:660px), (max-width:740px) {
+  .locker h2 { font-size:25px; margin:12px 0 5px; }
+  .locker footer { padding:8px 0 max(10px,env(safe-area-inset-bottom)); }
+  #wardrobe footer button { padding-block:10px; font-size:14px; }
+  .choices label { min-height:44px; font-size:14px; }
+  #wardrobe select { padding:6px; }
+  #wardrobe nav button { padding:9px 0; font-size:13px; }
+  .choices { padding-top:6px; }
+  .choices legend { margin-bottom:7px; }
+  .choices p { margin-top:10px; }
+  #wardrobe .tools button { min-width:36px; min-height:36px; }
+  #wardrobe .tools [data-action=reset] { min-width:54px; }
+  #intro h1 { margin-bottom:10px; }
+  #prepare { margin-top:10px; }
+}
+@media(max-width:850px) {
+  #wardrobe[open] { grid-template-columns:1fr min(52%,370px); }
+  .locker { padding-inline:14px; }
+}
+@media(max-width:700px) and (orientation:portrait), (max-width:560px) {
+  #wardrobe[open] { grid-template-columns:100%; grid-template-rows:45% 55%; }
+  .locker { border:0; padding-inline:16px; }
+  .tools { right:10px; left:auto; transform:none; flex-direction:column; }
+  #wardrobe .tools [data-action=reset] { min-width:52px; font-size:11px; border:0; border-block:1px solid #ffffff26; }
+  .choices fieldset { margin:10px 0; }
+}
+@media(max-width:370px) {
+  #wardrobe nav button, #wardrobe .choices button { font-size:12px; }
+  #wardrobe [data-action=save] { padding-inline:12px; }
+}

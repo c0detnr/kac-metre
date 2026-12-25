@@ -242,7 +242,7 @@ export function createInfantry({ scene, groundY, covers, fx, audio, render, crea
         break;
       case 'crawl':
         walk(e, dt, e.x, e.z - 5, 0.22);
-        if ((e.cry -= dt) <= 0) { audio.scream(e.x - player.x, e.z); e.cry = range([4, 7]); }
+        if ((e.cry -= dt) <= 0) { audio.groan(e.x - player.x, e.z); e.cry = range([4, 7]); }
         if (e.timer <= 0) kill(e, null);
         break;
     }
@@ -271,7 +271,7 @@ export function createInfantry({ scene, groundY, covers, fx, audio, render, crea
   }
 
   return {
-    list, dead, setMap, begin, update, hit, suppress, lull, blast, kill, clear,
+    list, dead, setMap, setSight(distance) { sight = distance; }, begin, update, hit, suppress, lull, blast, kill, clear,
     get left() { return left; },
     get cleared() { return left <= 0 && !list.some(standing); },
   };

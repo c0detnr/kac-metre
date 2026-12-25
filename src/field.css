@@ -1,0 +1,50 @@
+canvas:focus { outline:none; }
+#intro {
+  position: fixed; inset: 0; pointer-events: none; color: #f0ece1; padding: 0 8vw;
+  align-content: center; background: linear-gradient(90deg,#0b1011bf,transparent 84%),linear-gradient(transparent 68%,#070b0bc7);
+  text-shadow: 0 2px 18px #0007;
+}
+#intro small, #intro div, #panel legend, #panel #stats { font: 600 11px/1.6 Consolas, monospace; letter-spacing: .14em; }
+#intro small { color: #f5c197; border-left: 22px solid #de935c; padding-left: 12px; }
+#intro h1 { font-size: clamp(50px,10vw,148px); font-weight: normal; line-height: 1.06; letter-spacing: -.065em; margin: 12px 0 36px; }
+#intro p { font-size: clamp(17px,2vw,24px); margin: 0; }
+#intro p::before { content: '›'; color: #f5bc84; padding-right: 12px; }
+#intro div { position: absolute; bottom: 6vh; font: 14px/2 system-ui; letter-spacing: 0; color: #e3e3db; }
+#intro b { color: #fff; border-bottom: 1px solid #e29a67; margin-right: 4px; }
+@media (pointer: coarse), (max-width:650px) { #intro div { display: none; } }
+body:has(#intro:not([hidden])) #hud, .tuning #hud { visibility: hidden; }
+.tuning canvas { pointer-events:none; }
+#panel {
+  position: fixed; right: 0; top: 0; bottom: 0; width: min(355px,100vw); box-sizing: border-box;
+  padding: 0 24px 20px; overflow-y: auto; color-scheme: dark; background: #101516f5; color:#e5e4dd;
+  border-left: 1px solid #ffffff26; font: 14px/1.4 system-ui; accent-color: #e2a26e;
+}
+#panel header, #panel footer, #panel label { display: flex; align-items: center; gap: 10px; }
+#panel header { font: 24px Spectral,serif; padding-top: 18px; }
+#panel b { font: bold 12px monospace; padding: 5px 7px; background: #e2a26e; color:#131919; }
+#panel #stats { color: #a3aaa8; letter-spacing: .04em; margin-top: 6px; }
+#panel fieldset { padding: 5px 0 0; margin: 17px 0 0; border: 0; border-top: 1px solid #ffffff2b; }
+#panel legend { color: #e2a26e; text-transform:uppercase; padding: 0 12px 0 0; }
+#panel label { min-height: 35px; }
+#panel select, #panel input, #panel button { margin-left: auto; cursor: pointer; }
+#panel select, #panel button { padding: 6px 9px; border: 1px solid #ffffff30; color: inherit; background:#222a2a; }
+#panel select { width: 54%; }
+#panel input[type=range] { width: 36%; }
+#panel input[type=checkbox] { width: 17px; height: 17px; }
+#panel output { font: 13px monospace; width: 36px; text-align: right; }
+#panel footer { margin-top: 16px; }
+#panel footer button { flex:1; padding: 11px; }
+#panel #resume { background: #e2a26e; color:#141817; font-weight: bold; }
+#panel button:hover { filter: brightness(1.25); }
+@media (max-height: 700px) {
+  #panel header { padding-top: 8px; font-size: 21px; }
+  #panel fieldset { margin-top: 8px; padding-top: 1px; }
+  #panel label { min-height: 30px; }
+  #panel footer { margin-top: 8px; }
+  #panel select { padding: 4px 6px; }
+}
+#hud > .card { transition-duration: .16s; }
+#panel button:disabled { opacity:.45; cursor:default; }
+#hud > .wave { top: 6%; font-size: 20px; }
+#hud > .cross div { background:#ffffee; box-shadow:0 1px 2px #000,0 0 1px #000; }
+#hud > .cross.blocked div { background:#ed945a; }

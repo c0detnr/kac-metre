@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CALM, CAMP, ENEMY, PLAYER, SOLDIERS, WAVES, WEAPONS, aimError, blastHits, createBag, createDirector, createLoadout, jamChance, lob, nextCover, parseBest, parseForce, passDistance, pickFoe, pickPost, trace, waveAt, wound } from './rules.js';
+import { CALM, CAMP, ENEMY, PLAYER, SOLDIERS, WAVES, WEAPONS, aimError, blastHits, createBag, createDirector, createLoadout, jamChance, lob, nextCover, parseBest, parseForce, passDistance, pickFoe, pickPost, recoilImpulse, trace, waveAt, wound } from './rules.js';
 import { createControls } from './input.js';
+
+test('silahların geri tepme ritmi ve üst sınırı', () => {
+  for (const [id, gun] of Object.entries(WEAPONS)) {
+    assert.ok(gun.recovery > 0 && recoilImpulse(id, 1) > 0);
+    assert.equal(recoilImpulse(id, 7), recoilImpulse(id, 90));
+    assert.equal(recoilImpulse(id, 3) > recoilImpulse(id, 1), gun.bloom > 0);
+  }
+  assert.ok(WEAPONS.aug.recovery > WEAPONS.m416.recovery);
+  assert.ok(recoilImpulse('shotgun', 1) > recoilImpulse('m416', 1));
+});
 
 const flat = () => 0;
 const none = { covers: { raycast: () => null }, targets: [], groundY: flat };
@@ -101,12 +111,12 @@ test('koşu ayakta kalan ilk sipere, hepsi yıkıksa yanındakine', () => {
 test('iki silah: boş yere girer, doluysa eldekiyle değişir, mermisi silahla gider', () => {
   const g = createLoadout();
   assert.ok(!g.swap() && !g.spent); // sırt boş
-  assert.deepEqual(g.take('aug'), { how: 'back', dropped: null, optic: null });
+  assert.deepEqual(g.take('aug'), { how: 'back', dropped: null });
   assert.deepEqual([g.gun.weapon, g.back.weapon], ['m416', 'aug']);
   g.gun.mag = 4;
   const { how, dropped } = g.take('sniper');
   assert.equal(how, 'hand');
-  assert.deepEqual(dropped, { weapon: 'm416', mag: 4, reserve: WEAPONS.m416.reserve, optic: null });
+  assert.deepEqual(dropped, { weapon: 'm416', mag: 4, reserve: WEAPONS.m416.reserve, optic: 'reddot' });
   assert.deepEqual([g.gun.weapon, g.back.weapon], ['sniper', 'aug']);
   g.take(dropped.weapon, { mag: dropped.mag, reserve: dropped.reserve }); // geri alınca mermisi aynı
   assert.deepEqual([g.gun.weapon, g.gun.mag], ['m416', 4]);
@@ -130,23 +140,20 @@ test('iki silah: aynısı mermi olur, şarjör yedekten dolar, biten silah ötek
   assert.ok(!g.spent && g.canLoad);
 });
 
-test('nişangâh: silaha takılır, onunla gider, eskisi düşer, uymayan takılmaz', () => {
-  const g = createLoadout();
-  assert.equal(g.sight, 'iron');
-  assert.deepEqual(g.attach('reddot'), { dropped: null });
-  assert.equal(g.attach('reddot'), null); // aynısı
-  assert.deepEqual(g.attach('x3'), { dropped: 'reddot' });
-  assert.equal(g.sight, 'x3');
-  g.take('launcher'); g.swap();
-  assert.equal(g.attach('holo'), null); // RPG almaz
-  assert.equal(g.sight, 'iron');
-  g.swap(); assert.equal(g.sight, 'x3'); // sırttayken üstünde kaldı
-  const { dropped } = g.take('shotgun');
-  assert.deepEqual([dropped.weapon, dropped.optic], ['m416', 'x3']);
-  assert.equal(g.attach('x2'), null);
-  assert.ok(g.attach('holo'));
-  assert.equal(g.take('shotgun', { mag: 1, reserve: 1, optic: 'reddot' }).optic, 'reddot'); // aynısından yalnız mermi alınır, nişangâh yerde kalır
-  g.take('sniper'); assert.equal(g.sight, 'sniper');
+test('Altı silah yerde, elde ve sırtta yalnız kırmızı nokta taşır', () => {
+  for (const weapon of Object.keys(WEAPONS)) {
+    const g = createLoadout();
+    assert.equal(g.sight, 'reddot');
+    if (weapon === g.gun.weapon) continue;
+    g.take(weapon, { mag: 1, reserve: 0, optic: 'x3' });
+    assert.equal(g.back.optic, 'reddot');
+    g.swap();
+    assert.equal(g.sight, 'reddot');
+    assert.equal(g.gun.mag, 1);
+    const replacement = weapon === 'aug' ? 'mg' : 'aug';
+    assert.equal(g.take(replacement).dropped.optic, 'reddot');
+    assert.equal(g.sight, 'reddot');
+  }
 });
 
 test('silah tablosu: keskin nişancı gövdeden tek atış, M416 iki', () => {

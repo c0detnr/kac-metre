@@ -1,3 +1,4 @@
+import { deformGround } from './craters.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { grimy, mudMaterial, noiseTexture } from './shaders.js';
@@ -304,7 +305,7 @@ export function createWorld(scene) {
   };
   const wire = []; // tel ve kablolar: çizgi parçaları
 
-  buildGround(root, mudMaterial(uTime));
+  const terrain = buildGround(root, mudMaterial(uTime));
   buildLane(put);
   buildBank(put, wire);
   buildField(put, wire);
@@ -329,7 +330,7 @@ export function createWorld(scene) {
     name: 'Siper hattı',
     length: LENGTH,
     start: START,
-    groundY,
+    ...terrain,
     coverSpots: COVERS.map(([x, w, h, material]) => ({ x, w, h, material })),
     enemySpots: ENEMIES.map((e) => ({ ...e })),
     props: PROPS.map((p) => ({ ...p })),
@@ -343,6 +344,7 @@ export function createWorld(scene) {
 }
 
 function buildGround(root, material) {
+  const tiles = [];
   const zs = [10, 7.5, 6, 5, 4.2, 3.5, 2.9, 2.4, 2, 1.65, 1.35, 1.15, 0.95, 0.75, 0.5, 0.2, -0.2, -0.7, -1.1, -1.4, -1.65, -1.9, -2.15, -2.4, -2.65, -2.95, -3.3, -3.8];
   while (zs.at(-1) > -48) zs.push(zs.at(-1) - clamp(-zs.at(-1) * 0.075, 0.42, 1.5));
   zs.push(-50, -53, -57, -62, -70, -82, -110);
@@ -365,7 +367,9 @@ function buildGround(root, material) {
     const mesh = new THREE.Mesh(geo, material);
     mesh.receiveShadow = true;
     root.add(mesh);
+    tiles.push(geo);
   }
+  return deformGround(groundY, tiles, X0, W);
 }
 
 /** Yatık çuval sırası; eksikler ve kaymalarla. */

@@ -68,8 +68,17 @@
   .mark[data-beat=mid]::before { animation-duration: .4s; } .mark[data-beat=fast]::before { animation-duration: .16s; }
   @keyframes beat { from { opacity: .3 } to { opacity: 1 } }
 </style>
-<canvas></canvas>
+<link rel="stylesheet" href="src/field.css">
+<link rel="stylesheet" href="src/wardrobe.css">
+<canvas tabindex="-1" aria-label="Kaç Metre"></canvas>
 <div id="hud"></div>
+<section id="intro" hidden>
+  <small>SONSUZ CEPHE　 /　 <span id="location"></span></small>
+  <h1>Kaç Metre</h1>
+  <p id="start"></p>
+  <button id="prepare">Askeri hazırla</button>
+  <div><b>Sağ tuş</b> Omuzla　 <b>Kısa tık</b> Optik　 <b>A D</b> Siper değiştir　 <b>P</b> Saha ayarları</div>
+</section>
 <script type="importmap">{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }</script>
 <script type="module" src="src/main.js"></script>
 </html>

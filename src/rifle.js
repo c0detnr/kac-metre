@@ -165,15 +165,14 @@ function rail(x0, x1, y, h, up = 1) {
 const STEEL = '#22252a', BLACK = '#191b1d', POLY = '#26282a', WOOD = '#4a3020', TAN = '#3b382f';
 
 // Tutma noktaları silah uzayında. mag: şarjörün yuvadaki üst noktası; hold: elin şarjöre göre yeri; pull: çıkarma yolu.
-// seat: nişangâhın rayda oturduğu nokta, optics: uyan nişangâhlar.
+// seat: nişangâhın rayda oturduğu nokta.
 // flat, mid, tilt: sırtta asılıyken yarı kalınlık, çantanın ortasına gelen nokta ve eğim.
 // dy, dz: omuza göre ek kayma. drops: boş şarjör yere düşer. loaded false: mühimmat yalnız doldururken görünür.
-const BASE = { hold: [0.012, -0.10, 0], pull: [0, -0.17, 0], dy: 0, dz: 0, drops: true, loaded: true, recoil: 1, flat: 0.03, mid: 0.42, tilt: 0.5, ties: [0.24, 0.60], seat: null, optics: [] };
-const ALL = ['reddot', 'holo', 'x2', 'x3'];
+const BASE = { hold: [0.012, -0.10, 0], pull: [0, -0.17, 0], dy: 0, dz: 0, drops: true, loaded: true, recoil: 1, flat: 0.03, mid: 0.42, tilt: 0.5, ties: [0.24, 0.60], seat: null };
 export const RIFLES = {
   m416: {
     ...BASE, length: 0.83, grip: [0.292, -0.085, 0], fore: [0.555, -0.062, 0], mag: [0.432, -0.05, 0], bolt: [0.39, 0.0, -0.035],
-    muzzle: [0.83, 0, 0], ejector: [0.41, 0.012, 0.03], magLength: 0.19, seat: [0.385, 0.040, 0], optics: ALL,
+    muzzle: [0.83, 0, 0], ejector: [0.41, 0.012, 0.03], magLength: 0.19, seat: [0.385, 0.040, 0],
   },
   ak: {
     ...BASE, length: 0.97, grip: [0.30, -0.09, 0], fore: [0.565, -0.03, 0], mag: [0.43, -0.035, 0], bolt: [0.42, 0.012, 0.035],
@@ -181,23 +180,23 @@ export const RIFLES = {
   },
   aug: {
     ...BASE, length: 0.79, grip: [0.385, -0.095, 0], fore: [0.592, -0.075, 0], mag: [0.205, -0.045, 0], bolt: [0.45, 0.035, -0.035],
-    muzzle: [0.79, 0, 0], ejector: [0.21, 0.01, 0.03], magLength: 0.20, recoil: 0.85, mid: 0.38, ties: [0.30, 0.53], seat: [0.395, 0.052, 0], optics: ALL,
+    muzzle: [0.79, 0, 0], ejector: [0.21, 0.01, 0.03], magLength: 0.20, recoil: 0.85, mid: 0.38, ties: [0.30, 0.53], seat: [0.395, 0.052, 0],
   },
   sniper: {
     ...BASE, length: 1.14, grip: [0.295, -0.085, 0], fore: [0.60, -0.045, 0], mag: [0.445, -0.045, 0], bolt: [0.375, 0.004, 0.05],
-    muzzle: [1.14, 0, 0], ejector: [0.43, 0.02, 0.03], hold: [0, -0.065, 0], recoil: 2, flat: 0.034, mid: 0.50, tilt: 0.47, ties: [0.22, 0.68], seat: [0.405, 0.034, 0], optics: ALL,
+    muzzle: [1.14, 0, 0], ejector: [0.43, 0.02, 0.03], hold: [0, -0.065, 0], recoil: 2, flat: 0.034, mid: 0.50, tilt: 0.47, ties: [0.22, 0.68], seat: [0.405, 0.034, 0],
   },
   mg: {
     ...BASE, length: 1.06, grip: [0.30, -0.10, 0], fore: [0.56, -0.05, 0], mag: [0.42, -0.05, 0], bolt: [0.40, 0.03, 0.04],
-    muzzle: [1.06, 0, 0], ejector: [0.42, 0.0, 0.035], hold: [0, -0.13, -0.02], recoil: 0.8, flat: 0.055, mid: 0.50, tilt: 0.47, ties: [0.22, 0.70], seat: [0.425, 0.066, 0], optics: ALL,
+    muzzle: [1.06, 0, 0], ejector: [0.42, 0.0, 0.035], hold: [0, -0.13, -0.02], recoil: 0.8, flat: 0.055, mid: 0.50, tilt: 0.47, ties: [0.22, 0.70], seat: [0.425, 0.066, 0],
   },
   shotgun: {
     ...BASE, length: 0.98, grip: [0.29, -0.075, 0], fore: [0.56, -0.045, 0], mag: [0.42, -0.045, 0], bolt: [0.56, -0.045, 0],
-    muzzle: [0.98, 0, 0], ejector: [0.41, 0.005, 0.03], hold: [0, -0.015, 0], pull: [0, -0.12, 0], drops: false, loaded: false, recoil: 2.2, flat: 0.027, mid: 0.46, ties: [0.22, 0.72], seat: [0.36, 0.038, 0], optics: ['reddot', 'holo'],
+    muzzle: [0.98, 0, 0], ejector: [0.41, 0.005, 0.03], hold: [0, -0.015, 0], pull: [0, -0.12, 0], drops: false, loaded: false, recoil: 2.2, flat: 0.027, mid: 0.46, ties: [0.22, 0.72], seat: [0.36, 0.038, 0],
   },
   launcher: {
     ...BASE, length: 0.72, grip: [0.20, -0.13, 0], fore: [0.38, -0.12, 0], mag: [0.62, 0, 0], bolt: [0.38, -0.12, 0],
-    muzzle: [0.72, 0, 0], ejector: [-0.42, 0, 0], hold: [0.10, -0.03, 0], pull: [0.22, 0, 0], dy: 0.05, dz: 0.03, drops: false, recoil: 1.6, flat: 0.054, mid: 0.24, tilt: 0.58, ties: [-0.24, 0.45],
+    muzzle: [0.72, 0, 0], ejector: [-0.42, 0, 0], hold: [0.10, -0.03, 0], pull: [0.22, 0, 0], dy: 0.05, dz: 0.03, drops: false, recoil: 1.6, flat: 0.054, mid: 0.24, tilt: 0.58, ties: [-0.24, 0.45], seat: [0.29, 0.046, 0],
   },
 };
 
@@ -330,10 +329,6 @@ export function buildRifle(m, kind, bone, mags, bolt = { bone, at: RIFLES[kind].
     m.prism([[0.19, -0.046], [0.226, -0.046], [0.212, -0.175], [0.172, -0.168]], 0, 0.015, HW);
     m.prism([[0.362, -0.046], [0.40, -0.046], [0.396, -0.165], [0.36, -0.165]], 0, 0.0145, HW);
     m.prism([[0.226, -0.05], [0.234, -0.05], [0.238, -0.078], [0.285, -0.078], [0.288, -0.085], [0.23, -0.085]], 0, 0.006, S);
-    m.prism([[0.18, 0.02], [0.196, 0.02], [0.196, 0.085], [0.184, 0.085]], 0, 0.009, S); // arka gez
-    m.prism([[0.50, 0.02], [0.512, 0.02], [0.51, 0.085], [0.504, 0.085]], 0, 0.004, S);  // arpacık
-    m.prism([[0.24, 0.045], [0.335, 0.045], [0.35, 0.062], [0.35, 0.088], [0.24, 0.088]], -0.038, 0.014, B); // solda nişan dürbünü
-    m.box(0.28, 0.03, -0.028, 0.02, 0.018, 0.008, S);
     for (const b of onto(m, mags)) m.loft({ axis: 'x', n: 14, bone: b, color: '#50553a', rough: 0.6, rings: [[-0.05, 0, 0, 0.018, 0.018, 0, '#3a3c2e'], [0.045, 0, 0, 0.0185, 0.0185, 0, '#3a3c2e'], [0.06, 0, 0, 0.026, 0.026], [0.12, 0, 0, 0.0515, 0.0515], [0.165, 0, 0, 0.0525, 0.0525], [0.175, 0, 0, 0.048, 0.048], [0.30, 0, 0, 0.017, 0.017], [0.305, 0, 0, 0.012, 0.012, 0, '#77705a'], [0.34, 0, 0, 0.009, 0.009, 0, '#77705a']] });
     return;
   } else {
@@ -363,78 +358,62 @@ export function buildRifle(m, kind, bone, mags, bolt = { bone, at: RIFLES[kind].
   }
 }
 
-/** Silahın kendi nişan düzeni; nişangâh takılacaksa (mounted) yerine ray ya da yatık gez-arpacık. */
-export function buildSight(m, kind, mounted, bone) {
-  const S = { bone, color: STEEL, rough: 0.42 }, B = { bone, color: BLACK, rough: 0.55 }, R0 = { ...B, bevel: 0 };
+// Sabit kırmızı noktanın silaha özgü rayı.
+export function buildRail(m, kind, bone) {
+  const metal = { bone, color: BLACK, rough: .55, bevel: 0 };
   if (kind === 'm416') {
-    if (mounted) { m.box(0.672, 0.044, 0, 0.018, 0.004, 0.008, B); m.box(0.295, 0.044, 0, 0.018, 0.004, 0.009, B); return; }
-    // Dik duran katlanır gez ve arpacık
-    m.box(0.682, 0.045, 0, 0.010, 0.006, 0.010, B); m.box(0.285, 0.045, 0, 0.012, 0.006, 0.011, B);
-    for (const z of [-0.0085, 0.0085]) m.prism([[0.678, 0.045], [0.688, 0.045], [0.686, 0.088], [0.68, 0.088]], z, 0.002, S);
-    m.box(0.683, 0.066, 0, 0.002, 0.017, 0.0018, S);
-    m.loft({ axis: 'x', n: 10, capA: false, capB: false, rings: [[0.281, 0.074, 0, 0.007, 0.007], [0.281, 0.074, 0, 0.013, 0.013], [0.288, 0.074, 0, 0.013, 0.013], [0.288, 0.074, 0, 0.007, 0.007]], ...S });
-    m.box(0.2845, 0.056, 0, 0.003, 0.008, 0.007, S);
-  } else if (kind === 'aug') {
-    if (mounted) { m.prism(rail(0.29, 0.50, 0.038, 0.014), 0, 0.0105, R0); return; }
-    // Tümleşik optik: taşıma kolu gibi iki ayak üstünde boru
-    m.prism([[0.28, 0.038], [0.325, 0.038], [0.335, 0.078], [0.305, 0.078]], 0, 0.012, B);
-    m.prism([[0.445, 0.034], [0.50, 0.024], [0.482, 0.078], [0.452, 0.078]], 0, 0.012, B);
-    m.loft({ axis: 'x', n: 12, rings: [[0.275, 0.092, 0, 0.017, 0.017], [0.28, 0.092, 0, 0.0215, 0.0215], [0.315, 0.092, 0, 0.0215, 0.0215], [0.33, 0.092, 0, 0.0165, 0.0165], [0.455, 0.092, 0, 0.0165, 0.0165], [0.475, 0.092, 0, 0.0225, 0.0225], [0.515, 0.092, 0, 0.0225, 0.0225], [0.518, 0.092, 0, 0.019, 0.019]], ...B });
-    m.loft({ axis: 'x', n: 10, bone, color: '#22303a', rough: 0.1, rings: [[0.272, 0.092, 0, 0.0165, 0.0165], [0.276, 0.092, 0, 0.0165, 0.0165]] });
-    m.loft({ axis: 'x', n: 10, bone, color: '#39525a', rough: 0.1, rings: [[0.517, 0.092, 0, 0.018, 0.018], [0.521, 0.092, 0, 0.018, 0.018]] });
-    m.box(0.395, 0.113, 0, 0.012, 0.005, 0.008, B);
-  } else if (kind === 'sniper') {
-    if (mounted) { m.prism(rail(0.29, 0.53, 0.018, 0.016), 0, 0.0105, R0); return; }
-    // Dürbün
-    for (const x of [0.335, 0.49]) m.box(x, 0.038, 0, 0.012, 0.018, 0.012, S);
-    m.loft({ axis: 'x', n: 14, rings: [[0.205, 0.074, 0, 0.019, 0.019], [0.21, 0.074, 0, 0.0245, 0.0245], [0.265, 0.074, 0, 0.0235, 0.0235], [0.285, 0.074, 0, 0.0165, 0.0165], [0.51, 0.074, 0, 0.0165, 0.0165], [0.56, 0.074, 0, 0.030, 0.030], [0.645, 0.074, 0, 0.031, 0.031], [0.65, 0.074, 0, 0.027, 0.027]], ...B });
-    m.loft({ n: 8, rings: [[0.085, 0.41, 0, 0.012, 0.012], [0.112, 0.41, 0, 0.012, 0.012]], ...B });
-    m.loft({ axis: 'z', n: 8, rings: [[0.01, 0.41, 0.074, 0.012, 0.012], [0.036, 0.41, 0.074, 0.012, 0.012]], ...B });
-    m.loft({ axis: 'x', n: 10, bone, color: '#22303a', rough: 0.1, rings: [[0.202, 0.074, 0, 0.019, 0.019], [0.206, 0.074, 0, 0.019, 0.019]] });
-    m.loft({ axis: 'x', n: 12, bone, color: '#3d5a66', rough: 0.08, rings: [[0.648, 0.074, 0, 0.026, 0.026], [0.653, 0.074, 0, 0.026, 0.026]] });
-  } else if (kind === 'mg') {
-    if (mounted) { m.prism(rail(0.34, 0.505, 0.055, 0.011), 0, 0.0105, R0); return; }
-    m.prism([[0.35, 0.055], [0.37, 0.055], [0.366, 0.082], [0.358, 0.082]], 0, 0.010, S);
-  } else if (kind === 'shotgun') {
-    if (mounted) m.prism(rail(0.30, 0.42, 0.027, 0.011), 0, 0.0105, R0);
-    else m.box(0.30, 0.031, 0, 0.012, 0.005, 0.006, S);
+    m.box(.672,.044,0,.018,.004,.008,metal);
+    m.box(.295,.044,0,.018,.004,.009,metal);
+    return;
   }
+  const mounts = {
+    aug: [.29,.50,.038,.014], sniper: [.29,.53,.018,.016],
+    mg: [.34,.505,.055,.011], shotgun: [.30,.42,.027,.011],
+    launcher: [.22,.36,.022,.024],
+  };
+  if (mounts[kind]) m.prism(rail(...mounts[kind]), 0, .0105, metal);
 }
 
-/** Takılan nişangâh; orijin rayın üstü. Camda rough > 1: kaplamanın hafif kendi parıltısı. */
-export function buildOptic(m, kind, bone) {
-  const B = { bone, color: '#1c1e1f', rough: 0.5 }, D = { bone, color: '#2b2e2c', rough: 0.6 }, RUB = { bone, color: '#0f1010', rough: 0.95 };
+/** Kırmızı noktanın pencere biçimi: üst köşeler yuvarlak, alt köşeler pahlı. grow: çerçevenin dışa payı. */
+export const REDDOT = { x: 0.030, y: 0.041, w: 0.024, h: 0.0185 }; // camın yeri ve yarı ölçüleri
+export function reddotWindow(grow = 0, Path = THREE.Shape) {
+  const w = REDDOT.w + grow, h = REDDOT.h + grow, s = new Path();
+  s.moveTo(-0.68 * w, -h); s.lineTo(0.68 * w, -h);
+  s.quadraticCurveTo(0.95 * w, -0.78 * h, w, -0.35 * h); s.lineTo(w, 0.45 * h);
+  s.quadraticCurveTo(0.98 * w, h, 0.72 * w, h); s.lineTo(-0.72 * w, h);
+  s.quadraticCurveTo(-0.98 * w, h, -w, 0.45 * h); s.lineTo(-w, -0.35 * h);
+  s.quadraticCurveTo(-0.95 * w, -0.78 * h, -0.68 * w, -h);
+  return s;
+}
+
+/** Takılan nişangâh; orijin rayın üstü. Camda rough > 1: kaplamanın hafif kendi parıltısı. glazed false: cam konmaz (gözden bakışta ayrı çizilir). */
+export function buildOptic(m, bone, glazed = true) {
+  const B = { bone, color: '#1c1e1f', rough: 0.5 }, D = { bone, color: '#2b2e2c', rough: 0.6 };
   const glass = (color, glow = 0.3) => ({ bone, color, rough: 1 + glow });
-  // İçi boş tüp: dış yüz, ağız, iç yüz
-  const pipe = (x0, x1, y, r, t, o) => m.loft({ axis: 'x', n: 16, capA: false, capB: false, rings: [[x0 + 0.004, y, 0, r - t, r - t], [x0, y, 0, r - t, r - t], [x0, y, 0, r, r], [x1, y, 0, r, r], [x1, y, 0, r - t, r - t], [x0 + 0.004, y, 0, r - t, r - t]], ...o });
-  const lens = (x, y, r, o) => m.loft({ axis: 'x', n: 14, rings: [[x - 0.001, y, 0, r, r], [x + 0.001, y, 0, r, r]], ...o });
-  if (kind === 'reddot') {
-    m.box(0, 0.006, 0, 0.020, 0.006, 0.015, B); m.box(0, 0.016, 0, 0.010, 0.007, 0.007, B);
-    pipe(-0.026, 0.028, 0.041, 0.0215, 0.0032, B);
-    lens(0.012, 0.041, 0.0185, glass('#6e2a22'));
-    m.loft({ axis: 'z', n: 8, rings: [[0.018, 0, 0.041, 0.008, 0.008], [0.029, 0, 0.041, 0.008, 0.008]], ...D });
-  } else if (kind === 'holo') {
-    m.box(-0.002, 0.012, 0, 0.050, 0.012, 0.021, D); m.box(-0.036, 0.028, 0, 0.014, 0.006, 0.019, B);
-    // Köşeli çerçeve ve geniş cam
-    for (const z of [-0.0275, 0.0275]) m.prism([[-0.020, 0.020], [0.044, 0.020], [0.044, 0.066], [0.030, 0.074], [-0.006, 0.074]], z, 0.0032, B);
-    m.box(0.016, 0.0735, 0, 0.026, 0.0035, 0.030, B); m.box(0.014, 0.0225, 0, 0.032, 0.003, 0.029, B);
-    m.box(0.020, 0.048, 0, 0.0012, 0.0225, 0.0245, { ...glass('#3c5a48', 0.4), bevel: 0 });
-    for (const z of [-0.012, 0.0, 0.012]) m.box(-0.0515, 0.013, z, 0.002, 0.004, 0.004, { ...RUB, bevel: 0 });
-  } else if (kind === 'x2') {
-    m.box(0, 0.007, 0, 0.030, 0.007, 0.016, B); m.box(0, 0.019, 0, 0.022, 0.008, 0.011, B);
-    pipe(-0.040, 0.044, 0.049, 0.0255, 0.004, D);
-    pipe(-0.043, -0.024, 0.049, 0.0305, 0.009, B); pipe(0.024, 0.048, 0.049, 0.0315, 0.008, B); // kalın kenarlar
-    lens(-0.034, 0.049, 0.0225, glass('#2c4a6a')); lens(0.040, 0.049, 0.0245, glass('#2c4a6a'));
-    m.loft({ n: 10, rings: [[0.070, 0, 0, 0.0115, 0.0115], [0.088, 0, 0, 0.0115, 0.0115]], ...B });
-  } else if (kind === 'x3') {
-    m.box(0, 0.007, 0, 0.046, 0.007, 0.017, B);
-    // Prizmatik gövde: arkası yüksek, önü incelen köşeli blok
-    m.prism([[-0.055, 0.016], [0.045, 0.014], [0.075, 0.024], [0.078, 0.068], [0.060, 0.074], [0.005, 0.078], [-0.012, 0.086], [-0.055, 0.084]], 0, 0.026, { ...D, bevel: 0.007 });
-    m.box(0.012, 0.081, 0, 0.026, 0.004, 0.005, { bone, color: '#7a3b2a', rough: 0.4 }); // ışık toplayan şerit
-    pipe(0.066, 0.092, 0.046, 0.0265, 0.005, B); lens(0.082, 0.046, 0.0218, glass('#6a5426'));
-    pipe(-0.082, -0.052, 0.050, 0.0275, 0.007, RUB); pipe(-0.088, -0.080, 0.050, 0.0305, 0.010, RUB); // lastik göz halkası
-    lens(-0.074, 0.050, 0.021, glass('#6a5426'));
-    m.loft({ axis: 'z', n: 8, rings: [[0.024, -0.01, 0.050, 0.010, 0.010], [0.036, -0.01, 0.050, 0.010, 0.010]], ...B });
+  // Açık refleks: önde çerçeveli cam, ortada parlaklık düğmesi, arkada ışık yuvası
+  const INK = { bone, color: '#c9c6b8', rough: 0.8, bevel: 0 }, HEX = { bone, color: '#08090a', rough: 0.9 };
+  const across = (geo, x) => geo.rotateY(Math.PI / 2).translate(x, REDDOT.y, 0); // kesiti namluya dik çevirir
+  m.box(0, 0.00425, 0, 0.036, 0.00425, 0.016, B); m.box(0, 0.0095, 0, 0.034, 0.002, 0.013, HEX);
+  for (const z of [-0.0135, 0.0135]) m.box(0, -0.003, z, 0.034, 0.004, 0.0025, B); // ray çenesi
+  m.box(-0.001, 0.014, 0, 0.039, 0.0035, 0.0165, B); m.box(0.029, 0.018, 0, 0.009, 0.003, 0.0165, B);
+  const frame = reddotWindow(0.003), low = m.detail < 1;
+  frame.holes.push(reddotWindow(0, THREE.Path));
+  m.add(across(new THREE.ExtrudeGeometry(frame, { depth: 0.016, curveSegments: low ? 2 : 6, bevelEnabled: !low, bevelThickness: 0.0008, bevelSize: 0.0008, bevelOffset: -0.0008, bevelSegments: 1 }), 0.021), B);
+  if (glazed) m.add(across(new THREE.ExtrudeGeometry(reddotWindow(), { depth: 0.001, curveSegments: low ? 2 : 6, bevelEnabled: false }), REDDOT.x), glass('#6e2a22'));
+  // Tırtıllı düğme ve beyaz kademe çizgileri
+  const kx = 0.003, kr = 0.0185;
+  m.loft({ n: 20, flat: true, rings: [[0.0125, kx, 0, kr, kr], [0.0172, kx, 0, kr, kr], [0.0174, kx, 0, kr + 0.0006, kr + 0.0006], [0.0192, kx, 0, kr + 0.0006, kr + 0.0006], [0.0208, kx, 0, 0.0135, 0.0135]], ...D });
+  for (const s of [-1, 1]) for (const d of [-0.007, 0, 0.007]) m.box(kx + d, 0.0149, s * Math.sqrt(kr * kr - d * d), 0.0004, 0.0013, 0.0004, INK);
+  // Işık yuvası: arkaya alçalan pahlı kapak, öne inen yanaklar, boyuna tırtıllar
+  m.loft({ axis: 'x', n: 8, sq: 3, flat: true, rings: [[-0.041, 0.0175, 0, 0.0065, 0.0155], [-0.035, 0.0175, 0, 0.0092, 0.0174], [-0.0165, 0.0175, 0, 0.0110, 0.0174]], ...D });
+  for (const z of [-0.0146, 0.0146]) m.prism([[-0.018, 0.0175], [-0.004, 0.0175], [-0.0165, 0.0232], [-0.018, 0.0232]], z, 0.0018, D);
+  for (let i = -2; i <= 2; i++) m.prism([[-0.035, 0.0255], [-0.0155, 0.0272], [-0.0155, 0.0288], [-0.034, 0.0271]], i * 0.0037, 0.0011, { ...B, bevel: 0 });
+  m.box(-0.0162, 0.0222, 0, 0.0006, 0.0036, 0.0085, { ...HEX, bevel: 0 });
+  m.loft({ n: 12, rings: [[0.0095, -0.040, 0, 0.0105, 0.0105], [0.0165, -0.040, 0, 0.0105, 0.0105]], flat: true, ...B }); // retikül seçici
+  // Alyan başlı ayar ve bağlantı vidaları, sol yanda
+  for (const [x, y, z, r] of [[-0.024, 0.0045, 0.016, 0.0038], [0.024, 0.0045, 0.016, 0.0038], [-0.024, 0.0140, 0.0165, 0.0032]]) {
+    m.loft({ axis: 'z', n: 10, flat: true, rings: [[-z - 0.0022, x, y, r, r], [-z + 0.001, x, y, r, r]], ...D });
+    m.loft({ axis: 'z', n: 6, flat: true, rings: [[-z - 0.0024, x, y, r * 0.55, r * 0.55], [-z - 0.001, x, y, r * 0.55, r * 0.55]], ...HEX });
   }
 }
 

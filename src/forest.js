@@ -1,4 +1,5 @@
 // Yanmış, sisli çam ormanı. Sözleşme: docs/MIMARI.md "Haritalar".
+import { deformGround } from './craters.js';
 import * as THREE from 'three';
 import { grimy, mudMaterial, noiseTexture } from './shaders.js';
 
@@ -464,7 +465,7 @@ export function createForest(scene) {
     group.add(mesh);
     if (soups === floor) small.push(mesh);
   }
-  buildGround(group, ground);
+  const terrain = buildGround(group, ground);
 
   // --- kopyalanan küçük parçalar ---
   const KINDS = {
@@ -524,7 +525,7 @@ export function createForest(scene) {
     [68.3, -5.2, 1.7], [76.4, -2.4, 4.8], [92.2, 1.2, 2.1], [100.6, -4, 0.8], [116.5, -2.8, 3.8], [124.6, -3.6, 5.7]].map(([x, z, rot]) => ({ x, z, rot }));
 
   return {
-    id: 'forest', name: 'Yanık orman', length: COVERS.at(-1)[0], start: START, groundY,
+    id: 'forest', name: 'Yanık orman', length: COVERS.at(-1)[0], start: START, ...terrain,
     coverSpots: COVERS.map(([x, w, h, material]) => ({ x, w, h, material })),
     enemySpots, props, corpseSpots,
     obstacles, // {x, z, r, top}: yalnızca denetim için (dev/forest.html)
@@ -537,6 +538,7 @@ export function createForest(scene) {
 }
 
 function buildGround(group, material) {
+  const tiles = [];
   const zs = [12, 8, 6, 5, 4.2, 3.6, 3.1, 2.6, 2.2, 1.8, 1.4, 1, 0.6, 0.2, -0.2, -0.6, -1, -1.4, -1.9, -2.4, -3, -3.6, -4.2, -4.9, -5.7, -6.5, -7.4, -8.4, -9.5, -10.6, -11.4, -12.2, -13,
     -14.2, -15.6, -17.2, -18.6, -19.6, -20.6, -21.8, -23.5, -25.5, -27.5, -29, -30.2, -31.4, -33.5, -36.5, -39.5, -41.5, -43.5, -47, -53, -62, -75, -92, -112];
   const SIZE = 35, SEG = 34, e = 0.08, n = new THREE.Vector3(), p = new THREE.Vector3();
@@ -554,5 +556,7 @@ function buildGround(group, material) {
     const mesh = soup.mesh(material);
     mesh.receiveShadow = true;
     group.add(mesh);
+    tiles.push(mesh.geometry);
   }
+  return deformGround(groundY,tiles,X0,SIZE);
 }

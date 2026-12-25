@@ -1,7 +1,18 @@
-# Oyun
+# Oyun | Three.js web prototipi
+
+Bu belge web sürümünü anlatır. Godot sürümünün güncel kapsamı [Godot tasarımında](GODOT.md), tamamlanan işler [ilerleme kaydında](DURUM.md) bulunur.
 
 **Tek cümle:** Siperin eriyor, karşıdan geliyorlar, ne kadar dayanırsın?
-Bir el 3-5 dakika. Aç, oyna, öl, tekrar bas. Hikâye, menü, yönetim yok. Ton karanlık ve ciddi; ülke, birlik, bayrak kurgusal.
+Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgusal. Bayrak yalnızca oyuncunun görünümünü değiştirir.
+
+## Asker hazırlığı
+
+Açılışta veya P ile duraklatınca **Askeri hazırla** düğmesine bas. Askeri yatay sürükleyerek 360° döndür, tekerlek veya + ve − ile yaklaş ve uzaklaş. Yakın planda dikey sürükleyerek kadrajı taşı. **Tam boy** başlangıç açısına döndürür.
+
+- Üniforma ve kask kaplaması bağımsız seçilebilir. Türkiye, Ukrayna, Rusya, Almanya ve ABD armaları sağ omuzda ve göğüste birlikte değişir.
+- Yüz yapısı, ten, sakal, maske, gözlük, kask ve ekipman seçimleri birbirini silmez. Örtülü bir yüzü açınca sakal tekrar görünür.
+- Çamur, ıslaklık, aşınma, kan ve bandaj görsel ayarlardır. Sağlık, turnike, mühimmat ve isabet kuralları değişmez.
+- **Kaydet ve dön** görünümü bu tarayıcıda saklar. Kayıt engellenirse görünüm oturum boyunca korunur. **×**, Esc veya P kaydedilmemiş değişiklikleri bırakır. P panelinden geldiysen tekrar P ile oyuna dön.
 
 ## Oynanış
 - Asker sırtı kameraya dönük, siperin arkasında. **Düşman hep karşıda** (derinlikte, -z). Sağdan soldan düşman gelmez.
@@ -14,14 +25,14 @@ Bir el 3-5 dakika. Aç, oyna, öl, tekrar bas. Hikâye, menü, yönetim yok. Ton
 - **Tutukluk:** seyrek, uzun seride ve sağanakta artar; R ile ~1 sn'de açılır.
 - **Patlayanlar:** yakıt varili, mühimmat sandığı, araç. Yakındakileri zincirleme patlatır.
 - **İki silah:** asker aynı anda en çok 2 silah taşır (PUBG gibi). Eldeki elinde, öteki sırtında **görünür**. Değiştirince yalnızca bu ikisi arasında geçer (~0.6 sn: eldeki sırta, sırttaki ele).
-- Başlangıç: M416, ikinci yer boş. Silahlar siperlerin yanında ara sıra çıkar, ilki ilk dalgada. Boş yer varsa oraya girer; yoksa **eldekiyle** yer değiştirir, bırakılan yere düşer ve geri alınabilir. Her silah kendi mermisini taşır; eldekinin bütün mermisi bitince ötekine kendiliğinden geçilir.
+- Başlangıç: 1× kırmızı noktalı M416, ikinci yer boş. Silahlar siperlerin yanında ara sıra çıkar, ilki ilk dalgada. Boş yer varsa oraya girer; yoksa **eldekiyle** yer değiştirir, bırakılan yere düşer ve geri alınabilir. Her silah kendi mermisini taşır; eldekinin bütün mermisi bitince ötekine kendiliğinden geçilir.
 - **Silahlar:** M416 (dengeli), AUG (daha isabetli, tümleşik 1.5x, biraz yavaş), sniper (sürgülü, dürbünlü, gövdeye tek atış, atışlar arası ~1.3 sn), makineli, pompalı, RPG (az mermi, alan hasarı). Mermi paketi eldeki ve sırttaki silahı doldurur.
 - **Nişangâhlar:** yerden bulunur, eldeki silaha takılır, silahta görünür ve silahla birlikte gider. Öncekinin yerine geçer; eskisi yere düşer.
-  - **Lazer (red dot, 1x):** ince yuvarlak çerçeve, tek kırmızı nokta. En hızlı açılır.
+  - **Kırmızı nokta (1×):** ince yuvarlak çerçeve, tek kırmızı nokta. En hızlı açılır.
   - **Holo (1x):** köşeli geniş cam, kırmızı halka + nokta.
   - **2x:** kısa tüp, kalın kenar, ince artı ve nokta.
   - **3x:** uzun prizmatik tüp, ok ucu + mesafe çizgileri.
-  - Sniper kendi 4x dürbünüyle gelir. Uyum: M416, AUG, makineli, sniper hepsini alır; pompalı yalnızca lazer ve holo; RPG almaz. Takılı değilse gez-arpacık (AUG'un tümleşik 1.5x'i).
+  - Sniper kendi 4x dürbünüyle gelir. Uyum: M416, AUG, makineli, sniper hepsini alır; pompalı yalnızca kırmızı nokta ve holo; RPG almaz. Takılı değilse gez-arpacık (AUG'un tümleşik 1.5x'i).
 - **İki nişan biçimi (PUBG gibi):** sağ tuş **basılı** = omuzdan; sağ tuşa **kısa bas** = nişangâhın içinden (gözden) bakış, tekrar basınca çömelir. Telefonda ayrı nişangâh düğmesi.
 - **Bizim FPV dron (Q):** asker siperin arkasına çömelir, çantasından dronu çıkarır, gözlüğünü takar (~1.8 sn, kesilebilir), sonra ekran dronun kamerasına geçer.
   - Uçuş: dron hep ileri akar; fare/sürükleme yön, W/S hızlan-yavaşla. Pil ~20 sn. Sol tuş ya da çarpma = patlar (alan hasarı, araç ve varilleri tutuşturur, siper ardındaki düşmanı alır). Q ya da sağ tuş = bırak, dron düşer.
@@ -31,11 +42,14 @@ Bir el 3-5 dakika. Aç, oyna, öl, tekrar bas. Hikâye, menü, yönetim yok. Ton
 - **Dost birlik:** cephemizde yan siperlerde 2-3 asker bizimle savaşır: siper alır, ateş eder, bastırılır, siperi eriyince yer değiştirir, vurulunca ölür ve cesedi kalır. Düşman ateşi onlarla oyuncu arasında bölünür. Skoru onlar taşımaz: isabetleri zayıf, asıl işi oyuncu yapar. Ölenin yerine en erken 2 dalga sonra yenisi koşarak gelir. Oyuncunun boş siperi kalmalı: dostun tuttuğu siper atlanır.
 - Kan, uzuv kopması (patlama ya da aynı uzva üst üste isabet), yerde kalan cesetler, sürünen yaralı.
 - Ölünce: "Danilo, 23. Fırıncıydı. / 6. dalgaya kadar dayandı." En iyi dalga küçük yazar (localStorage). Tek dokunuşla 1 sn içinde yeniden başlar.
-- Her elde harita, vakit ve hava rastgele.
+- Varsayılan harita Siper Hattı. Vakit ve hava rastgele başlar. Hava ilk kez 36–62 saniyede değişmeye başlar. Vakit sabah, öğle, akşam ve gece sırasını izler. P panelinde **Değişken hava ve vakit** kapatılarak koşullar sabitlenebilir.
+- Yakın mevzide ateş eden dosta rastgele topçu atışı gelebilir. Gece yağmurunda olasılık artar. Dost o atışta ölürse Merkez iki kez çağırır. Bu çağrı dizisi normal oyunda el başına en çok bir kez duyulur. Diğer olasılıklar gece işaret fişeği ve siperin önüne düşen top mermisidir.
+- **P → Yan mevziyi dene** uygun bir dost varken gece sağanağını başlatır. Denemede kamera başlangıçta iki mevziye bakar, yapay zekâ çalışır ve skor kaydedilmez. Normal oyunda kamera oyuncunun kontrolünde kalır.
+- **P** saha ayarlarını açıp kapatır. Silah, optik, hava, kamera ve deneme ayarları buradan değişir. Omuzdan ateşte crosshair açıktır. Kısa sağ tıkla 3B nişangâha geçilir. Büyütme yalnız cam içinde görülür.
 
 ## Kontrol
 - PC (pointer lock): fare nişan, sağ tuş basılı kalk, sol tuş ateş, A/D siper değiştir, R şarjör/tutukluk, F turnike, Q dron, E silah ya da nişangâh al, **1 / 2 ya da tekerlek** silah değiştir.
 - Telefon: sağ yarı basılı = kalk, sürükle = nişan; sol yarı basılı = ateş; sol yarıda yana kaydır = siper değiştir; gerektiğinde beliren küçük düğmeler (şarjör, turnike, al) ve hep görünen silah değiştirme düğmesi.
 
 ## Sıra
-1. Siper hattı + orman, omuz kamerası, vakit ve hava. 2. Vurulmuş konvoy. Sonra: yıkık köprü, tren garı.
+1. Siper hattı + orman, omuz kamerası, vakit ve hava. 2. Vurulmuş konvoy. Sonra: serbest hareketli açık harita, [Ternograd planı](HARITA.md).

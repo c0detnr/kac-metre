@@ -197,7 +197,9 @@ function shardGeometry() {
   return g;
 }
 
-export function createFx(scene, { groundY }) {
+export function createFx(scene, { groundY, onStone }) {
+  const delayed = [];
+  let wind = WIND;
   const puffQ = quadMesh(CAP.puffs, puffMaterial(), 5), glowQ = quadMesh(CAP.glows, glowMaterial(), 6), decalQ = quadMesh(CAP.decals, decalMaterial(), 1);
   const solid = (geo, mat, cap) => {
     const mesh = new THREE.InstancedMesh(geo, mat, cap);
@@ -246,7 +248,7 @@ export function createFx(scene, { groundY }) {
   }
   function bit(p, material, size) {
     const o = bits.take(), c = COLORS[material].bit, tone = rand(0.6, 1.2);
-    o.p.copy(p); o.still = false; o.life = rand(0.6, 1) * DEBRIS_LIFE;
+    o.stone = false; o.p.copy(p); o.still = false; o.life = rand(0.6, 1) * DEBRIS_LIFE;
     o.c[0] = c[0] * tone; o.c[1] = c[1] * tone; o.c[2] = c[2] * tone;
     if (material === 'wood' || material === 'log' || material === 'trunk') o.s.set(size * rand(1.8, 6), size * rand(0.2, 0.45), size * rand(0.25, 0.6));
     else o.s.set(size * rand(0.6, 1.3), size * rand(0.5, 1), size * rand(0.6, 1.2));
@@ -298,13 +300,13 @@ export function createFx(scene, { groundY }) {
     o.r.set(0, 0, 0); o.w.set(spread(6), spread(10), rand(15, 32));
   }
 
-  function tracer(from, to) {
+  function tracer(from, to, sky = false) {
     _v.subVectors(to, from);
     const len = _v.length();
     if (len < 0.5) return;
     _v.divideScalar(len);
-    const tail = Math.min(4, len * 0.5);
-    const o = glow(from, _v, 0, tail, 0.028, (len - tail) / TRACER_SPEED + 0.012, 1, 0.6, 0.3, 2.6);
+    const tail = Math.min(sky ? 11 : 4, len * 0.5);
+    const o = glow(from, _v, 0, tail, sky ? .16 : .028, (len - tail) / TRACER_SPEED + 0.012, 1, 0.6, 0.3, 2.6);
     o.p.addScaledVector(_v, tail / 2); // kare ortalıdır; başı `to`yu aşmaz
     o.v.copy(_v).multiplyScalar((len - tail) / o.life);
   }
@@ -371,14 +373,22 @@ export function createFx(scene, { groundY }) {
   }
 
   function explosion(pos, size) {
-    const y = groundY(pos.x, pos.z), ground = pos.y - y < size * 0.8, dirt = COLORS.mud.dust;
+    delayed.push({ pos:pos.clone(), size, wait:.068, ground:pos.y-groundY(pos.x,pos.z) < size*.8 });
     for (let i = 0; i < 7; i++) {
       _p.set(pos.x + spread(0.45) * size, pos.y + rand(0.45, 1.05) * size, pos.z + rand(0.1, 0.5) * size);
       const o = glow(_p, RIGHT, 2, size * rand(0.9, 1.9), 0, rand(0.12, 0.34), 1, 0.62, 0.32, 1.7);
       o.h = o.w; o.v.set(spread(2), rand(0.5, 4), 0);
     }
     for (let i = 0; i < 16; i++) spark(pos, spread(1), rand(0.1, 1.4), spread(0.8), rand(5, 17) * Math.sqrt(size));
+  }
+  function eject({pos, size, ground}) {
+    const y = groundY(pos.x,pos.z), dirt = COLORS.mud.dust;
     if (ground) {
+      for (let i=0; i<10; i++) {
+        const o = bit(pos, 'concrete', rand(.025,.075));
+        o.v.set(spread(2.7),rand(11,18),spread(2.5));
+        o.stone = true;
+      }
       // Yukarı fışkıran toprak: ince uzun sütunlar + topaklar
       for (let i = 0; i < 22; i++) {
         const lean = spread(1), k = 1 - Math.abs(lean);
@@ -494,6 +504,7 @@ export function createFx(scene, { groundY }) {
   }
 
   function landSolid(o) {
+    if (o.stone) { onStone?.(o.p); o.stone = false; }
     if (o.v.y < -1.6) { o.v.y *= -0.22; o.v.x *= 0.45; o.v.z *= 0.45; o.w.multiplyScalar(0.5); }
     else { o.still = true; o.r.x = 0; o.r.z = 0; }
     return false;
@@ -504,6 +515,9 @@ export function createFx(scene, { groundY }) {
   }
 
   function update(dt) {
+    for (let i=delayed.length-1; i>=0; i--) {
+      if ((delayed[i].wait -= dt) <= 0) { eject(delayed[i]); delayed.splice(i,1); }
+    }
     stepFires(dt);
     stepRockets(dt);
     stepBodies(bits, bitMesh, dt, landSolid);
@@ -517,7 +531,7 @@ export function createFx(scene, { groundY }) {
       const t = o.age / o.life;
       if (t >= 1) { o.on = false; continue; }
       const k = Math.exp(-o.drag * dt);
-      o.v.x = WIND + (o.v.x - WIND) * k; o.v.z *= k;
+      o.v.x = wind + (o.v.x - wind) * k; o.v.z *= k;
       o.v.y = o.rise + (o.v.y - o.rise) * k - o.fall * dt;
       o.p.addScaledVector(o.v, dt);
       o.rot += o.spin * dt;
@@ -551,10 +565,19 @@ export function createFx(scene, { groundY }) {
   }
 
   function clear() {
+    delayed.length = 0;
     for (const pool of [puffs, glows, bits, casings, drops, decals, fires, rockets]) pool.clear();
     decalsDirty = true;
     update(0);
   }
 
-  return { muzzle, casing, tracer, impact, chunk, blood, drip, explosion, smoke, burn, rocket, update, clear };
+  function vapor(pos) {
+    const o = puff(pos,[.59,.66,.7],.085,.58,1.25,.46);
+    o.v.set(.05,.19,-.52); o.drag=1.15; o.rise=.18;
+  }
+  function dust(pos) {
+    const o = puff(pos,[.31,.24,.16],1.3,6,5,.21);
+    o.v.set(1.6,.12,0); o.drag=.25; o.stretch=.54;
+  }
+  return { vapor, dust, gust(k) { wind = WIND + k*3; }, muzzle, casing, tracer, impact, chunk, blood, drip, explosion, smoke, burn, rocket, update, clear };
 }

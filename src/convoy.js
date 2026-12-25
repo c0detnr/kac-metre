@@ -1,4 +1,5 @@
 // Pusuya düşmüş konvoy: çatlak otoyol, yan yollar, hendek, üst geçit, ufukta yanan kasaba. Sözleşme: docs/MIMARI.md "Haritalar".
+import { deformGround } from './craters.js';
 import * as THREE from 'three';
 import { mudMaterial, noiseTexture } from './shaders.js';
 
@@ -557,7 +558,7 @@ export function createConvoy(scene) {
     group.add(mesh);
     if (soups === floor) small.push(mesh);
   }
-  buildGround(group, ground);
+  const terrain = buildGround(group, ground);
 
   const stoneMat = extend(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), { uTime, uNoise, uFires }, `uniform sampler2D uNoise;\nuniform float uTime;\n${FIRELIGHT}`, { emissivemap_fragment: `totalEmissiveRadiance += firelight(vFogWorld, ${WORLD_NORMAL}) * diffuseColor.rgb * vec3(5.0, 1.75, 0.42);` });
   const KINDS = {
@@ -625,7 +626,7 @@ export function createConvoy(scene) {
     [68.4, -4.6, 1.7], [76.4, -2.4, 4.8], [84.3, 1.2, 2.1], [92.3, -3.6, 0.8], [108.4, -2.8, 3.8], [116.4, -3.4, 5.7]].map(([x, z, rot]) => ({ x, z, rot }));
 
   return {
-    id: 'convoy', name: 'Vurulmuş konvoy', length: COVERS.at(-1)[0], start: START, groundY,
+    id: 'convoy', name: 'Vurulmuş konvoy', length: COVERS.at(-1)[0], start: START, ...terrain,
     coverSpots: COVERS.map(([x, w, h, material]) => ({ x, w, h, material })),
     enemySpots, props, corpseSpots,
     obstacles, chains, // yalnızca denetim için (dev/convoy.html)
@@ -727,6 +728,7 @@ function buildTown(soupAt) {
 }
 
 function buildGround(group, material) {
+  const tiles = [];
   const zs = [12, 8, 6, 5, 4.2, 3.6, 3.1, 2.6, 2.1, 1.6, 1.1, 0.6, 0, -0.6, -1.2, -1.8, -2.4, -3, -3.6, -4.3, -5, -5.8, -6.6, -7.4, -8.2, -9, -9.8, -10.6, -11.4, -12.2, -13.1, -14, -15, -16, -17, -18.1, -19.2, -20.3, -21.5, -22.7, -24, -25.4, -26.8, -28.3, -30, -32, -34, -36, -38, -40.5, -43, -46, -52, -62, -75, -92, -114];
   const SIZE = 28, SEG = 24, e = 0.08, n = new THREE.Vector3();
   for (let x0 = X0; x0 < X1; x0 += SIZE) {
@@ -744,5 +746,7 @@ function buildGround(group, material) {
     const mesh = new THREE.Mesh(soup.geometry(), material);
     mesh.receiveShadow = true;
     group.add(mesh);
+    tiles.push(mesh.geometry);
   }
+  return deformGround(groundY,tiles,X0,SIZE);
 }

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { grimy } from './shaders.js';
-import { Mesher, RIFLES, buildRifle, buildSight, buildOptic, buildDrone, ROTORS, ROTOR_Y } from './rifle.js';
+import { Mesher, RIFLES, buildRifle, buildRail, buildOptic, buildDrone, ROTORS, ROTOR_Y } from './rifle.js';
 
 const MAX = 128;
 const PI = Math.PI;
@@ -112,8 +112,6 @@ function vehicle(dead) {
   return mergeGeometries(parts);
 }
 
-const OPTICS = RIFLES.m416.optics;
-const seats = {}; // silah → sandık üstündeki nişangâhın yerel matrisi
 
 /** rifle.js parçasını bu BatchedMesh'in biçimine (konum, normal, renk; dizinsiz) çevirir. */
 function plain(m) {
@@ -126,7 +124,7 @@ function plain(m) {
 }
 
 /** Askerin elindeki modelin aynısı; küçük sandığın üstünde, yanı kameraya yatık. */
-function gun(kind, mounted) {
+function gun(kind) {
   const m = new Mesher(0.75), w = RIFLES[kind];
   buildRifle(m, kind, 0, w.loaded ? [{ bone: 0, at: w.mag }] : []);
   const g = plain(m), x = -w.mid - (kind === 'launcher' ? 0.05 : 0);
@@ -136,16 +134,10 @@ function gun(kind, mounted) {
   g.translate(0, y, z);
   const place = new THREE.Matrix4().makeTranslation(0, y, z).multiply(new THREE.Matrix4().makeRotationX(-0.6)).multiply(new THREE.Matrix4().makeTranslation(x, 0, 0));
   const s = new Mesher(0.75);
-  buildSight(s, kind, mounted, 0);
-  if (w.seat) seats[kind] = place.clone().multiply(new THREE.Matrix4().makeTranslation(...w.seat));
-  return s.idx.length ? mergeGeometries([g, plain(s).applyMatrix4(place)]) : g;
-}
-
-/** Tek başına nişangâh: gerçek boyu birkaç santim, uzaktan seçilsin diye sandıkta iki kat büyük. */
-function sight(kind) {
-  const m = new Mesher();
-  buildOptic(m, kind, 0);
-  return plain(m).scale(2, 2, 2).rotateY(0.5).translate(0, 0.222, 0);
+  buildRail(s, kind, 0);
+  const dot = new Mesher(.75);
+  buildOptic(dot, 0);
+  return mergeGeometries([g, plain(s).applyMatrix4(place), plain(dot).translate(...w.seat).applyMatrix4(place)]);
 }
 
 /** Uçan dron: burnu +x, başlık altında. `spin(dt, throttle 0..1)` pervaneleri döndürür, `warhead.visible` başlığı gizler. */
@@ -168,17 +160,16 @@ export function createDroneMesh({ scale = 2 } = {}) { // gerçek boyu 28 cm; uza
   return group;
 }
 
-function pickup(weapon, mounted = false) {
+function pickup(weapon) {
   const steel = 0x2b2d2c, green = 0x5a5f42, parts = [];
   const add = (...a) => parts.push(part(...a));
   add(box(0.72, 0.2, 0.36), 0x4e4430, 0, 0.1); add(box(0.76, 0.025, 0.4), 0x6b6047, 0, 0.21);
   if (weapon === 'ammo') {
     add(box(0.32, 0.2, 0.16), green, -0.12, 0.325); add(box(0.33, 0.025, 0.17), 0x474b35, -0.12, 0.43); add(box(0.14, 0.015, 0.02), steel, -0.12, 0.47); add(box(0.2, 0.05, 0.002), 0xb5a878, -0.12, 0.34, 0.082);
     for (let i = 0; i < 3; i++) add(box(0.17, 0.03, 0.062), steel, 0.2, 0.24 + i * 0.032, 0.02 * i - 0.02, 0, 0.5 + i * 0.35);
-  } else if (OPTICS.includes(weapon)) parts.push(sight(weapon));
-  else if (weapon === 'fpv') { const m = new Mesher(); buildDrone(m, 0); parts.push(plain(m).scale(1.7, 1.7, 1.7).rotateX(0.25).rotateY(0.6).translate(0, 0.33, 0)); }
+  } else if (weapon === 'fpv') { const m = new Mesher(); buildDrone(m, 0); parts.push(plain(m).scale(1.7, 1.7, 1.7).rotateX(0.25).rotateY(0.6).translate(0, 0.33, 0)); }
   else {
-    parts.push(gun(weapon, mounted));
+    parts.push(gun(weapon));
     if (weapon === 'shotgun') for (let i = 0; i < 4; i++) add(tube(0.012, 0.065, 7), 0x7a2f24, -0.1 + i * 0.05, 0.236, 0.15, PI / 2, 0, i * 0.3);
   }
   return mergeGeometries(parts);
@@ -187,11 +178,9 @@ function pickup(weapon, mounted = false) {
 export function createProps(scene, { groundY = () => 0 } = {}) {
   const shapes = {};
   for (const [type, build] of Object.entries({ barrel, crate, vehicle })) { shapes[type] = build(false); shapes[type + '-dead'] = build(true); }
-  for (const weapon of ['m416', 'aug', 'sniper', 'mg', 'shotgun', 'launcher', 'ammo', 'fpv', ...OPTICS]) {
+  for (const weapon of ['m416', 'aug', 'sniper', 'mg', 'shotgun', 'launcher', 'ammo', 'fpv']) {
     shapes[weapon] = pickup(weapon);
-    if (RIFLES[weapon]?.seat) shapes[weapon + '-rail'] = pickup(weapon, true);
   }
-  for (const o of OPTICS) { const m = new Mesher(0.75); buildOptic(m, o, 0); shapes['on-' + o] = plain(m); }
   const total = Object.values(shapes).reduce((n, g) => n + g.attributes.position.count, 0);
 
   const material = grimy(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.1, side: THREE.DoubleSide }), { value: 0 });
@@ -257,11 +246,9 @@ export function createProps(scene, { groundY = () => 0 } = {}) {
     mesh.setGeometryIdAt(prop.id, ids[prop.type + '-dead']);
   }
 
-  function drop({ weapon, x, z, optic = null }) {
-    const on = RIFLES[weapon]?.optics.includes(optic) ? optic : null;
-    const pickup = { weapon, optic: on, x, y: groundY(x, z), z, rot: (Math.random() - 0.5) * 0.7, id: spawn(on ? weapon + '-rail' : weapon), opticId: on ? spawn('on-' + on) : -1 };
+  function drop({ weapon, x, z }) {
+    const pickup = { weapon, optic: RIFLES[weapon]?.seat ? 'reddot' : null, x, y: groundY(x, z), z, rot: (Math.random() - 0.5) * 0.7, id: spawn(weapon) };
     place(pickup);
-    if (on) mesh.setMatrixAt(pickup.opticId, _m.multiply(seats[weapon]));
     pickups.push(pickup);
     return pickup;
   }
@@ -271,7 +258,6 @@ export function createProps(scene, { groundY = () => 0 } = {}) {
     if (i < 0) return;
     pickups.splice(i, 1);
     mesh.deleteInstance(pickup.id);
-    if (pickup.optic) mesh.deleteInstance(pickup.opticId);
   }
 
   function update(dt) {
@@ -285,11 +271,11 @@ export function createProps(scene, { groundY = () => 0 } = {}) {
     // Yavaş, kısa parıltı: göz bulur, neon gibi durmaz
     const glint = 1.35 + 0.75 * Math.max(0, Math.sin(time * 2.2)) ** 6;
     tint.setScalar(glint);
-    for (const p of pickups) { mesh.setColorAt(p.id, tint); if (p.optic) mesh.setColorAt(p.opticId, tint); }
+    for (const p of pickups) { mesh.setColorAt(p.id, tint); }
   }
 
   function clear() {
-    for (const o of [...list, ...pickups]) { mesh.deleteInstance(o.id); if (o.optic) mesh.deleteInstance(o.opticId); }
+    for (const o of [...list, ...pickups]) { mesh.deleteInstance(o.id); }
     list.length = pickups.length = 0;
   }
 

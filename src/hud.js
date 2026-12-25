@@ -52,6 +52,10 @@ export function createHud(root, onPad) {
       offer.style.left = `${Math.min(0.82, Math.max(0.18, x)) * 100}%`; offer.style.top = `${Math.min(0.86, Math.max(0.3, y)) * 100}%`;
     },
     /** spread: radyan → px. blocked: namluyla hedefin arasında kendi siperi var. scoped: işareti nişangâh çizer, yalnız uyarı kalır. */
+    moveAim(x, y) {
+      const offset = `translate(${Math.round(x * innerWidth / 2)}px, ${Math.round(-y * innerHeight / 2)}px)`;
+      cross.style.transform = hitMark.style.transform = offset;
+    },
     cross(on, spread, blocked, pixels, scoped = false) {
       flag(cross, 'scoped', scoped);
       show(cross, on); flag(cross, 'blocked', blocked);

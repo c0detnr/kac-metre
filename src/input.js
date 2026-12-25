@@ -77,6 +77,7 @@ export function bindInput(canvas, controls, { onGesture, onLock }) {
   // Farede pointerdown engellenirse mousedown hiç gelmez; engelleme yalnızca parmakta
   const on = (name, fn) => canvas.addEventListener(name, (e) => { if (e.pointerType !== 'mouse') e.preventDefault(); fn(e); }, { passive: false });
   on('pointerdown', (e) => {
+    canvas.focus({ preventScroll: true });
     if (e.pointerType === 'mouse') {
       if (!locked()) canvas.requestPointerLock?.()?.catch?.(() => {}); // reddedilirse oyun kilitsiz sürer
       return;

@@ -1,4 +1,108 @@
-# Durum (2026-12-23)
+# Kaç Metre | İlerleme kaydı
+
+[Godot tasarımı](GODOT.md) · [Telsiz ve ses](TELSIZ.md) · [Web kuralları](OYUN.md) · [Web mimarisi](MIMARI.md) · [Görsel referans](GORSEL.md)
+
+## Three.js web | Aktif geliştirme
+
+**25 Aralık 2026 — Açık harita planı.** Serbest WASD hareketi ve düzensiz yerleşimli 600×600 m Ternograd haritası [planlandı](HARITA.md), yerleşim onaylandı. Kod yazılmadı, oyun testi yapılmadı.
+
+- [ ] Devam ediyor — 2026-12-25 · Yan mevzi anonslarını kaldır, altı silahı sabit 1× kırmızı noktaya geçir. Silah değiştirme, ikmal ve Chrome kontrolleri bekliyor.
+
+- [x] Tamamlandı — 2026-12-25 · [Yan mevziye isabet](yan-mevzi.jpg) ve [Merkez çağrısı](yan-mevzi-telsiz.jpg). Chrome’da 1080×608 gece sağanağında P panelinden denendi. Dost sayısı 3’ten 2’ye indi. Baş koruma, iki altyazı ve oyunun sürmesi doğrulandı. 19 saniyelik tarayıcı ses kaydında ıslık, patlama, boğulma, çınlama ve iki Türkçe çağrı dinlendi. Kaçan dost ve yeniden başlatma dahil Node testleri 45/45.
+- [x] Tamamlandı — 2026-12-25 · Hava, vakit, dron, helikopter, izli mermiler, duman ve siper ayrıntıları. Kış, kuru öğle, fırtınalı akşam ve gece sağanağı Chrome’da görüntülendi. 155 sn hızlandırılmış simülasyonda hava kıştan açığa, ardından yağmura ve vakit geceden sabaha geçti. Üç haritada 44,2 cm krater ve sıfırlama ölçüldü.
+- [ ] 2026-12-25 · Performans takibi sürüyor. 960×540 başsız Chrome’da simülasyon sonundaki 110 karelik ölçümde ortanca 22,2 ms ve 95. yüzdelik 308,9 ms. 1080×608 yan mevzi denemesinde yaklaşık 380 bin üçgen görüldü. Takılmaların kaynağını ayır, uzun gerçek zamanlı oturumda ve telefonda ölç. Sesli rastlantısal hikâye şu anda yan mevziyle sınırlı.
+
+**24 Aralık 2026 — Planlama.** Godot çalışması askıda. Mevcut web sürümünün görünümü ve oynanışı korunacak. [Tasarım planındaki](GODOT.md) eksik özellikler önce mevcut bir haritada denenecek. Web kodu ve tasarım belgeleri karşılaştırıldı. Oyun kodu değişmedi, oyun testi yapılmadı.
+
+**24 Aralık 2026 — Kullanıcı seçimleri.** İlk hedef itch.io tarayıcı sürümü. İlk harita Siper Hattı. Mevcut görsel tarz korunarak ayrıntı artırılacak. İlk öncelik geliştirici paneli, silahlar ve [üç boyutlu optikler](GORSEL.md). Kod incelemesinde silah üstü modeller ile nişan sırasında ekrana çizilen gövdenin ayrı olduğu doğrulandı. Henüz uygulama ve oyun testi yapılmadı.
+
+**24 Aralık 2026 — Atış ve kamera kararı.** Omuzda crosshair açık, optik isteğe bağlı. Belirgin lens ve pozlama efektleri kullanılacak. Silah önce yönelecek, kamera hafif gecikmeyle takip edecek. Mevcut kodda nişan ekran merkezinden hesaplanıyor. Yeni davranış henüz uygulanmadı ve oyun testi yapılmadı.
+
+- [x] Tamamlandı — 2026-12-24 · Siper Hattı varsayılan oldu. Chrome’da 1080×608 yağmurlu sahnede omuz kamerası ve uzak asker kontrastı karşılaştırıldı. Gece tek atışta namlu ışığının ekranı kaplaması azaltıldı.
+- [x] Tamamlandı — 2026-12-24 · Silaha özgü tepme ve toparlanma, dinamik crosshair ve 3B nişangâhlar. Altı silah, gez, kırmızı nokta, holo, 2×, 3×, AUG ve 4× tarayıcıda görüntülendi. Tek atış ve seri denendi. Node testleri 36/36.
+- [x] Tamamlandı — 2026-12-24 · Panel F1 yerine P ile açılıyor. Yerel Chrome testinde P ile durma ve ikinci P ile oyuna dönüş doğrulandı. Ekipman, kamera, geri tepme, vakit, hava, ölümsüzlük, mühimmat ve yapay zekâ ayarları eklendi. Gömülü pencerede F1 giriş sorunu görüldü. Gömülü pencerede yeni P kısayolu ayrıca denenmedi. Paketleme durduruldu, yayın yapılmadı.
+- [x] Tamamlandı — 2026-12-24 · Kırmızı nokta açık refleks modeline çevrildi: çerçeveli cam, kademe düğmesi, tırtıllı ışık yuvası, vidalı ray bağlantısı. Silah üstü ve gözden bakış aynı modeli kullanıyor. M416, AUG ve pompalıda Chrome ile görüntülendi. `dev/render.html` sahnesinde nişan görünümü açıldı. Node testleri 40/40.
+- [ ] Büyütmeli görüntüde ikinci kamera maliyetini azalt. 1080×608 örneğinde 3× ile yaklaşık 297 bin üçgen görüldü. Tüm mesafelerde geçiş isabeti, gerçek telefon ve uzun performans testi bekliyor.
+- [x] Tamamlandı — 2026-12-24 · [Asker hazırlığı](asker-hazirlik.png) açılışta ve P panelinde. Yüz, sakal, ten, kask, maske, gözlük, kamuflaj, ekipman ve izler mevcut iskelete bağlandı. Beş kumaş arma sağ omuz ve göğüste birlikte değişiyor. [Omuz kamerası](asker-omuz.png) Chrome’da kontrol edildi. Döndürme, yakınlaştırma, kaydetme, vazgeçme, yenileme, yeni el, P ile durma ve dönüş, kayıt engeli ve dokunmatik emülasyonu geçti. Node 44/44.
+- [ ] Gerçek telefonda ve itch.io içinde asker hazırlığını, uzun oturum performansını ve farklı pozlarda parça temaslarını kontrol et.
+- [ ] A/D geçişlerini koruyup W/S ile ileri ve geri siper geçişlerini genişlet.
+- [ ] Oyuncu FPV dronunu ve telsiz desteğini sonraki aşamalarda bağla.
+
+## Geliştirme araçları
+
+- [x] Tamamlandı — 2026-12-23 · Codex için Claude Opus 5.6 alt ajan aracı kuruldu. MCP kaydı doğrulandı. Geçici klasörde `medium` ile dosya okuma ve `high` ile dosya yazma denendi.
+
+## Godot 4 | Sonsuz Cephe
+
+**23 Aralık 2026 — İlk oynanabilir sürüm.** Godot 4.7.2 ile `godot/project.godot` dosyasını açıp F5 ile çalıştır. Enter Sonsuz Cephe'yi başlatır, ölümden sonra yeniden başlatır. Serbest denemede de ateş edebilirsin. Sağ tuşu basılı tutarak omuzla, kısa tıklayarak optiğe gir ve çık. Sol tuş ateş eder, R şarjör değiştirir. A/D ve W/S ile altı sabit nokta arasında geç. Esc fareyi bırakır, sol tık geri alır. F1 paneli açar.
+
+**Takip kuralı.** İşe başlayınca satırı `[ ] Devam ediyor` olarak güncelle. Uygulama doğrulanınca aynı satırı `[x] Tamamlandı` yap, tarihi ve doğrulama sonucunu ekle. Kısmen biten işleri böl. Test edilemeyen veya engellenen kısmı açık bırak ve nedenini yaz. Tasarım değişirse ilgili belgeyi de güncelle.
+
+### Hazırlık
+
+**23 Aralık 2026 — İş bölümü önerisi.** Ana ajan mimariyi, kamera ve siper davranışını, yakın plan modelleri, orman atmosferini ve entegrasyonu üstlenecek. Opus 5.6 alt ajanlarına F1 paneli, küçük çevre modelleri ve test senaryoları önerildi. Plan tasarım ve iş listesiyle karşılaştırıldı. Kod yazılmadı, oyun testi yapılmadı.
+
+- [x] Tamamlandı — 2026-12-23 · Godot tasarımı ve geliştirme sırası kaydedildi. Kamera, hareket, grafik hedefi, günümüz ortamı, sonsuz mod ve son üç karakter kararı kontrol edildi.
+- [x] Tamamlandı — 2026-12-23 · Telsiz işlevleri ve Türkçe metin taslağı kaydedildi. Tüm replikler tek Merkez sesi için yazıldı.
+- [x] Tamamlandı — 2026-12-23 · Konuşmasız atmosfer taslağı oluşturuldu. 20 saniyelik MP3 hatasız çözümlendi. Dinleme değerlendirmesi bekliyor.
+
+### 1. İlk oynanabilir orman sahnesi
+
+- [x] Tamamlandı — 2026-12-23 · Ayrı Godot projesi, test sahnesi ve girişler kuruldu. Intel UHD Graphics üzerinde 1280×720 Vulkan Forward+ ile açıldı. Geçiş ve kamera testi geçti. Web testleri 35/35.
+- [x] Tamamlandı — 2026-12-23 · Opus 5.6 F1 paneli bağlandı. Açma, kapama, panel açıkken hareket girişini engelleme, görüş açısı ve hassasiyeti sahne yeniden kurulunca yükleme ve sıfırlama testleri geçti. Tekrar için godot dizininde `godot --headless -s tests/smoke.gd`.
+- [x] Tamamlandı — 2026-12-23 · [Orman test sahnesi](orman-test.png) için engebeli arazi, çamurlu yol, çam ağaçları, kum torbası kumaşı ve F1 sis ayarı eklendi. Intel UHD 1280×720 Forward+ ile 25 m'deki test silüeti 0,005 ve 0,026 yoğunlukta seçildi, 0,055'te zor seçildi. Varsayılan 0,026. Sis ayarının saklanması ve sıfırlanması hem grafik modunda hem başsız testte geçti.
+- [x] Tamamlandı — 2026-12-23 · [Omuz kamerası](cephe-omuz.png), [siper](cephe-siper.png) ve [optik](cephe-optik.png) görüntüleri. Orman zemini, çamur, kabuk, keten ve metal kaplamaları, yakın çam dalları, kütükler, otlar, tel engeller, yanan araç, duman ve yağmur eklendi. Kask ve üniformanın yakından görünüşü, M416 ve karşıdaki askerler Vulkan görüntülerinde kontrol edildi. [Kaynaklar ve test komutları](GODOT-VARLIKLAR.md).
+- [x] Tamamlandı — 2026-12-23 · Web askerinin iskeleti, M416, taktik ekipman, eğilme, omuzlama, koşu ve şarjör değişimi Godot'a aktarıldı. smoke.gd ile geçişler ve üç kamera görüntüsü, combat.gd ile şarjör doğrulandı.
+- [x] Tamamlandı — 2026-12-23 · TPS, omuz ve ADS aynı hedefte denendi. combat.gd ile 1280×720 görüntüde ADS merkez hatası 0,07 piksel ölçüldü.
+- [x] Tamamlandı — 2026-12-23 · Fiziksel kırmızı nokta, dinamik nişangâh, namlu engeli, geri tepme, kovan ve isabet testleri geçti. Web sesleri yerel çalınıyor. Ses dengesi kulakla değerlendirilmedi.
+- [x] Tamamlandı — 2026-12-23 · Altı açılı siper, ahşap, sac ve kum torbası. Ön sıradaki iki geçişte çakışma bulundu ve rota düzeltildi. routes.gd ile 14 yönlü bağlantı 24 cm yarıçaplı gövde denetiminden geçti. Dekoratif otlar ve teller bu denetime dahil değil.
+- [x] Tamamlandı — 2026-12-23 · combat.gd ile üç isabette tek torbanın görsel ve fiziksel olarak kalkması, boşluktan atış, kapalıyken kör ateş kontrol edildi.
+- [x] Tamamlandı — 2026-12-23 · [Hasarlı siper](cephe-hasar.png). Webdeki tek hücrelik kemer ve zemine bağlantı kuralları Godot'un 4×5 bloklu siperlerine uyarlandı. support.gd tek delik, iki boşlukta çökme, isabet izi ve desteksiz ahşap ve sac blokları doğruladı. Vulkan'da torba görüntüsü ile çarpışma konumu eşleşti. Küçük parçalar görsel, araziye oturup 6–9 saniyede kayboluyor.
+- [ ] Devam ediyor — Varillerin zincirleme patlamasını, siper korumasını ve yerde kalan molozları web referansıyla karşılaştır.
+- [x] Tamamlandı — 2026-12-23 · Düşman dalgaları, ölüm ve Enter ile yeniden başlatma bağlandı. waves.gd ile üç isabetli hedef, ikinci dalga, ölüm ve sıfırlama Intel UHD Vulkan üzerinde geçti.
+- [x] Tamamlandı — 2026-12-23 · routes.gd içinde dalgalar hızlandırılarak 101. dalgaya kadar geçildi. Aynı anda en fazla dokuz düşman tutuldu. Gerçek süreli uzun oturum ayrıca bekliyor.
+
+### 2. Karakter ve çatışma sistemleri
+
+- [x] Tamamlandı — 2026-12-23 · M416 omuzdayken iki kol için gerçek zamanlı ters kinematik eklendi. support.gd beş nişan açısı ve üç geri tepme düzeyinde iki bileğin tutuş noktalarına uzaklığını 1 mm'nin altında ölçtü. Şarjör değişimi ve koşu örneklenmiş hareketleri kullanıyor.
+
+- [ ] Yüz, maske, gözlük ve kaskı bağımsız seç. Farklı kombinasyonlarda model taşmalarını kontrol et.
+- [ ] Beş bayrağın her birini omuz ve göğüste birlikte göster. Seçimi yeniden başlattıktan sonra doğrula.
+- [ ] Ekipman teması, askı, sırt silahı, çamur, ıslaklık ve bandaj görünümünü dene.
+- [ ] Yüksek yoğunluklu yaralanma efektleri, kanama, turnike ve bastırılmayı oyunda doğrula.
+- [ ] Rastgele isimsiz dostların siper seçimi, ateş etme, kayıp ve takviye davranışını test et.
+- [ ] Altı silah, iki yuva, yerden alma, optik uyumu, şarjör ve tutukluk sistemlerini doğrula.
+- [ ] Holografik ve büyütmeli optiklerin görüşünü ve kare süresine etkisini test et.
+
+### 3. Telsiz ve FPV
+
+- [ ] Olaylara bağlı telsiz uyarıları, altyazı, öncelik ve tekrar önlemeyi kayıtsız dene.
+- [ ] T menüsünde destek isteme, iptal, teslimat ve bekleme sürelerini doğrula.
+- [ ] İlk kayıtlar için replikleri seç. Üretim istendiğinde tek Türkçe ElevenLabs sesiyle kaydet ve oyunda yerel oynatmayı doğrula.
+- [ ] Q ile sipere eğilme, çantadan katlı dronu çıkarma, açma ve kumandayı kaldırma animasyonlarını dene.
+- [ ] FPV kamerası, uçuş, sinyal, pil, çarpma, patlama, iptal, vurulma ve bedene dönüşü test et.
+- [ ] Dron sayısını çanta modeli ve ikmalle eşleştir. Uçuşta dünya ve siper hasarı sürsün.
+
+### 4. Haritalar ve doğrulama
+
+**2026-12-23 · Intel UHD Graphics, Godot 4.7.2, Vulkan Forward+, 1280×720.** Üç düşmanlı ilk dalgada, dikey senkronizasyon kapalıyken her kamera için 35 karelik son kısa ölçüm. Tabloda ortanca ve 95. yüzdelik kare süreleri milisaniye cinsinden verildi. Önceki çalıştırmalarda performans modunda 35–39 ms ortancalar da görüldü. Uzun çatışma boyunca sabit kare hızı doğrulanmadı.
+
+| Kamera | Kalite | F1 performans modu |
+|---|---|---|
+| Siper | 45,4 / 60,9 | 23,0 / 32,0 |
+| Omuz | 41,7 / 54,5 | 22,7 / 34,7 |
+| Kırmızı nokta | 43,2 / 55,7 | 26,6 / 36,0 |
+
+- [ ] Siper hattı ve konvoyu taşı. Farklı harita tohumlarında alternatif geçişleri dene.
+- [ ] Vakit, hava, ışık, duman ve atmosfer seslerini birlikte test et.
+- [ ] Geliştirici panelindeki sistem testlerini, serbest kamerayı ve performans göstergelerini tamamla.
+- [ ] Orta sınıf PC'de yoğun çatışma, optik ve patlama performansını ölç. Uzun sandbox oturumunu ve yeniden başlatmayı kontrol et.
+
+---
+
+## Web prototipi | 2026-12-23 referans durumu
+
+Aşağıdaki kayıt Three.js sürümüne aittir. Godot ilerlemesi yukarıda izlenir.
 
 **Oynanıyor:** üç harita (siper hattı, orman, konvoy), dört vakit ve hava, iki silah, 6 silah, 4 nişangâh, dost birlik, eriyen siper, turnike, tutukluk, bastırılma, bomba, düşman dronu, top.
 

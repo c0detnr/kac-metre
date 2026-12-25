@@ -9,7 +9,7 @@ const GRENADES = 3;
 export const WHISTLE = 2.6; // ıslıktan patlamaya (sn): komşu sipere koşmaya yeter
 const p = new THREE.Vector3(), q = new THREE.Vector3();
 
-function buildDrone() {
+export function buildDrone() {
   const parts = [], box = (w, h, d, x, y, z, ry = 0) => parts.push(new THREE.BoxGeometry(w, h, d).rotateY(ry).translate(x, y, z));
   box(0.26, 0.07, 0.15, 0, 0, 0); box(0.17, 0.05, 0.11, -0.02, 0.055, 0); box(0.05, 0.06, 0.07, 0.14, -0.04, 0);
   for (const a of [0.7, -0.7]) box(0.74, 0.022, 0.03, 0, 0.01, 0, a);
@@ -47,9 +47,9 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
     group.rotation.set(0, 0, 0);
   }
 
-  function shell(x, player) {
+  function shell(x, player, witness = null, z = -.6) {
     render.horizon(player.x + 20, 0.8); // topun ağız alevi ıslıktan önce ufukta görünür
-    shells.push({ x, z: -0.6, timer: WHISTLE + 0.6, heard: false, streak: false });
+    shells.push({ x, z, witness, timer: WHISTLE + 0.6, heard: false, streak: false });
   }
 
   function endDrone() { drone.sound.stop(); drone = null; group.visible = false; }
@@ -143,7 +143,7 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
       }
       if (s.timer > 0) continue;
       shells.splice(shells.indexOf(s), 1);
-      onBlast(p.set(s.x, groundY(s.x, s.z) + 0.1, s.z), 'shell');
+      onBlast(p.set(s.x, groundY(s.x, s.z) + 0.1, s.z), 'shell', false, s.witness);
     }
   }
 

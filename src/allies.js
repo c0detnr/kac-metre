@@ -60,7 +60,7 @@ export function createAllies({ scene, groundY, covers, fx, audio, render, create
     const w = wound(a, part, 1);
     if (w.sever) a.s.sever(part, impulse);
     if (w.state !== 'alive') { audio.scream(a.x - x, 0); kill(a, impulse, x); return; }
-    a.s.flinch(impulse); a.sup = 1.2;
+    audio.groan(a.x - x, 0); a.s.flinch(impulse); a.sup = 1.2;
     if (a.phase !== 'move') hide(a);
   }
 
@@ -120,11 +120,13 @@ export function createAllies({ scene, groundY, covers, fx, audio, render, create
     const r = ALLY.spread * -e.z * Math.sqrt(rnd()), k = rnd() * Math.PI * 2;
     to.x += Math.cos(k) * r; to.y += Math.sin(k) * r * 0.7;
     discharge(gear, a.s, spots[a.post].cover.z, a.x - player.x, 0, from, to);
+    a.lastShot = 0;
     onShot(from, to);
   }
 
   function update(dt, player) {
     for (const a of [...list]) {
+      a.lastShot = (a.lastShot ?? Infinity) + dt;
       think(a, dt, player);
       a.y = groundY(a.x);
       a.s.group.position.set(a.x, a.y, 0);

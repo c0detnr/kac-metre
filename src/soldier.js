@@ -1,7 +1,10 @@
-// Asker: tek SkinnedMesh (gövde + tüfek), kodla poz, iki kemikli IK, parçacık tabanlı çöküş.
+// Asker: ortak iskelet, kodla poz, iki kemikli IK, parçacık tabanlı çöküş.
 // Tüm hesap "yerel" uzayda: asker +x'e bakar, sağı +z, ayak noktası orijin. Dünya yönünü mesh.rotation.y verir.
 import * as THREE from 'three';
-import { Mesher, RIFLES, buildRifle, buildSight, buildOptic, buildDrone, noise } from './rifle.js';
+import { Uniform, uniformMaterial, skinTones } from './fabric.js';
+import { buildHead, addLenses } from './head.js';
+import { buildKit } from './kit.js';
+import { Mesher, RIFLES, buildRifle, buildRail, buildOptic, buildDrone, noise } from './rifle.js';
 
 // ---- Kemikler (düz hiyerarşi; hepsi mesh'in çocuğu) ----
 const BONES = ['pelvis', 'chest', 'neck', 'head',
@@ -72,6 +75,26 @@ function getMaterial() {
   return material;
 }
 
+// Cephe pusunun içinde kumaşın koyu tonu ve kaskın üst ışığı ayrı kalsın.
+// Aynı derinlik testi ve sis kullanılır, kapalı bir silüet görünmez.
+let fieldMaterial;
+function distantUniform() {
+  if (fieldMaterial) return fieldMaterial;
+  const base = getMaterial();
+  fieldMaterial = base.clone();
+  fieldMaterial.onBeforeCompile = (s) => {
+    base.onBeforeCompile(s);
+    s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', `
+      float distanceFade = smoothstep(6., 21., length(vViewPosition));
+      float shoulder = smoothstep(0.32, 0.94, normal.y);
+      vec3 cloth = gl_FragColor.rgb * 0.52 + vec3(.115,.102,.079) * shoulder;
+      #include <fog_fragment>
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, cloth, distanceFade * .79);
+    `);
+  };
+  return fieldMaterial;
+}
+
 const LOOK = {
   player: { cloth: '#51524a', pants: '#494941', gear: '#34362f', pouch: '#3f4138', pack: '#413d33', boot: '#231d18', glove: '#25241f', skin: '#5f4a3d', helmet: '#444740', scarf: '#5a5448' },
   enemy: { cloth: '#4a4138', pants: '#35343a', gear: '#2b241d', pouch: '#3b3226', pack: '#3a3329', boot: '#1b1816', glove: '#2b2723', skin: '#26272a', helmet: '#33383c', scarf: '#312e2d' },
@@ -83,13 +106,22 @@ const MUD = new THREE.Color('#3a2f22');
 const FLESH = '#3d0f0c', CLOT = '#1c0706', BONE = '#8d8068';
 
 // Köşeler taraf başına tektir: gövde ve bütün silahlar (elde ve sırtta). Asker yalnız kullandığı parçaların dizinini çizer.
-function getBody(side) {
-  if (geometries[side]) return geometries[side];
+function getBody(side, look) {
+  if (!look && geometries[side]) return geometries[side];
   // Düşman en yakın 12 m'de, dost 7 m'de görünür: ucuz geometri yeter
-  const m = new Mesher({ player: 1, ally: 0.75, enemy: 0.6 }[side]), c = LOOK[side], hero = side === 'player', pl = side !== 'enemy';
+  const m = look ? new Uniform() : new Mesher({ player: 1, ally: 0.75, enemy: 0.6 }[side]);
+  const c = look ? {
+    ...LOOK.player, cloth:'#fff', pants:'#f4f4ef', skin:skinTones[look.skin],
+    helmet:look.cover==='plain'?'#515444':'#fff',
+    glove:{black:'#272725',sand:'#998362',off:skinTones[look.skin]}[look.gloves],
+    gear:{olive:'#474a36',sand:'#8b7550',black:'#232626',off:'#424338'}[look.vest],
+    pouch:{olive:'#5e5c45',sand:'#a18c65',black:'#393b39',off:'#575841'}[look.vest],
+    pack:'#575743',
+  } : LOOK[side];
+  const hero = side === 'player', pl = side !== 'enemy';
   const parts = {}, part = (name, build) => { const a = m.idx.length; build(); parts[name] = m.idx.slice(a); };
   // Dizden aşağısı çamur
-  const mud = (p, col) => { const k = THREE.MathUtils.clamp((0.62 - p.y) * 1.5 + noise(p.x * 18, p.y * 18, p.z * 18) * 0.5 - 0.25, 0, 0.8); col.lerp(MUD, k); };
+  const mud = look ? undefined : (p, col) => { const k = THREE.MathUtils.clamp((0.62 - p.y) * 1.5 + noise(p.x * 18, p.y * 18, p.z * 18) * 0.5 - 0.25, 0, 0.8); col.lerp(MUD, k); };
   const chest = { bone: B.chest }, pel = { bone: B.pelvis };
 
   // Kesik: yırtık, kan emmiş kumaş ve et. Takılıyken karşı parçanın içinde gizli kalır.
@@ -109,7 +141,7 @@ function getBody(side) {
   // --- Gövde ---
   const fat = pl ? 1 : 1.07;
   m.loft({
-    bones: [B.pelvis, B.chest], color: c.cloth, n: 14, wr: 0.07,
+    bones: [B.pelvis, B.chest], color: c.cloth, surface:1, n: 14, wr: 0.07,
     rings: [[0.80, 0, 0, 0.05, 0.09, 0, c.pants], [0.84, 0, 0, 0.10, 0.15, 0, c.pants], [0.90, -0.012, 0, 0.128, 0.172, 0, c.pants], [0.95, -0.012, 0, 0.125 * fat, 0.17, 0],
       [1.02, -0.004, 0, 0.117 * fat, 0.158, 0.25], [1.08, 0, 0, 0.116 * fat, 0.155, 0.6], [1.16, 0.003, 0, 0.122 * fat, 0.162, 0.92], [1.28, 0.003, 0, 0.13 * fat, 0.178, 1],
       [1.37, 0, 0, 0.118 * fat, 0.185, 1], [1.43, -0.004, 0, 0.092, 0.15, 1], [1.47, 0, 0, 0.068, 0.09, 1]],
@@ -120,13 +152,16 @@ function getBody(side) {
   gore(B.neck, 1.55, 0, 0.05, 1, true);
 
   // --- Kafa ---
-  const skin = { bone: B.head, color: c.skin, rough: pl ? 0.68 : 1 };
-  m.loft({
-    ...skin, n: 14,
-    rings: [[1.525, 0.03, 0, 0.035, 0.04], [1.54, 0.024, 0, 0.066, 0.054], [1.57, 0.014, 0, 0.083, 0.067], [1.61, 0.006, 0, 0.092, 0.074], [1.65, 0.002, 0, 0.096, 0.077], [1.70, 0, 0, 0.094, 0.076]],
-    tint: pl ? (p, col) => { if (p.x > 0.02 && p.y < 1.59) col.multiplyScalar(0.62); if (p.y > 1.625 && p.y < 1.66 && p.x > 0.05) col.multiplyScalar(0.55); col.lerp(MUD, clamp(noise(p.x * 30, p.y * 30, p.z * 30) * 1.3 - 0.35, 0, 0.75)); } : undefined,
-  });
-  m.prism([[0.088, 1.632], [0.118, 1.60], [0.112, 1.592], [0.085, 1.592]], 0, 0.013, { ...skin, bevel: 0.005 });
+  if (look) buildHead(m, B.head, c, look);
+  else {
+    const skin = { bone: B.head, color: c.skin, rough: pl ? 0.68 : 1 };
+    m.loft({
+      ...skin, n: 14,
+      rings: [[1.525, 0.03, 0, 0.035, 0.04], [1.54, 0.024, 0, 0.066, 0.054], [1.57, 0.014, 0, 0.083, 0.067], [1.61, 0.006, 0, 0.092, 0.074], [1.65, 0.002, 0, 0.096, 0.077], [1.70, 0, 0, 0.094, 0.076]],
+      tint: pl ? (p, col) => { if (p.x > 0.02 && p.y < 1.59) col.multiplyScalar(0.62); if (p.y > 1.625 && p.y < 1.66 && p.x > 0.05) col.multiplyScalar(0.55); col.lerp(MUD, clamp(noise(p.x * 30, p.y * 30, p.z * 30) * 1.3 - 0.35, 0, 0.75)); } : undefined,
+    });
+    m.prism([[0.088, 1.632], [0.118, 1.60], [0.112, 1.592], [0.085, 1.592]], 0, 0.013, { ...skin, bevel: 0.005 });
+  }
   gore(B.head, 1.54, 0, 0.046, -1, false);
   // Kulak üstü kesik miğfer
   const shell = () => {
@@ -140,7 +175,7 @@ function getBody(side) {
   const headset = () => {
     for (const z of [-1, 1]) m.loft({ axis: 'z', bone: B.head, color: '#25271f', rough: 0.7, n: 10, rings: [[z * 0.066, -0.006, 1.618, 0.034, 0.042], [z * 0.10, -0.006, 1.618, 0.036, 0.044], [z * 0.108, -0.006, 1.618, 0.026, 0.034]] });
   };
-  if (hero) { // gece görüş yuvası, kulaklık
+  if (hero && !look) { // gece görüş yuvası, kulaklık
     shell(); headset();
     m.box(0.128, 1.722, 0, 0.012, 0.02, 0.02, { bone: B.head, color: '#1e2020', rough: 0.55 });
     m.box(0.155, 1.735, 0, 0.022, 0.012, 0.028, { bone: B.head, color: '#1e2020', rough: 0.5 });
@@ -152,7 +187,7 @@ function getBody(side) {
       rings: [[1.68, 0, 0, 0.10, 0.085], [1.655, 0.004, 0, 0.146, 0.126], [1.664, 0.003, 0, 0.144, 0.124], [1.678, 0, 0, 0.127, 0.110], [1.715, 0, 0, 0.125, 0.107], [1.76, -0.002, 0, 0.108, 0.093], [1.795, -0.004, 0, 0.07, 0.06], [1.81, -0.004, 0, 0.02, 0.018]],
       warp: (p) => { if (p.y < 1.70) p.y += p.x * 0.1 - 0.006; }, capA: false,
     });
-    m.loft({ bones: [B.head, B.neck], color: c.cloth, n: 10, wr: 0.16, capB: false, rings: [[1.66, -0.012, 0, 0.104, 0.09], [1.60, -0.02, 0, 0.105, 0.094], [1.54, -0.018, 0, 0.098, 0.092, 0.2], [1.505, -0.008, 0, 0.082, 0.082, 0.5]], warp: (p) => { if (p.x > 0.045) p.x = 0.045 + (p.x - 0.045) * 0.2; } });
+    m.loft({ bones: [B.head, B.neck], color: c.cloth, surface:1, n: 10, wr: 0.16, capB: false, rings: [[1.66, -0.012, 0, 0.104, 0.09], [1.60, -0.02, 0, 0.105, 0.094], [1.54, -0.018, 0, 0.098, 0.092, 0.2], [1.505, -0.008, 0, 0.082, 0.082, 0.5]], warp: (p) => { if (p.x > 0.045) p.x = 0.045 + (p.x - 0.045) * 0.2; } });
     m.loft({ axis: 'x', bone: B.head, color: '#17191a', rough: 0.25, n: 10, sq: 3, rings: [[0.055, 1.632, 0, 0.026, 0.07], [0.10, 1.632, 0, 0.024, 0.058], [0.108, 1.632, 0, 0.016, 0.048]] });
   }
 
@@ -161,29 +196,34 @@ function getBody(side) {
   m.box(-0.10, 0.955, 0.15, 0.045, 0.055, 0.03, { ...pel, color: c.pouch });
   m.box(-0.10, 0.955, -0.15, 0.045, 0.055, 0.03, { ...pel, color: c.pouch });
   if (pl) {
-    m.loft({ bones: [B.pelvis, B.chest], color: c.gear, n: 14, sq: 3, wr: 0.03, capA: false, rings: [[1.055, 0, 0, 0.125, 0.16, 0.7], [1.065, 0, 0, 0.148, 0.176, 0.75], [1.18, 0.004, 0, 0.152, 0.182, 1], [1.32, 0.002, 0, 0.152, 0.175, 1], [1.39, -0.002, 0, 0.135, 0.145, 1], [1.445, -0.006, 0, 0.10, 0.118, 1], [1.475, -0.006, 0, 0.07, 0.095, 1]] });
-    for (const z of [-0.088, 0, 0.088]) { // şarjör cepleri
-      m.box(0.172, 1.135, z, 0.026, 0.075, 0.039, { ...chest, color: c.pouch });
-      m.box(0.176, 1.205, z, 0.029, 0.02, 0.041, { ...chest, color: c.gear });
+    if (look?.vest !== 'off') m.loft({ bones: [B.pelvis, B.chest], color: c.gear, n: 14, sq: 3, wr: 0.03, capA: false, rings: [[1.055, 0, 0, 0.125, 0.16, 0.7], [1.065, 0, 0, 0.148, 0.176, 0.75], [1.18, 0.004, 0, 0.152, 0.182, 1], [1.32, 0.002, 0, 0.152, 0.175, 1], [1.39, -0.002, 0, 0.135, 0.145, 1], [1.445, -0.006, 0, 0.10, 0.118, 1], [1.475, -0.006, 0, 0.07, 0.095, 1]] });
+    if (look) buildKit(m, B, c, look);
+    else {
+      for (const z of [-0.088, 0, 0.088]) { // şarjör cepleri
+        m.box(0.172, 1.135, z, 0.026, 0.075, 0.039, { ...chest, color: c.pouch });
+        m.box(0.176, 1.205, z, 0.029, 0.02, 0.041, { ...chest, color: c.gear });
+      }
+      m.box(0.155, 1.315, -0.02, 0.014, 0.038, 0.07, { ...chest, color: c.pouch });
+      m.box(0.02, 1.13, 0.19, 0.05, 0.06, 0.022, { ...chest, color: c.pouch });
+      if (hero) {
+        m.box(-0.04, 1.30, -0.185, 0.026, 0.065, 0.02, { ...chest, color: '#20221e', rough: 0.6 });
+        m.loft({ bone: B.chest, color: '#17181a', n: 5, rough: 0.6, rings: [[1.36, -0.05, -0.185, 0.005, 0.005], [1.70, -0.075, -0.19, 0.0025, 0.0025]] });
+      }
     }
-    m.box(0.155, 1.315, -0.02, 0.014, 0.038, 0.07, { ...chest, color: c.pouch });
-    m.box(0.02, 1.13, 0.19, 0.05, 0.06, 0.022, { ...chest, color: c.pouch });
-    if (hero) {
-    m.box(-0.04, 1.30, -0.185, 0.026, 0.065, 0.02, { ...chest, color: '#20221e', rough: 0.6 });
-    m.loft({ bone: B.chest, color: '#17181a', n: 5, rough: 0.6, rings: [[1.36, -0.05, -0.185, 0.005, 0.005], [1.70, -0.075, -0.19, 0.0025, 0.0025]] });
-    // Sırt çantası
-    m.loft({ bone: B.chest, color: c.pack, n: 14, sq: 3.4, wr: 0.09, rings: [[1.05, -0.21, 0, 0.055, 0.12], [1.07, -0.225, 0, 0.085, 0.142], [1.20, -0.235, 0, 0.10, 0.15], [1.36, -0.23, 0, 0.095, 0.146], [1.45, -0.215, 0, 0.082, 0.13], [1.485, -0.205, 0, 0.05, 0.10]] });
-    m.loft({ bone: B.chest, color: c.pouch, n: 12, sq: 3.4, wr: 0.08, rings: [[1.085, -0.335, 0, 0.022, 0.085], [1.10, -0.337, 0, 0.034, 0.10], [1.23, -0.337, 0, 0.036, 0.10], [1.27, -0.33, 0, 0.02, 0.09]] });
-    m.loft({ axis: 'z', bone: B.chest, color: '#4a4634', n: 10, wr: 0.1, rings: [[-0.19, -0.21, 1.005, 0.05, 0.05], [-0.18, -0.21, 1.005, 0.058, 0.058], [0.18, -0.21, 1.005, 0.058, 0.058], [0.19, -0.21, 1.005, 0.05, 0.05]] });
-    for (const z of [-0.10, 0.10]) {
-      m.prism([[-0.31, 1.435], [-0.20, 1.482], [-0.03, 1.482], [0.09, 1.445], [0.155, 1.33], [0.146, 1.325], [0.08, 1.43], [-0.03, 1.465], [-0.20, 1.465], [-0.31, 1.42]], z, 0.02, { ...chest, color: c.gear });
-      m.box(-0.335, 1.18, z * 0.75, 0.04, 0.10, 0.008, { ...chest, color: c.gear });
-    }
+    if (hero && look?.pack !== 'off') {
+      // Sırt çantası
+      m.loft({ bone: B.chest, color: c.pack, n: 14, sq: 3.4, wr: 0.09, rings: [[1.05, -0.21, 0, 0.055, 0.12], [1.07, -0.225, 0, 0.085, 0.142], [1.20, -0.235, 0, 0.10, 0.15], [1.36, -0.23, 0, 0.095, 0.146], [1.45, -0.215, 0, 0.082, 0.13], [1.485, -0.205, 0, 0.05, 0.10]] });
+      m.loft({ bone: B.chest, color: c.pouch, n: 12, sq: 3.4, wr: 0.08, rings: [[1.085, -0.335, 0, 0.022, 0.085], [1.10, -0.337, 0, 0.034, 0.10], [1.23, -0.337, 0, 0.036, 0.10], [1.27, -0.33, 0, 0.02, 0.09]] });
+      m.loft({ axis: 'z', bone: B.chest, color: '#4a4634', n: 10, wr: 0.1, rings: [[-0.19, -0.21, 1.005, 0.05, 0.05], [-0.18, -0.21, 1.005, 0.058, 0.058], [0.18, -0.21, 1.005, 0.058, 0.058], [0.19, -0.21, 1.005, 0.05, 0.05]] });
+      if (!look) for (const z of [-0.10, 0.10]) {
+        m.prism([[-0.31, 1.435], [-0.20, 1.482], [-0.03, 1.482], [0.09, 1.445], [0.155, 1.33], [0.146, 1.325], [0.08, 1.43], [-0.03, 1.465], [-0.20, 1.465], [-0.31, 1.42]], z, 0.02, { ...chest, color: c.gear });
+        m.box(-0.335, 1.18, z * 0.75, 0.04, 0.10, 0.008, { ...chest, color: c.gear });
+      }
     }
   } else {
     // Uzun kaban eteği: bacaklarla birlikte açılır
     m.loft({
-      color: c.cloth, n: 14, wr: 0.1, capA: false, capB: false,
+      color: c.cloth, surface:1, n: 14, wr: 0.1, capA: false, capB: false,
       rings: [[1.0, -0.006, 0, 0.128, 0.172], [0.93, -0.008, 0, 0.146, 0.19], [0.84, -0.008, 0, 0.164, 0.206], [0.74, -0.01, 0, 0.18, 0.226], [0.66, -0.012, 0, 0.19, 0.236], [0.665, -0.012, 0, 0.178, 0.224], [0.80, -0.01, 0, 0.14, 0.186]],
       skin: (p) => [B.pelvis, p.z < 0 ? B.thighL : B.thighR, THREE.MathUtils.clamp((0.93 - p.y) * 3.2, 0, 0.78) * Math.min(1, Math.abs(p.z) * 14 + 0.25)], tint: mud,
     });
@@ -198,9 +238,9 @@ function getBody(side) {
   // --- Kollar ve bacaklar ---
   for (let s = 0; s < 2; s++) {
     const z = s ? SHZ : -SHZ, sg = s ? 1 : -1, a = ARM[s], k = pl ? 1 : 1.1, yc = Y.sh - CUT_ARM;
-    m.loft({ bones: [a], color: c.cloth, n: 10, wr: 0.1, capB: false, rings: [[1.485, 0, z - sg * 0.02, 0.025, 0.03], [1.465, 0, z - sg * 0.01, 0.055, 0.052], [1.42, 0, z, 0.069 * k, 0.064 * k], [1.36, 0, z, 0.066 * k, 0.061 * k], [1.30, 0, z, 0.059 * k, 0.056 * k], [yc - 0.001, 0, z, 0.056 * k, 0.053 * k]] });
+    m.loft({ bones: [a], color: c.cloth, surface:1, n: 10, wr: 0.1, capB: false, rings: [[1.485, 0, z - sg * 0.02, 0.025, 0.03], [1.465, 0, z - sg * 0.01, 0.055, 0.052], [1.42, 0, z, 0.069 * k, 0.064 * k], [1.36, 0, z, 0.066 * k, 0.061 * k], [1.30, 0, z, 0.059 * k, 0.056 * k], [yc - 0.001, 0, z, 0.056 * k, 0.053 * k]] });
     m.loft({
-      bones: [a + 1, a + 2], color: c.cloth, n: 10, wr: 0.15, capA: false,
+      bones: [a + 1, a + 2], color: c.cloth, surface:1, n: 10, wr: 0.15, capA: false,
       rings: [[yc, 0, z, 0.056 * k, 0.053 * k, 0], [1.21, 0, z, 0.054 * k, 0.052 * k, 0], [1.17, 0, z, 0.053 * k, 0.051 * k, 0.15], [1.145, 0, z, 0.054 * k, 0.051 * k, 0.38], [1.12, 0, z, 0.054 * k, 0.050 * k, 0.65], [1.09, 0, z, 0.052 * k, 0.049 * k, 0.9], [1.04, 0, z, 0.049 * k, 0.047 * k, 1], [0.96, 0, z, 0.042 * k, 0.041 * k, 1], [0.905, 0, z, 0.038 * k, 0.037 * k, 1], [0.895, 0, z, 0.033, 0.032, 1]],
     });
     gore(a, yc, z, 0.05 * k, -1, true); gore(a + 1, yc, z, 0.05 * k, 1, true);
@@ -212,19 +252,26 @@ function getBody(side) {
     if (!hero) m.box(0.001, 0.795, z - sg * 0.02, 0.04, 0.022, 0.026, g);
     else for (let f = 0; f < 4; f++) {
       const fx = 0.032 - f * 0.0205;
-      m.box(fx, 0.79, z, 0.0092, 0.017, 0.024, { ...g, bevel: 0 });
-      m.box(fx, 0.795, z - sg * 0.034, 0.0088, 0.021, 0.0125, { ...g, bevel: 0 });
+      if (look) {
+        const y = .784 + Math.abs(1-f)*.003;
+        const finger = new THREE.CatmullRomCurve3([[.014,.813],[.012,y+.007],[0,y],[-.029,y+.003],[-.039,y+.02]]
+          .map(([dz,py])=>new THREE.Vector3(fx,py,z+sg*dz)));
+        m.add(new THREE.TubeGeometry(finger,8,.0101,7),g);
+      } else {
+        m.box(fx, 0.79, z, 0.0092, 0.017, 0.024, { ...g, bevel: 0 });
+        m.box(fx, 0.795, z - sg * 0.034, 0.0088, 0.021, 0.0125, { ...g, bevel: 0 });
+      }
     }
     m.box(0.046, 0.825, z - sg * 0.018, 0.011, 0.026, 0.012, g);
 
     const h = s ? HPZ : -HPZ, l = LEG[s], yk = Y.hip - CUT_LEG;
-    m.loft({ bones: [l], color: c.pants, tint: mud, n: 11, wr: 0.08, capB: false, rings: [[0.995, -0.01, h, 0.04, 0.04], [0.97, -0.01, h, 0.085, 0.072], [0.92, -0.01, h, 0.106, 0.09], [0.84, -0.004, h, 0.102, 0.091], [0.77, 0, h, 0.093, 0.085], [yk - 0.001, 0.001, h, 0.087, 0.08]] });
+    m.loft({ bones: [l], color: c.pants, surface:1, tint: mud, n: 11, wr: 0.08, capB: false, rings: [[0.995, -0.01, h, 0.04, 0.04], [0.97, -0.01, h, 0.085, 0.072], [0.92, -0.01, h, 0.106, 0.09], [0.84, -0.004, h, 0.102, 0.091], [0.77, 0, h, 0.093, 0.085], [yk - 0.001, 0.001, h, 0.087, 0.08]] });
     m.loft({
-      bones: [l + 1, l + 2], color: c.pants, tint: mud, n: 11, wr: 0.13, capA: false,
+      bones: [l + 1, l + 2], color: c.pants, surface:1, tint: mud, n: 11, wr: 0.13, capA: false,
       rings: [[yk, 0.001, h, 0.087, 0.08, 0], [0.65, 0.002, h, 0.08, 0.075, 0], [0.59, 0.003, h, 0.073, 0.07, 0.08], [0.55, 0.004, h, 0.07, 0.068, 0.25], [0.515, 0.005, h, 0.069, 0.066, 0.45], [0.48, 0.002, h, 0.067, 0.064, 0.7], [0.44, -0.004, h, 0.068, 0.063, 0.92], [0.38, -0.012, h, 0.07, 0.062, 1], [0.31, -0.012, h, 0.069, 0.061, 1], [0.265, -0.008, h, 0.066, 0.06, 1], [0.245, -0.004, h, 0.052, 0.048, 1]],
     });
     gore(l, yk, h, 0.077, -1, true); gore(l + 1, yk, h, 0.077, 1, true);
-    if (pl || s === 1) { // diz yastığı
+    if ((pl || s === 1) && look?.knees !== 'off') { // diz yastığı
       const kp = { axis: 'x', bones: [l + 1, l + 2], color: c.gear, tint: mud, rough: 0.8 };
       m.loft({ ...kp, n: 9, sq: 2.6, rings: [[0.045, 0.50, h, 0.085, 0.066, 0.6], [0.076, 0.50, h, 0.078, 0.058, 0.6], [0.095, 0.503, h, 0.055, 0.042, 0.6], [0.101, 0.505, h, 0.028, 0.024, 0.6]] });
       m.loft({ bones: [l + 2], color: c.gear, n: 10, capA: false, capB: false, rings: [[0.425, -0.004, h, 0.066, 0.063], [0.43, -0.004, h, 0.073, 0.068], [0.45, -0.004, h, 0.073, 0.068], [0.455, -0.004, h, 0.066, 0.063]] });
@@ -236,7 +283,15 @@ function getBody(side) {
     m.loft({ ...bt, axis: 'x', bones: [l + 3], n: 8, sq: 2.4, rings: [[-0.085, 0.052, h, 0.026, 0.026], [-0.072, 0.052, h, 0.044, 0.038], [0, 0.062, h, 0.052, 0.043], [0.05, 0.058, h, 0.046, 0.045], [0.105, 0.047, h, 0.036, 0.049], [0.155, 0.043, h, 0.031, 0.044], [0.185, 0.037, h, 0.018, 0.026]] });
     m.prism([[-0.09, 0], [-0.02, 0], [-0.012, 0.009], [0.02, 0.009], [0.03, 0], [0.165, 0], [0.196, 0.012], [0.19, 0.026], [-0.092, 0.026]], h, 0.047, { ...bt, bone: l + 3, color: '#121110' });
   }
-  m.loft({ bone: B.nade, color: '#2f3328', rough: 0.6, n: 8, rings: [[-0.035, 0, 0, 0.015, 0.015], [-0.02, 0, 0, 0.028, 0.028], [0.015, 0, 0, 0.028, 0.028], [0.03, 0, 0, 0.012, 0.012], [0.05, 0, 0, 0.010, 0.010]] });
+  if (look) {
+    const end = m.idx.length;
+    if (look.glasses !== 'none') addLenses(m,B.head);
+    const geometry = m.build();
+    geometry.addGroup(0,end,0);
+    if (end < m.idx.length) geometry.addGroup(end,m.idx.length-end,1);
+    return geometry;
+  }
+  part('grenade', () => m.loft({ bone: B.nade, color: '#2f3328', rough: 0.6, n: 8, rings: [[-0.035, 0, 0, 0.015, 0.015], [-0.02, 0, 0, 0.028, 0.028], [0.015, 0, 0, 0.028, 0.028], [0.03, 0, 0, 0.012, 0.012], [0.05, 0, 0, 0.010, 0.010]] }));
   parts.body = m.idx.slice();
   if (hero) { // FPV takımı: çantada asılı dronlar; elde/yerde dron, gözlük ve kumanda
     for (const [i, [y, z]] of [[1.345, 0.13], [1.12, -0.135]].entries()) part('pack' + i, () => {
@@ -288,8 +343,7 @@ function getBody(side) {
     const w = RIFLES[k];
     part('hand-' + k, () => buildRifle(m, k, B.gun, [B.mag, B.oldMag], B.bolt));
     for (const [where, bone] of [['hand', B.gun], ['back', B.back]]) {
-      part(`${where}-${k}-iron`, () => buildSight(m, k, false, bone));
-      part(`${where}-${k}-rail`, () => buildSight(m, k, true, bone));
+      part(`${where}-${k}-rail`, () => buildRail(m, k, bone));
     }
     const at = [{ bone: B.back, at: w.mag }];
     part('back-' + k, () => {
@@ -297,7 +351,8 @@ function getBody(side) {
       for (const x of w.ties) m.box(x, -0.004, 0, 0.009, k === 'launcher' ? 0.05 : 0.036, w.flat + 0.004, { bone: B.back, color: '#2a2822', rough: 0.9 });
     });
   }
-  for (const o of RIFLES.m416.optics) { part('optic-' + o, () => buildOptic(m, o, B.optic)); part('backOptic-' + o, () => buildOptic(m, o, B.backOptic)); }
+  part('optic-reddot', () => buildOptic(m, B.optic));
+  part('backOptic-reddot', () => buildOptic(m, B.backOptic));
   { // sırttaki roket ayrı: atılmışsa çizilmez. Kurucuda roket en son eklenir.
     const a = m.idx.length; buildRifle(m, 'launcher', B.back, []);
     const len = m.idx.length - a, b = m.idx.length; buildRifle(m, 'launcher', B.back, [{ bone: B.back, at: RIFLES.launcher.mag }]);
@@ -406,19 +461,74 @@ function capsule(o, d, A, C, r) {
 }
 
 /** groundY(x, z) isteğe bağlı: verilirse ayaklar, ceset ve kopan parçalar eğime oturur. */
-export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}) {
-  let weapon = side === 'enemy' ? 'ak' : 'm416', R = RIFLES[weapon], back = null, backSpent = false, optic = null, backOptic = null;
+// Gövde tek oyuncuya ait. Paylaşılan silah tamponlarını her denemede yeniden üretme.
+function outfit(look, skeleton) {
+  const materials = [uniformMaterial(getMaterial(),look)];
+  if (look.glasses !== 'none') {
+    const [color,opacity] = {clear:[0xa3c9d1,.24],yellow:[0xf1aa19,.64],black:[0x111619,.95]}[look.glasses];
+    materials.push(new THREE.MeshStandardMaterial({color, opacity, transparent:true, depthWrite:false, roughness:.12, side:THREE.DoubleSide}));
+  }
+  const body = new THREE.SkinnedMesh(getBody('player',look), materials);
+  body.bind(skeleton,new THREE.Matrix4());
+  body.castShadow = body.receiveShadow = true;
+  body.name = 'uniform';
+  return body;
+}
+
+export function removeOutfit(body) {
+  body.removeFromParent();
+  body.geometry.dispose();
+  for (const mat of body.material) mat.dispose();
+}
+
+function createRig() {
+  const rig = BONES.map((name,i) => {
+    const bone = new THREE.Bone();
+    bone.name = name;
+    bone.position.fromArray(BIND[i]);
+    return bone;
+  });
+  return new THREE.Skeleton(rig,BIND.map(([x,y,z])=>new THREE.Matrix4().makeTranslation(-x,-y,-z)));
+}
+
+export function previewOutfit(look) {
+  const skeleton = createRig(), rig = skeleton.bones;
+  // Önizleme pozu silahsızdır. Düz iskelette alt kemikleri de eklem çevresinde döndür.
+  function bend(start,count,rx,rz) {
+    const pivot = rig[start].position.clone();
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,0,rz));
+    for (const b of rig.slice(start,start+count)) {
+      b.quaternion.premultiply(q);
+      b.position.sub(pivot).applyQuaternion(q).add(pivot);
+    }
+  }
+  for (const [i,start] of ARM.entries()) {
+    const s = i ? 1 : -1;
+    bend(start,4,-s*.2,-.13);
+    bend(start+2,2,s*.085,.28);
+    bend(LEG[i],4,-s*.062,s*.072);
+    rig[LEG[i]+3].rotation.set(0,-s*.14,0);
+  }
+  rig[B.head].rotation.y=-.09;
+  const body = outfit(look,skeleton);
+  body.add(...rig);
+  return body;
+}
+
+export function createSoldier({ appearance = null, side = 'player', seed = 1, groundY = null } = {}) {
+  if (side !== 'player') appearance = null;
+  let weapon = side === 'enemy' ? 'ak' : 'm416', R = RIFLES[weapon], back = null, backSpent = false, optic = R.seat ? 'reddot' : null, backOptic = null;
   let drones = 0, taken = false, flown = false, kitOn = false; // taken: çantadan çıktı · flown: havada
   let rs = (seed * 9301 + 49297) >>> 0;
   const rnd = () => ((rs = (Math.imul(rs, 1664525) + 1013904223) >>> 0) / 4294967296);
   rnd(); rnd();
 
   const severed = new Set(), group = new THREE.Group();
-  const mesh = new THREE.SkinnedMesh(undefined, getMaterial());
+  const mesh = new THREE.SkinnedMesh(undefined, side === 'enemy' ? distantUniform() : getMaterial());
   const style = side === 'ally' ? ['style' + (seed % 3), ...((seed >> 1) % 2 ? ['kit'] : [])] : [];
   const dress = () => { // eldeki, sırttaki silah ya da kopuk uzuv değişince
-    const sight = (at, gun, o) => (o ? [`${at}-${gun}-rail`, (at === 'hand' ? 'optic-' : 'backOptic-') + o] : [`${at}-${gun}-iron`]);
-    const names = ['body', ...style, 'hand-' + weapon, ...sight('hand', weapon, optic)];
+    const sight = (at, gun, o) => (o ? [`${at}-${gun}-rail`, (at === 'hand' ? 'optic-' : 'backOptic-') + o] : []);
+    const names = [appearance ? 'grenade' : 'body', ...style, 'hand-' + weapon, ...sight('hand', weapon, optic)];
     if (back) names.push('back-' + back, ...sight('back', back, backOptic));
     if (back === 'launcher' && !backSpent) names.push('rocket');
     if (drones && !taken) names.push('pack0'); // sağ üstteki alınır, sol alttaki kalır
@@ -430,11 +540,19 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
   dress();
   mesh.castShadow = mesh.receiveShadow = true;
   const poles = [V(), V(), V(), V()]; // büküm yönünün yumuşatılmış hali
-  const bones = BONES.map((n, i) => { const b = new THREE.Bone(); b.name = n; b.position.fromArray(BIND[i]); mesh.add(b); return b; });
-  const skeleton = new THREE.Skeleton(bones, BIND.map(([x, y, z]) => new THREE.Matrix4().makeTranslation(-x, -y, -z)));
+  const skeleton = createRig(), bones = skeleton.bones;
+  mesh.add(...bones);
   mesh.bind(skeleton, new THREE.Matrix4());
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.8, 0), 2.6);
   group.add(mesh);
+  let body;
+  const fit = () => {
+    if (body) removeOutfit(body);
+    body = outfit(appearance,skeleton);
+    body.boundingSphere = mesh.boundingSphere;
+    mesh.add(body);
+  };
+  if (appearance) fit();
   for (const n of ['oldMag', 'nade', 'goggles', 'radio', 'drone']) bones[B[n]].scale.setScalar(1e-4);
 
   const P = Array.from({ length: NP }, V), Vel = Array.from({ length: NP }, V), Old = Array.from({ length: NP }, V);
@@ -452,6 +570,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
   const hold = [0, 0], holdAt = [V(), V()]; // el bir tutamaktan ötekine sıçramasın
   // FPV: kw takımın ağırlığı, du çıkarma ve dl gözlük+kumanda bölümünün ilerleyişi (0..1)
   let pilot = false, kw = 0, du = 0, dl = 0, gog = 0, park = 0, bend = 0, fallV = 0;
+  let guard = 0, guardTime = 0;
   let act = null, au = 0, actDur = 1, actW = 0, flX = 0, flXV = 0, flZ = 0, flZV = 0;
   let first = true, hasAim = false, gunHeld = true, gunFree = false, asleep = false, still = 0, deadFor = 0;
   let time = rnd() * 50, phase = rnd(), speed = 0, side_ = 0, dirX = 1, dirZ = 0, breath = rnd() * 6, tired = 0.15, aim = 0, aimV = 0;
@@ -484,6 +603,8 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
 
   function pose(dt) {
     stepKit(dt);
+    guardTime -= dt;
+    guard += ((guardTime > 0 ? 1 : 0) - guard) * (1 - Math.exp(-(guardTime > 0 ? 28 : 11) * dt));
     const st = POSES[busy() ? 'crouch' : self.state], w0 = SPEED[self.state], pw = kw * smooth(0.6, 0.95, dl);
     for (const k of KEYS) {
       let goal = st[k];
@@ -527,7 +648,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     actW += ((act ? 1 : 0) - actW) * (1 - Math.exp(-10 * dt));
 
     // Omurga
-    const pp = cur.pp + go * 0.05 - slope + crawlA * 0.03 * sway, sp = cur.sp - ang * 0.35 + 0.014 * br * brA + run * 0.05 * bob - kickX * 1.1 - slope - flX * 0.5 + (act === 'tq' ? 0.16 : 0) * actW + bend * 0.45;
+    const pp = cur.pp + go * 0.05 - slope + crawlA * 0.03 * sway, sp = cur.sp + .34 * guard - ang * 0.35 + 0.014 * br * brA + run * 0.05 * bob - kickX * 1.1 - slope - flX * 0.5 + (act === 'tq' ? 0.16 : 0) * actW + bend * 0.45;
     const yaw = cur.yaw + run * 0.16 * sway + crawlA * 0.24 * sway, pyaw = cur.yaw * 0.5 - run * 0.10 * sway - crawlA * 0.16 * sway;
     H.set(cur.hx - kickX * 0.3 - flX * 0.08, cur.hy + gnd(cur.hx) + go * (0.012 + 0.026 * run) * bob + crawlA * 0.015 * bob, ZB + go * 0.018 * sway);
     W.set(H.x + 0.15 * Math.sin(pp), H.y + 0.15 * Math.cos(pp), H.z);
@@ -541,9 +662,9 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     _a.copy(NK).addScaledVector(cU, -0.03);
     P[N.shL].copy(_a).addScaledVector(cR, -SHZ).addScaledVector(cF, 0.03 * cur.aw); P[N.shR].copy(_a).addScaledVector(cR, SHZ);
     P[N.shL].y += 0.007 * br * brA; P[N.shR].y += 0.007 * br * brA;
-    const nk = cur.nk - ang * 0.4 - slope * 0.5 + kickA * 0.4;
+    const nk = cur.nk + .43 * guard - ang * 0.4 - slope * 0.5 + kickA * 0.4;
     if (!free[N.head]) P[N.head].set(NK.x + 0.19 * Math.sin(nk), NK.y + 0.19 * Math.cos(nk), NK.z + cur.hz);
-    const hd = cur.hd - ang * 0.85 + run * 0.03 * bob + 0.01 * br * brA + rlW * 0.22 + (act === 'tq' ? 0.7 : 0) * actW + Math.abs(flX) * 0.8
+    const hd = cur.hd + .85 * guard - ang * 0.85 + run * 0.03 * bob + 0.01 * br * brA + rlW * 0.22 + (act === 'tq' ? 0.7 : 0) * actW + Math.abs(flX) * 0.8
       + pw * (0.10 + 0.045 * Math.sin(time * 1.3) + 0.02 * Math.sin(time * 3.7)); // uçururken baş görüntüyle oynar
     headQ.setFromEuler(_eu.set(cur.hz * 2.6 + pw * 0.05 * Math.sin(time * 1.1 + 1), -0.25 * yaw * (1 - cur.aw) - bend * 0.55 + pw * (0.09 * Math.sin(time * 0.83) + 0.03 * Math.sin(time * 2.9)), -hd, 'ZYX'));
 
@@ -602,6 +723,10 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
         handDir.copy(cR).multiplyScalar(-sg).addScaledVector(cF, 0.2).normalize();
         wristT.lerp(_t, cur.cw); handDir.lerp(_b, cur.cw).normalize();
       }
+      if (!s && guard > .001) {
+        wristT.lerp(_a.set(-.06, .09, -.135).applyQuaternion(headQ).add(P[N.head]), guard);
+        handDir.lerp(_b.set(.6, .4, .7).applyQuaternion(headQ), guard).normalize();
+      }
       if (hold[s] > 0.01) { wristT.lerp(holdAt[s], hold[s]); hold[s] *= Math.exp(-16 * dt); }
       const ha = P[8 + s], el = P[6 + s];
       ha.copy(wristT);
@@ -609,6 +734,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       _a.set(_d.y, -_d.x, sg * (s ? 0.16 : 0.10) + sg * cur.lw * 0.45); // dirsek arkaya/aşağı, yatarken dışa
       if (_d.x < 0.05) _a.x -= 0.2;
       if (kw > 0.002) { const w = kw * (s && act !== 'in' ? smooth(0.34, 0.52, du) : 1), l = _d.length(); _a.lerp(_b.set(-0.45 * l, -0.7 * l, sg * 0.7 * l), w); } // kumandada dirsek hep aşağıda-dışarıda
+      if (!s) _a.lerp(_b.set(.25,.06,-.32),guard);
       easePole(s, P[3 + s], ha, dt);
       ik(P[3 + s], ha, L_UP, L_FORE, _a, el);
       const g = gnd(el.x, el.z) + 0.055;
@@ -761,7 +887,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
     _x.copy(cU).multiplyScalar(c).addScaledVector(cR, -n);
     _y.copy(cU).multiplyScalar(n).addScaledVector(cR, c);
     q.setFromRotationMatrix(_m.makeBasis(_x, _y, cF));
-    return p.copy(P[N.waist]).addScaledVector(cU, 0.15).addScaledVector(cF, BACK_X[side] - w.flat - off).addScaledVector(_x, -w.mid);
+    return p.copy(P[N.waist]).addScaledVector(cU, 0.15).addScaledVector(cF, (appearance?.pack === 'off' ? -.17 : BACK_X[side]) - w.flat - off).addScaledVector(_x, -w.mid);
   }
 
   function exchange() {
@@ -1008,23 +1134,27 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       self.state = legs && s !== 'prone' ? 'crawl' : s;
     },
     setFacing(angle, instant = false) { face = angle; if (instant && self.state !== 'dead') { head = angle; headV = 0; heading(); } },
+    get appearance() { return appearance; },
+    setAppearance(next) {
+      if (side !== 'player') return;
+      const firstFit = !appearance;
+      appearance = next;
+      fit();
+      if (firstFit) dress();
+    },
     get weapon() { return weapon; },
     get back() { return back; },
-    setWeapon(name) { // eldeki silahı anında değiştirir; nişangâhı setOptic ile yeniden takılır
+    setWeapon(name) {
       if (!RIFLES[name] || !gunHeld) return false;
-      weapon = name; optic = null; R = RIFLES[name]; rl = -1; magState = 0; cutKit(); act = null; old.on = false;
+      weapon = name; R = RIFLES[name]; optic = R.seat ? 'reddot' : null; rl = -1; magState = 0; cutKit(); act = null; old.on = false;
       bones[B.oldMag].scale.setScalar(1e-4); linkGun(); dress();
       return true;
     },
     get optic() { return optic; },
-    setOptic(name) { // uymayan nişangâhta false döner, eskisi kalır
-      if (name && !R.optics.includes(name)) return false;
-      optic = name || null; dress();
-      return true;
-    },
-    setBack(name, sight = null) {
+    setOptic(name) { return name === optic; },
+    setBack(name) {
       if (name && !RIFLES[name]) return false;
-      back = name || null; backSpent = false; backOptic = back && RIFLES[back].optics.includes(sight) ? sight : null; dress();
+      back = name || null; backSpent = false; backOptic = back && RIFLES[back].seat ? 'reddot' : null; dress();
       return true;
     },
     /** Sürenin yarısında silahlar yer değiştirir; doldurma ve sürgü yarıda kesilir. */
@@ -1066,6 +1196,9 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       if (weapon === 'launcher') magState = 2; // roket çıktı; reload yenisini takar
     },
     reload(duration = 2.4) { if (gunHeld && self.state !== 'dead' && rl < 0 && !act && !pilot) { rl = 0; rlDur = duration; } },
+    protect(seconds) { guardTime = Math.max(guardTime, seconds); },
+    get guarding() { return guard; },
+    mouth: (out) => toWorld(_t.set(.14, -.07, 0).applyQuaternion(headQ).add(P[N.head]), out),
     muzzle: (out) => toWorld(gunPt(R.muzzle, _t), out),
     ejector: (out) => toWorld(gunPt(R.ejector, _t), out),
 
@@ -1107,6 +1240,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       asleep = false; still = 0;
       if (self.state !== 'dead') {
         self.state = 'dead'; deadFor = 0;
+        if (side === 'enemy') mesh.material = getMaterial();
         dropGun();
         for (let i = 0; i < 16; i++) if (!free[i]) release([i]);
         // Dizler boşalır; hangi dizin önce çözüldüğü rastgele
@@ -1165,7 +1299,7 @@ export function createSoldier({ side = 'player', seed = 1, groundY = null } = {}
       if (severed.size || gunFree || old.on) { for (const p of P) r = Math.max(r, p.length() + 1.2); if (old.on) r = Math.max(r, old.p.length() + 1); }
       mesh.boundingSphere.radius = r;
     },
-    dispose() { group.removeFromParent(); skeleton.dispose(); }, // geometri ve malzeme paylaşılır
+    dispose() { if (body) removeOutfit(body); group.removeFromParent(); skeleton.dispose(); }, // geometri ve malzeme paylaşılır
   };
   self.update(1 / 60); // ilk karede poz hazır
   first = true;

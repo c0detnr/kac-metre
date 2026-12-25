@@ -50,6 +50,8 @@ const SOUNDS = {
   heartbeat: { n: 1, at: 0.1, dur: 0.75, synth: ['lp', 200, 0.03, 55] },
   whistle: { n: 2, at: 0.1, dur: 3 },
   scream: { n: 2, at: 0.05, dur: 1.4 },
+  helmet: { n: 1, loop: 0.42 }, wire: { n: 1, loop: 0.6 },
+  rotor: { n: 1 }, shouts: { n: 1 }, groan: { n: 1 }, gear: { n: 2, at: 0.03 },
   radio: { n: 1, at: 0.05, dur: 3.2 },
   music_death: { n: 1, at: 0.01, dur: 14, stereo: true },
   music_tension: { n: 1, loop: 1.5, stereo: true },
@@ -211,17 +213,17 @@ function wanderLoop() {
   return Float32Array.from({ length: 4 * WANDER_RATE }, (_, n) => p.reduce((s, [k, ph, g]) => s + g * Math.sin(TAU * k * n / (4 * WANDER_RATE) + ph), 0));
 }
 
-const RAIN = { dry: 0.004, fog: 0.004, rain: 0.07, storm: 0.2 }; // ses düzeyi
+const RAIN = { dry: 0, fog: 0, rain: 0.085, storm: 0.19, gale: 0.09, winter: 0 }; // ses düzeyi
 const NO_DRONE = { set() {}, stop() {} };
 
 // ctx ve ambient yalnızca dev/audio.html'deki ölçüm içindir; oyun parametresiz çağırır.
 export function createAudio({ ctx = null, ambient = true } = {}) {
   const offline = !!ctx;
-  let bank = null;
+  let bank = null, paused = false;
   let out, world, muffle, echo, wanderBuf, loops = null;
   const voices = new Set(), drones = new Set();
   let hurt = 0, deaf = 0, lastMuffle = -1, breathLevel = 0, lastBreath = -1, heartT = 0, ringVoice = null, track = null;
-  let weather = 'rain', fireLevel = 0, piloted = false, windT = 0, gunT = 4, radioT = rnd(35, 80);
+  let weather = 'rain', fireLevel = 0, piloted = false, windT = 0, quiet = 0, voicesT = rnd(14, 34), groanT = 0;
 
   const ready = (shared ??= loadBank()).then(b => { bank = b; startLoops(); });
 
@@ -271,7 +273,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     amp.gain.value = g;
     panner.pan.value = pan ?? 0.85 * x / (d + 8);
     filter.connect(amp).connect(panner).connect(bus);
-    const v = { input: filter, gain: amp, g, prio, t0: ctx.currentTime + delay + d / SOUND_SPEED, sources: [], nodes: [filter, amp, panner] };
+    const v = { input: filter, pan: panner.pan, gain: amp, g, prio, t0: ctx.currentTime + delay + d / SOUND_SPEED, sources: [], nodes: [filter, amp, panner] };
     if (send) {
       const s = ctx.createGain();
       s.gain.value = send * (1 + d / 80);
@@ -346,7 +348,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       src.start(0, rnd(buffer.duration));
       loops[name] = { src, gain: amp.gain };
     };
-    if (ambient) { start('rain', RAIN[weather], world); start('wind', 0.02, world); start('fire', 0, world); }
+    if (ambient) { start('rain', RAIN[weather], world); start('wind', 0.02, world); start('fire', 0, world); start('helmet', RAIN[weather] * .68, world); start('wire', 0, world); }
     start('feed', 0, out);
     start('breath_calm', 0, out);
     start('breath_panic', 0, out);
@@ -359,11 +361,11 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       ctx = new Ctx({ latencyHint: 'interactive' });
       build();
       // iOS arama ya da sekme değişiminden sonra bağlamı durdurur; telefonda izin parmak kalkınca gelir.
-      const wake = () => { if (!document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {}); };
+      const wake = () => { if (!paused && !document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {}); };
       for (const e of ['pointerup', 'touchend', 'keydown']) window.addEventListener(e, wake, { passive: true });
       document.addEventListener('visibilitychange', () => { if (document.hidden) ctx.suspend().catch(() => {}); else wake(); });
     }
-    if (!offline && !document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (!paused && !offline && !document.hidden && ctx.state !== 'running') ctx.resume().catch(() => {});
   }
   if (offline) build();
 
@@ -395,19 +397,16 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
 
     if (!ambient) return;
     if ((windT -= dt) <= 0) {
-      if (weather === 'storm' && Math.random() < 0.12) thunder();
+      const storm = weather === 'gale' || weather === 'storm';
       const gust = rnd() ** 2; // çoğu zaman dingin, ara sıra sert
       windT = rnd(2, 6);
-      loops.wind?.gain.setTargetAtTime(0.02 + 0.2 * gust, now, windT / 3);
+      loops.wind?.gain.setTargetAtTime((storm ? .13 : .022) + .15 * gust, now, windT / 3);
+      loops.wire?.gain.setTargetAtTime((storm ? .09 : .024) * (.2 + gust), now, windT / 3);
     }
-    if ((gunT -= dt) <= 0) {
-      const far = rnd();
-      play('explosion_far', { pan: rnd(-0.8, 0.8), gain: 0.07 + 0.25 * (1 - far) ** 2, lp: 900 - 600 * far, rate: rnd(0.7, 1), send: 0.2, prio: 0 });
-      gunT = Math.random() < 0.35 ? rnd(0.35, 1.6) : rnd(7, 34);
-    }
-    if ((radioT -= dt) <= 0) {
-      radio();
-      radioT = rnd(50, 130);
+    quiet -= dt; groanT -= dt;
+    if ((voicesT -= dt) <= 0 && quiet <= 0) {
+      play('shouts', { x: rnd(-42,42), z: -58, gain: .31, lp: 1150, rate: rnd(.85,1.04), send: .32, prio: 0 });
+      voicesT = rnd(27,65);
     }
   }
 
@@ -417,7 +416,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
       const [gain, send] = GUNS[weapon];
       play(`shot_${weapon}`, { x, z, gain: gain * rnd(0.92, 1.06), rate: rnd(0.95, 1.05), ref: 28, send, prio: 3 });
     } else if (who === 'player') play('shot_player', { x, gain: 1.1 * rnd(0.9, 1.08), rate: rnd(0.96, 1.05), lp: rnd(13000, 20000), send: rnd(0.12, 0.2), prio: 3 });
-    else play('shot_enemy', { x, z, gain: rnd(0.85, 1.1), rate: rnd(0.93, 1.06), ref: 28, send: rnd(0.15, 0.25), prio: 2 });
+    else play('shot_enemy', { x, z, lp: (quiet>0 ? .58 : 1) * (950 + 15500 * Math.exp(-Math.hypot(x,z)/19)), gain: (quiet>0 ? .45 : 1) * rnd(0.85, 1.1), rate: rnd(0.93, 1.06), ref: 28, send: rnd(0.15, 0.25), prio: 2 });
   }
 
   const SAME = { log: 'wood', trunk: 'wood' };
@@ -566,6 +565,26 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
   }
 
   return {
+    pause(on) {
+      paused = on;
+      if (!ctx || offline) return;
+      if (on) ctx.suspend().catch(()=>{});
+      else unlock();
+    },
+    hush(seconds) { quiet = seconds; },
+    groan(x, z) {
+      if (quiet > 0 || groanT > 0) return;
+      groanT = rnd(8,15);
+      play('groan', { x, z, gain: .32, lp: 2600, rate: rnd(.9,1.05), send: .14 });
+    },
+    rotor(direction) {
+      const v = play('rotor', { gain: .32, pan: -.85 * direction, lp: 3600, send: .16 });
+      if (v) {
+        v.pan.setValueAtTime(-.85*direction,v.t0);
+        v.pan.linearRampToValueAtTime(.85*direction,v.t0+8);
+      }
+    },
+    stone(x,z) { play('impact_concrete', { x,z, gain: rnd(.08,.16), rate: rnd(1.38,1.82), send: .02, prio: 0 }); },
     ready, unlock, update, shot, impact, explosion, whistle, drone, radio, ring, thunder,
     bolt() { play('bolt', { gain: 0.35, rate: rnd(0.97, 1.04), send: 0.03, prio: 3 }); },
     swap() { play('swap', { gain: 0.3, rate: rnd(1.1, 1.25), send: 0.02, prio: 3 }); },
@@ -582,7 +601,12 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     treeFall(x = 0, z = 0) { play('tree_fall', { x, z, gain: 0.9, rate: rnd(0.9, 1.05), ref: 25, send: 0.12, prio: 3 }); },
     pickup() { play('pickup', { gain: 0.35, send: 0.02, prio: 3 }); },
     /** Yağmurun düzeyi haritanın havasından gelir. */
-    setWeather(name) { weather = name in RAIN ? name : 'dry'; loops?.rain?.gain.setTargetAtTime(RAIN[weather], ctx.currentTime, 0.5); },
+    setWeather(name, duration = 0) {
+      weather = name in RAIN ? name : 'dry';
+      windT = 0;
+      loops?.rain?.gain.setTargetAtTime(RAIN[weather], ctx.currentTime, .4 + duration * .36);
+      loops?.helmet?.gain.setTargetAtTime(RAIN[weather] * .68, ctx.currentTime, .4 + duration * .36);
+    },
     /** Yanan araç: en yakın yangının uzaklığı, yoksa Infinity. */
     setFire(dist) {
       const g = dist < 80 ? 0.2 / (1 + dist / 10) : 0;
@@ -593,8 +617,13 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     casing() { play('casing', { gain: 0.09 * rnd(0.6, 1.2), rate: rnd(0.88, 1.2), delay: rnd(0.34, 0.5), pan: rnd(0, 0.35), send: 0, prio: 0 }); },
     reload() { play('reload', { gain: 0.28, rate: rnd(1.12, 1.2), send: 0.03, prio: 3 }); },
     empty() { play('empty', { gain: 0.15, send: 0.02, prio: 3 }); },
-    step() { play('step', { gain: 0.24 * rnd(0.75, 1.15), rate: rnd(0.9, 1.12), pan: rnd(-0.12, 0.12), send: 0.02 }); },
-    flyby(x = 0, z = 0) { play('flyby', { x, z, gain: rnd(0.45, 0.7), rate: rnd(0.9, 1.2), send: 0.12, prio: 2 }); },
+    step() {
+      play('gear', { gain: .12, rate: rnd(1,1.25), delay: .055, send: .01 });
+      if (RAIN[weather]) play('impact_mud', { gain: .15, rate: rnd(.7,.94), send: .02 });
+      play('step', { gain: 0.24 * rnd(0.75, 1.15), rate: rnd(0.9, 1.12), pan: rnd(-0.12, 0.12), send: 0.02 }); },
+    flyby(x = 0, z = 0) {
+      play('shot_enemy', { x, z, gain: .28, rate: 1.65, send: .03, prio: 2 });
+      play('flyby', { x, z, gain: rnd(0.45, 0.7), rate: rnd(0.9, 1.2), send: 0.12, prio: 2 }); },
     collapse(x = 0, z = 0) { play('collapse', { x, z, gain: 0.8, rate: rnd(0.85, 1.1), send: 0.08, prio: 2 }); },
     bodyfall(x = 0, z = 0) { play('bodyfall', { x, z, gain: 0.5, rate: rnd(0.9, 1.08), send: 0.04, prio: 2 }); },
     flare(x = 0, z = 0) { play('flare', { x, z, gain: 0.6, ref: 30, send: 0.15, prio: 2 }); },
@@ -603,7 +632,7 @@ export function createAudio({ ctx = null, ambient = true } = {}) {
     setHurt(v) { hurt = clamp(v, 0, 1); },
     // Yağmur ve rüzgâr sürer
     stopAll() {
-      hurt = deaf = breathLevel = 0; piloted = false;
+      quiet = groanT = 0; voicesT = rnd(14,34); hurt = deaf = breathLevel = 0; piloted = false;
       if (!ctx) return;
       loops?.feed?.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
       for (const v of [...voices]) kill(v, 0.08);

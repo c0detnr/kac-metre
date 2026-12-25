@@ -1,15 +1,28 @@
+import { createPanel } from './panel.js';
+import { createWardrobe } from './wardrobe.js';
 import { createGame } from './game.js';
 
 const STEP = 1 / 30; // en uzun adım: takılan karede asker siperin içinden atlamasın
 const root = document.querySelector('#hud');
 try {
   const game = window.__game = createGame(document.querySelector('canvas'), root);
+  const wardrobe = createWardrobe(game);
+  const panel = createPanel(game,document.querySelector('canvas'),wardrobe);
+  const intro = document.querySelector('#intro');
+  document.querySelector('#location').textContent = game.map.name.toLocaleUpperCase('tr');
+  document.querySelector('#start').textContent = matchMedia('(pointer:coarse)').matches ? 'Başlamak için dokun' : 'Başlamak için tıkla';
   let last = 0, frame = 0;
   const loop = (now) => {
     frame = requestAnimationFrame(loop);
     const dt = Math.min(STEP, Math.max(0, (now - last) / 1000));
     last = now;
-    if (!game.held) game.update(dt); // test sayfası kareyi dondurabilir
+    if (wardrobe.active) {
+      wardrobe.draw();
+      return;
+    }
+    const tuning = panel(now);
+    if (!game.held && !tuning) game.update(dt);
+    intro.hidden = game.phase !== 'title' || tuning; // test sayfası kareyi dondurabilir
     game.draw();
   };
   const run = () => {
