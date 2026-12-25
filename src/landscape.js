@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { cell, geography, HALF, key, SIZE } from './geography.js';
 import { boxDistance } from './cityplan.js';
 import { buildScenery, createPalette } from './scenery.js';
+import { wreckPlan } from './wreckage.js';
 
 const N = SIZE + 1, STRIDE = N + 2, WATER = -.42, DECK = .16;
 const square = x => x*x;
@@ -27,7 +28,8 @@ function triangles(step) {
 const nearIndex = triangles(1), farIndex = triangles(2);
 
 // Bir metre aralıklı ortak köşeler. Dıştaki fazladan sıra iki yanda da aynı normali verir.
-export function terrain(plan, scars = []) {
+export function terrain(plan, holes = []) {
+  const scars = [...plan.wreckage?.scars ?? [], ...holes];
   const x0 = plan.x-HALF, z0 = plan.z-HALF, c = plan.crossing;
   const heights = new Float32Array(STRIDE*STRIDE), paint = new Float32Array(N*N*3);
   const positions = new Float32Array(N*N*3), normals = new Float32Array(N*N*3);
@@ -45,7 +47,7 @@ export function terrain(plan, scars = []) {
     const a = j*N+i;
     positions[a*3] = i-HALF; positions[a*3+1] = y; positions[a*3+2] = j-HALF;
     paint[a*3] = Math.min(1, s.pad*.32 + s.cut*.7 + (s.town ?? 0)*.3);
-    paint[a*3+1] = Math.min(1, Math.max(0,(s.road+4)/8)); paint[a*3+2] = s.bank;
+    paint[a*3+1] = Math.min(1, Math.max(0,(s.road+4)/8,(s.h-y)*2.6)); // çukurda asfaltın altındaki toprak görünür paint[a*3+2] = s.bank;
   }
   for (let j=0; j<N; j++) for (let i=0; i<N; i++) {
     const p = (j+1)*STRIDE+i+1, n = (j*N+i)*3;
@@ -82,6 +84,7 @@ export function createLandscape(scene, seed, palette = createPalette()) {
   function load(i,j) {
     const t = world.plan(i,j);
     t.state = changes.get(t.id) ?? {};
+    if (t.city) { const c = world.urban(i,j); t.wreckage = wreckPlan(world.cityOf(c),c.seed).chunk(i,j); }
     t.group = new THREE.Group(); t.group.name = 'Arazi '+t.id;
     t.group.position.set(t.x,0,t.z);
     t.land = terrain(t,t.state.holes);

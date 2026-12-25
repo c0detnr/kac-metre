@@ -3,9 +3,10 @@ import { groundMaterial } from './bridge.js';
 import { addBlock, addWalls, cityKit } from './city.js';
 import { boxDistance, place } from './cityplan.js';
 import { grimy, noiseTexture } from './shaders.js';
+import { buildWreckage, wreckKit } from './wreckage.js';
 import {
   ASH, BLACK, CONCRETE, FIRES, RUST, SOOT, STEEL, TIMBER, WHITE, Soup, addFlames, addSmoke, addSoot,
-  busWreck, carWreck, clothMaterial, hardMaterial, jit, mound, pick, pose, range, reseed, rnd, rubble, shade, tankWreck, tuftGeometry,
+  carWreck, clothMaterial, hardMaterial, jit, pick, pose, range, reseed, rnd, rubble, shade, tuftGeometry,
 } from './ruins.js';
 
 const cube = new THREE.BoxGeometry(), cylinder = new THREE.CylinderGeometry(1,1,1,10);
@@ -27,7 +28,7 @@ export function createPalette() {
         transformed.x += position.y*position.y*(.13*sin(wave)+.06*sin(2.7*wave));`);
   };
   return {time,water,grass,fires,tuft:tuftGeometry(6,.28),cars:[carWreck(false),carWreck(true)],
-    city:cityKit(),tank:tankWreck(.55),bus:busWreck(.2),
+    city:cityKit(),wreck:wreckKit(),
     ground:groundMaterial(time,fires),hard:hardMaterial(time,fires),cloth:clothMaterial(time)};
 }
 
@@ -126,6 +127,8 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     const beside=(p,off)=>[p.x-p.tz*off,p.z+p.tx*off];
     const junction=(p,r)=>t.roads.some(([line,w,street])=>street!==p.street && line.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<w+r));
 
+    buildWreckage(t,palette,{main,fine,smoke,flames,stains,wires}); // direkler enkazın içine dikilmesin
+
     // Sokak lambaları, aralarında sarkan tel
     for (const p of t.stations) {
       if (p.n%13!==6) continue;
@@ -187,61 +190,6 @@ export function buildScenery(t,palette,{WATER,DECK}) {
       rubble(fine,ground,s.x-cx,s.z-cz,3,3,0,14,.36);
     }
 
-    const wrecks=[];
-    function wreck(geo,p,side,hw,hd,h,burn=false) {
-      const [x,z]=beside(p,side*(p.w-hd-.25)), rot=Math.atan2(-p.tz,p.tx)+jit(.2), reach=hw+1.5;
-      if (!open(x,z,1) || junction(p,reach) || wrecks.some(q=>Math.hypot(q.x-x,q.z-z)<9)) return false;
-      const y=yAt(x,z);
-      wrecks.push({x,z});
-      main.add(geo,pose(x-cx,y,z-cz,0,rot));
-      solids.push({x,z,hw,hd,rot,y0:y-.16,y1:y+h,material:'metal'});
-      rubble(fine,ground,x-cx,z-cz,hw+1.6,hd+1.8,rot,38,.43);
-      if (!burn) return true;
-      t.fires.push({x,y:y+.83,z});
-      smoke.push([x,y+.9,z,3.7,12,.63]);
-      for(let k=0;k<4;k++) flames.push([x+jit(.83),y+.66,z+jit(.6),.88,range(1.05,2.13),.88]);
-      return true;
-    }
-    const wide=t.stations.filter(p=>p.w>3), avenue=wide.filter(p=>p.w>4), home=!t.i && !t.j;
-    // Savaş enkazı yolun kenarında durur, ortada bir araçlık geçit kalır.
-    const spot=list=>list[Math.floor(rnd()*list.length)], side=()=>rnd()<.5?-1:1;
-    const tank=()=>wreck(palette.tank,spot(avenue),side(),3.2,1.65,1.75,true);
-    const bus=()=>wreck(palette.bus,spot(avenue),side(),4.45,1.28,2.55,rnd()<.2);
-    // Oyunun açıldığı cadde hep yanan bir tank ve devrilmiş araçlarla karşılar.
-    if (avenue.length) for (const make of home ? [tank,bus] : rnd()<.5 ? [rnd()<.5?tank:bus] : []) for(let n=0;n<(home?40:8);n++) if (make()) break;
-    if (wide.length) {
-      for(let n=0;n<6;n++) if(rnd()<.6) wreck(pick(palette.cars),spot(wide),side(),2.12,.86,1.24,rnd()<.12);
-      // Beton engel, kum torbası ve moloz
-      for(let n=0;n<3;n++) {
-        const p=spot(t.stations), k=side(), [x,z]=beside(p,k*(p.w-.6)), rot=Math.atan2(p.tx,p.tz);
-        if (!open(x,z,2.2) || junction(p,3)) continue;
-        const y=yAt(x,z);
-        block(x,y+.45,z,.65,1.06,4.3,shade(CONCRETE,.72),'concrete',rot);
-        for(let i=-2;i<=2;i++) box(x+p.tx*i*.82,y+1.04,z+p.tz*i*.82,.61,.19,.76,shade(ASH,range(.45,.86)),rot+jit(.12));
-      }
-      for(let n=0;n<9;n++) {
-        const p=spot(t.stations), [x,z]=beside(p,side()*(p.w+.2));
-        if (!open(x,z,2.5) || junction(p,3)) continue;
-        const piles=[];
-        mound(main,fine,piles,ground,x-cx,z-cz,2.45,1.3,Math.atan2(-p.tz,p.tx)+jit(.2),range(.7,1.35),{chunks:18,big:.89});
-        for(const o of piles) solids.push({...o,x:o.x+cx,z:o.z+cz});
-        rubble(fine,ground,x-cx,z-cz,5.1,3.9,0,60,.36);
-      }
-      if (avenue.length && (home || rnd()<.6)) {
-        const clearing=avenue.filter(p=>!junction(p,3)), p=spot(clearing);
-        if (p) for(const off of [-3.8,-2.2,2.2,3.8]) {
-          const [x,z]=beside(p,off), y=yAt(x,z);
-          if (!open(x,z,.5)) continue;
-          for(let a=0;a<3;a++) box(x,y+.55,z,.13,1.72,.13,shade(RUST,.55),a*2.1,.86);
-          solids.push({x,z,hw:.4,hd:.4,rot:0,y0:y-.15,y1:y+1.14,material:'metal'});
-        }
-      }
-      for(let n=0;n<12 && covers.length<2;n++) {
-        const p=spot(wide), [x,z]=beside(p,side()*(p.w-1.1));
-        if (!open(x,z,1.5) || junction(p,2) || covers.some(s=>Math.hypot(s.x-x,s.z-z)<9)) continue;
-        covers.push({x,z,w:2.2,h:1.13,rot:Math.atan2(-p.tz,p.tx)+1.4,material:covers.length?'sandbag':'concrete'});
-      }
-    }
     for (const p of t.stations) {
       if (rnd()<.06) rubble(fine,ground,p.x-cx,p.z-cz,4,2.4,0,18,.23);
       for(const k of [-1,1]) {
@@ -390,7 +338,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
       solids.push({x:x+2.6,z,hw:2.5,hd:.28,y0:Math.min(y,y2)-.2,y1:Math.max(y,y2)+.5,rot:0,material:'wood'});
     }
   }
-  for (let n=0;n<65 && covers.length<3;n++) {
+  for (let n=0;n<65 && covers.length<(t.city?2:3);n++) { // eriyen siper pahalı; kentte enkazın kendisi siperdir
     const x=cx+jit(28), z=cz+jit(28), rot=rnd()*Math.PI;
     if(!clear(x,z,1.65) || covers.some(s=>Math.hypot(s.x-x,s.z-z)<7)) continue;
     const material=type==='pine'?'log':pick(['concrete','wood','sandbag']);
@@ -411,7 +359,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
   }
   for(let n=0;n<90;n++) {
     const x=cx+jit(29), z=cz+jit(29);
-    if(!clear(x,z,.7) || covers.some(s=>Math.hypot(s.x-x,s.z-z)<2.3)) continue;
+    if(!clear(x,z,.7) || covers.some(s=>Math.hypot(s.x-x,s.z-z)<2.3) || t.props.some(s=>Math.hypot(s.x-x,s.z-z)<1.3)) continue;
     if(t.posts.enemy.length<5) t.posts.enemy.push({x,z});
     else if(t.posts.ally.length<5) t.posts.ally.push({x,z});
     else break;

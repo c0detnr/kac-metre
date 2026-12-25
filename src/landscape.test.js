@@ -6,15 +6,16 @@ import { overlap, place } from './cityplan.js';
 import { createLandscape, terrain } from './landscape.js';
 import { createSpace } from './body.js';
 import { createNav } from './nav.js';
-import { busWreck, carWreck, tankWreck, tuftGeometry } from './ruins.js';
+import { carWreck, tuftGeometry } from './ruins.js';
 import { cityKit } from './city.js';
+import { wreckKit } from './wreckage.js';
 
 const close = (a,b) => assert.ok(Math.abs(a-b)<.00001, a+' ≠ '+b);
 function field(seed=42) {
   // GPU ve dokular olmadan gerçek zemin, binalar, geçitler ve çarpışmalar.
   const scene = new THREE.Scene(), plain = new THREE.MeshBasicMaterial();
   const map = createLandscape(scene,seed,{time:{value:0},water:plain,ground:plain,grass:plain,hard:plain,
-    cars:[carWreck(false),carWreck(true)],tuft:tuftGeometry(),city:cityKit(),tank:tankWreck(),bus:busWreck()});
+    cars:[carWreck(false),carWreck(true)],tuft:tuftGeometry(),city:cityKit(),wreck:wreckKit()});
   const space = createSpace({bounds:map.bounds});
   const nav = createNav({space,bounds:map.bounds,groundY:map.groundY,loaded:map.loaded});
   map.bind({
