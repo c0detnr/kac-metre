@@ -135,21 +135,25 @@ function drift(scene) {
   const tint = new THREE.Color();
   for(let i=0;i<68;i++) leaves.setColorAt(i,tint.set([0x644427,0x797137,0x9b633b,0x827050][i%4]));
   for(let i=0;i<28;i++) scraps.setColorAt(i,tint.set(i%2 ? 0x494541 : 0x322c25));
-  const batches=[flakes,leaves,scraps];
+  // Sokağa saçılmış evrak: yavaş süzülür, yere yakın takla atar.
+  const sheet = new THREE.PlaneGeometry(.21,.29,1,2); sheet.attributes.position.setZ(2,.03); sheet.attributes.position.setZ(3,.03); sheet.computeVertexNormals();
+  const papers = new THREE.InstancedMesh(sheet,leaves.material,18);
+  for(let i=0;i<18;i++) papers.setColorAt(i,tint.set([0x8f8b80,0x7c776a,0x9a968c][i%3]));
+  const batches=[flakes,leaves,scraps,papers];
   scene.add(...batches);
   for (const mesh of batches) mesh.frustumCulled=false;
   const seeds = Array.from({length:1100},()=> [rand(0,32),rand(0,14),rand(0,23),rand(.6,1.5)]);
   // Serbest kipte kutu bakışın önünde gezer, taneler dünyada durur; yoksa dönünce kar da ekranla sürüklenir.
   const wrap = (v,center,size)=>center+THREE.MathUtils.euclideanModulo(v-center+size/2,size)-size/2;
-  return (t,me,{snow,gust,ash=0})=>{
+  return (t,me,{snow,gust,ash=0,paper=0})=>{
     const x=me.x, free=me.yaw!==undefined, cx=x+10*Math.sin(me.yaw??0), cz=(me.z??0)-10*Math.cos(me.yaw??0);
     flakes.material.color.set(0xbecbd0).lerp(tint.set(0x847869),ash*(1-snow));
     for(const mesh of batches) {
-      const ice=mesh===flakes;
-      mesh.count=Math.round((ice ? Math.max(snow,ash*.19) : gust)*mesh.instanceMatrix.count);
+      const ice=mesh===flakes, page=mesh===papers;
+      mesh.count=Math.round((ice ? Math.max(snow,ash*.19) : page ? paper : gust)*mesh.instanceMatrix.count);
       for(let i=0;i<mesh.count;i++) {
-        const [a,b,c,s]=seeds[mesh===scraps ? i+68 : i], k=t*s;
-        const dy = ice ? 13-(b+k)%14 : (mesh===scraps ? .52 : 1) * (1.2+.34*b+Math.sin(k*3+a));
+        const [a,b,c,s]=seeds[mesh===scraps ? i+68 : page ? i+96 : i], k=t*s*(page ? .3 : 1);
+        const dy = ice ? 13-(b+k)%14 : page ? .15+(.12*b+.4)*Math.abs(Math.sin(k*1.3+a)) : (mesh===scraps ? .52 : 1) * (1.2+.34*b+Math.sin(k*3+a));
         if(free) obj.position.set(wrap(a+k*(ice ? .7 : 9),cx,32),me.y+dy,wrap(c+.45*Math.sin(k+a),cz,32));
         else obj.position.set(x+(a+k*(ice ? .7 : 9))%32-16,dy,1-c+.45*Math.sin(k+a));
         obj.rotation.set(k*4,k*1.7,a+k);

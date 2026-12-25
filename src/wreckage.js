@@ -25,6 +25,10 @@ export const PIECES = {
   hedgehog: slab(.8, .8, 1.1), drum: slab(.6, .6, .88), crate: slab(1, .6, .84, 'wood'), barrel: slab(.6, .6, .9),
   booth: { w: 2.3, d: 2.1, solids: [[0,-1,1.15,.06,2.3,'metal'], [-1.1,0,.06,1.05,2.3,'metal'], [1.1,-.45,.06,.6,2.3,'metal']] },
   boom: { w: .5, d: .5, solids: [[0,0,.17,.17,1.1,'metal',true]] },
+  // Meydan eşyası: yerini cityplan.js `furnish` söyler
+  rails: { w: 8, d: 2.4, solids: [] }, wagon: wreck(8.8, 2.7, 3.3), tipcar: { ...slab(8.8, 3.1, 2.5), cover: true }, bus: wreck(8.9, 2.5, 2.9), tank_farm: wreck(6, 6, 6.6),
+  statue: { ...slab(4.6, 4.6, 1.1, 'concrete'), cover: true }, crates: { ...slab(2.2, 1.7, 1.5, 'wood'), cover: true },
+  canopy: { w: 9, d: 3.4, solids: [-3.8,0,3.8].map(u => [u,0,.13,.13,3.4,'metal',true]) },
   aid: { w: 4.6, d: 2.1, solids: [...[-1,1].flatMap(u => [-1,1].map(v => [u*2.2,v*.95,.06,.06,2.1,'wood',true])), [1.55,.45,.55,.3,.8,'wood']] },
 };
 const PROPS = new Set(['crate', 'barrel']);
@@ -109,12 +113,15 @@ function layout(city, seed) {
     if (!items.some(o => boxDistance(o,x,z) < r*.45)) scars.push({ x, z, r });
   };
   const burn = (o, size = 1, y = .6) => o && burns.push({ x:o.x, z:o.z, size, y });
-  const far = (x, z, r, name) => scenes.every(s => (name && s.name !== name) || Math.hypot(s.x-x, s.z-z) > r);
+  const { scenes: often, traces } = city.character;
+  const far = (x, z, r, name) => name && often[name]===0 ? false : scenes.every(s => (name && s.name !== name) || Math.hypot(s.x-x, s.z-z) > r/(often[name] ?? 1));
   const tell = (name, p) => scenes.push({ name, x:p.x, z:p.z });
   // Başlangıca yakın sokak önce dağıtılır: oyuncu olayların çoğuyla ilk dakikada karşılaşır.
   const reach = line => Math.min(...line.map(p => Math.hypot(p.x-city.start.x, p.z-city.start.z)));
   const whole = streets.filter(Boolean).map(line => line.filter(Boolean)).map(line => [reach(line),line]).sort((a,b) => a[0]-b[0]).map(a => a[1]);
   const open = (x, z, r) => burns.every(b => Math.hypot(b.x-x, b.z-z) > r);
+
+  for (const { kind, x, z, rot, ...more } of city.props) put(kind, x, z, rot, more);
 
   // --- 1. Köprüye varamadan pusuya düşen konvoy: öncü tank köprü ağzında vuruldu, arkası sıkışıp kaldı.
   function convoy(line, n) {
@@ -133,14 +140,14 @@ function layout(city, seed) {
     return true;
   }
   const avenue = whole.find(line => line.some(p => Math.hypot(p.x-city.start.x, p.z-city.start.z) < .1));
-  convoy(avenue, avenue.findIndex(p => Math.hypot(p.x-city.start.x, p.z-city.start.z) < .1));
-  for (const line of whole) if (line.length>38 && line[0].w>3.4 && scenes.filter(s=>s.name==='convoy').length<3) for (let n=3; n<line.length-17; n+=5)
+  if (often.convoy !== 0) convoy(avenue, avenue.findIndex(p => Math.hypot(p.x-city.start.x, p.z-city.start.z) < .1));
+  for (const line of whole) if (often.convoy !== 0 && line.length>38 && line[0].w>3.4 && scenes.filter(s=>s.name==='convoy').length<3) for (let n=3; n<line.length-17; n+=5)
     if (far(line[n+8].x, line[n+8].z, 80) && convoy(line,n)) break;
 
   // --- 2. Kavşakta mühimmatı patlayan tank: kule öteye uçmuş, çevresi çukur.
   for (const line of whole) for (const end of [0, line.length-1]) {
     const p = line[end], way = end ? -1 : 1;
-    if (!far(p.x,p.z,62) || scenes.filter(s=>s.name==='tank').length>5) continue;
+    if (!far(p.x,p.z,62) || !far(p.x,p.z,62,'tank') || scenes.filter(s=>s.name==='tank').length>5) continue;
     for (let k=0; k<14; k++) {
       const s = side(), m = way*between(4,11), hull = lay(line,end,'hull',m,s*(p.w-between(.6,1.4)),way>0 ? between(-.35,.35) : Math.PI+between(-.35,.35));
       if (!hull) continue;
@@ -222,7 +229,7 @@ function layout(city, seed) {
       if (p.cover <= REACH) return;
       s = -s;
       for (let k=0; k<TRACES.length*2; k++) {
-        const pickOne = k<4 ? Math.floor(rand()*TRACES.length) : k%TRACES.length;
+        const pickOne = k<4 ? any(traces) : k%TRACES.length;
         if (k<4 && pickOne===last) continue;
         if (TRACES[pickOne](line,n,k%2?-s:s,p.w)) { last = pickOne; break; }
       }
@@ -318,6 +325,43 @@ export function wreckKit() {
     for (let a=0; a<3; a++) s.box(.13,1.72,.13,shade(RUST,.6),0,.55,0,.86,a*2.1);
     main.hedgehog = geo(s);
   }
+  {
+    // Ray, vagon, tank, peron sundurması, kaidesinde yarısı kalmış anıt, sandık yığını
+    const r = soup();
+    for (const v of [-.76,.76]) r.box(8.02,.14,.11,STEEL,0,.12,v);
+    for (let u=-3.6; u<4; u+=.8) r.box(.24,.1,2.4,TIMBER,u,.03,0);
+    main.rails = geo(r);
+    const w = soup(), skin = [.1,.052,.036,.3], rib = shade(STEEL,.45);
+    w.box(8.6,2.35,2.5,skin,0,2.1,0).box(8.8,.16,2.7,SOOT,0,3.32,0).box(8.7,.2,2.2,SOOT,0,.85,0);
+    for (let u=-4; u<=4; u+=1) for (const v of [-1.28,1.28]) if (Math.abs(u)>.6) w.box(.1,2.35,.08,rib,u,2.1,v);
+    for (const v of [-1.3,1.3]) w.box(1.7,2.1,.05,v>0?BLACK:shade(RUST,.7),0,2.05,v);
+    for (const u of [-2.9,2.9]) { w.box(2.3,.4,1.7,SOOT,u,.6,0); for (const a of [-.75,.75]) for (const v of [-.8,.8]) w.add(new THREE.CylinderGeometry(.42,.42,.14,9), pose(u+a,.45,v,Math.PI/2), BLACK); }
+    main.wagon = geo(w);
+    main.tipcar = geo(soup().add(main.wagon, pose(0,1.25,1.7,-Math.PI/2+.12), color));
+    const t = soup(), paint = [.13,.13,.12,.35];
+    t.add(new THREE.CylinderGeometry(2.8,2.8,6,16,1,true), pose(0,3,0), paint).add(new THREE.ConeGeometry(2.85,.6,16,1,true), pose(0,6.3,0), shade(paint,.7));
+    for (const y of [.2,2.1,4,5.9]) t.add(new THREE.CylinderGeometry(2.85,2.85,.12,16,1,true), pose(0,y,0), RUST);
+    for (let n=0; n<5; n++) t.box(1.15,1.2,.05,shade(SOOT,1.2),2.78*Math.sin(n*.42),3.2+.5*Math.sin(n*2.2),2.78*Math.cos(n*.42),0,n*.42); // yanık leke
+    for (const v of [-.25,.25]) t.box(.05,6.2,.05,STEEL,2.95,3.1,v);
+    for (let y=.4; y<6; y+=.45) t.box(.04,.04,.5,STEEL,2.95,y,0);
+    main.tank_farm = geo(t);
+    const c = soup();
+    for (const u of [-3.8,0,3.8]) c.box(.2,3.4,.2,STEEL,u,1.7,0).box(.12,.12,3,STEEL,u,3.3,0);
+    main.canopy = geo(c.box(5.2,.1,3.5,shade(RUST,.8),-1.9,3.45,0,.05).box(3.4,.1,3.4,shade(STEEL,.5),2.6,3.1,.2,.2,0,-.16));
+    const m = soup(), bronze = [.05,.068,.058,.45];
+    m.box(4.6,.35,4.6,shade(CONCRETE,.8),0,.17,0).box(3.5,.4,3.5,CONCRETE,0,.5,0).box(1.9,2.6,1.9,shade(ASH,.9),0,1.9,0).box(2.2,.22,2.2,CONCRETE,0,3.25,0);
+    for (const u of [-.27,.27]) m.box(.32,1.35,.4,bronze,u,4,0,u*.4); // gövdesi kopmuş asker
+    m.box(.95,.5,.6,bronze,0,4.8,0,.1,0,.12).box(.75,1.5,.55,bronze,2.9,.3,1.6,1.45,.5,.2).add(new THREE.IcosahedronGeometry(.27,1), pose(3.7,.25,2.3), bronze);
+    main.statue = geo(m);
+    const b = soup(), coat = [.13,.115,.075,.4];
+    b.box(8.7,.95,2.4,coat,0,1,0).box(8.72,.16,2.44,[.1,.035,.026,.4],0,1.25,0).box(8.7,.42,2.4,coat,0,2.6,0).box(8.5,.95,2.2,BLACK,0,2,0);
+    for (let u=-4.3; u<4.4; u+=1.43) for (const v of [-1.17,1.17]) b.box(.16,1,.09,coat,u,2,v);
+    for (const u of [2.8,-2.6]) for (const v of [-1.1,1.1]) b.add(new THREE.CylinderGeometry(.47,.47,.28,10), pose(u,.45,v,Math.PI/2), BLACK);
+    main.bus = geo(b.box(1.1,1.9,.06,shade(coat,.5),3.4,1.5,1.22,0,.35).box(1.6,.32,.9,CRATE,-1,2.98,.2).box(1.1,.3,.7,shade(TIMBER,1.4),1.3,2.96,-.3)); // tavanda bavullar
+    const x = soup();
+    for (const [u,y,v,k,a] of [[-.55,.4,0,.8,.05],[.5,.4,.1,.8,-.08],[-.1,1.15,0,.7,.3]]) { x.box(k*1.25,k,k*1.25,CRATE,u,y,v,0,a); for (const e of [-.3,.3]) x.box(k*1.3,.07,k*1.3,shade(CRATE,.6),u,y+e*k,v,0,a); }
+    main.crates = geo(x);
+  }
   main.drum = geo(soup().add(new THREE.CylinderGeometry(.3,.3,.86,10,1,true), pose(0,.43,0), RUST).add(new THREE.CircleGeometry(.29,10).rotateX(-Math.PI/2), pose(0,.7,0), [.02,.018,.017,1.6]));
   {
     // Sac kulübe, içeride tabure
@@ -381,7 +425,7 @@ export function buildWreckage(t, palette, { main, fine, smoke, flames, stains, w
     const lift = kind==='roof' ? 1.12 : kind==='tipped' ? 1.2 : kind==='crushed' ? -.1 : 0;
     main.add(models[kind], pose(x, y+lift, z, kind==='roof' ? Math.PI : kind==='tipped' ? Math.PI/2 : 0, rot, kind==='crushed' ? .05 : 0));
     if (kit.near[kind]) fine.add(kit.near[kind], pose(x,y,z,0,rot));
-    if (o.w > 4 && kind!=='aid') { litter(8); if (kind==='hull' || kind==='tank' || kind==='truck' || kind==='roof') stain(o, o.w*1.5, o.d*2.2); }
+    if (o.w > 4 && !['aid','rails','canopy','bus'].includes(kind)) { litter(8); if (kind==='hull' || kind==='tank' || kind==='truck' || kind==='roof') stain(o, o.w*1.5, o.d*2.2); }
     if (kind==='hull') litter(14,.55,4.5);
     if (kind==='turret') stain(o,4,3.4);
     if (kind==='bags' || kind==='barrier' || kind==='blocks' || kind==='junk') litter(5,.26,.7);

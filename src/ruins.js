@@ -1,6 +1,6 @@
 // Ternograd ve sonsuz dünyanın ortak duvar, enkaz, bitki ve malzemeleri.
 import * as THREE from 'three';
-import { noiseTexture } from './shaders.js';
+import { mood, noiseTexture } from './shaders.js';
 
 export const TAU = Math.PI * 2, PI = Math.PI;
 const { lerp, clamp } = THREE.MathUtils;
@@ -352,7 +352,7 @@ export const WORLD_NORMAL = 'inverseTransformDirection(normal, viewMatrix)';
 
 /** Bina, enkaz ve molozun tek malzemesi: kir, akıntı izi, dökülen sıvanın altında tuğla, kor. */
 export function hardMaterial(uTime, uFires) {
-  return extend(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), { uTime, uNoise: { value: noiseTexture }, uFires }, `uniform sampler2D uNoise;\nuniform float uTime;\n${FIRELIGHT}`, {
+  return extend(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }), { uTime, uNoise: { value: noiseTexture }, uFires, uLamp: mood.uLamp }, `uniform sampler2D uNoise;\nuniform float uTime, uLamp;\n${FIRELIGHT}`, {
     roughnessmap_fragment: /* glsl */`
       vec3 gp = vFogWorld;
       vec3 flatN = inverseTransformDirection(normalize(vNormal), viewMatrix); // türevden gelen normal uzak koordinatta tuğlayı titretir
@@ -391,7 +391,13 @@ export function hardMaterial(uTime, uFires) {
     lights_fragment_begin: 'material.specularF90 = mix(0.15, 0.4, gloss);', // arkadan gelen ay isi griye boyamasın
     emissivemap_fragment: /* glsl */`
       float lamp = step(1.01, vColor.a) * step(vColor.a, 1.2); // perdenin ardındaki sönük, sakin ışık
-      float hot = (1.0 - lamp) * max(vColor.a - 1.0, 0.0) * smoothstep(0.42, 0.60, dirtB.r + 0.06 * sin(uTime * 1.7 + gp.x * 3.0));
+      // Sokak lambası: gündüz sönük cam, gece göz kırpan ampul
+      float bulb = lamp * step(1.15, vColor.a), own = gp.x * 0.13 + gp.z * 0.09;
+      float alive = smoothstep(-0.5, -0.3, 0.8 * sin(own * 7.0) + sin(uTime * 0.7 + own * 9.0) * 0.6 + 0.6 * sin(uTime * 19.0 + own * 5.0) * sin(uTime * 1.9 + own * 3.0));
+      diffuseColor.rgb *= 1.0 - 0.7 * bulb * (1.0 - uLamp);
+      lamp -= bulb;
+      totalEmissiveRadiance += bulb * uLamp * alive * vec3(1.5, 0.78, 0.30);
+      float hot = (1.0 - lamp - bulb) * max(vColor.a - 1.0, 0.0) * smoothstep(0.42, 0.60, dirtB.r + 0.06 * sin(uTime * 1.7 + gp.x * 3.0));
       totalEmissiveRadiance += lamp * vec3(0.060, 0.026, 0.008) * (0.6 + dirtA.r) * (0.92 + 0.08 * sin(uTime * 5.3) * sin(uTime * 2.1)) + hot * vec3(1.5, 0.26, 0.03) + firelight(vFogWorld, ${WORLD_NORMAL}) * (diffuseColor.rgb + 0.004) * vec3(5.0, 1.75, 0.42);`,
   });
 }

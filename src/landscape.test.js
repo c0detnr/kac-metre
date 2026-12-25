@@ -91,7 +91,7 @@ test('binalar birbirine, yola ve nehre girmez',()=>{
   for(const seed of [0,42,123,937,2024]) {
     const world=geography(seed), city=world.cityOf(world.urban(0,0));
     for(const [n,s] of city.sites.entries()) {
-      assert.ok(city.inTown(s.x,s.z));
+      assert.equal(city.inTown(s.x,s.z),!s.edge); // dış mahalle evleri çevre sokağının ötesinde
       for(const o of city.sites.slice(n+1)) if(Math.hypot(o.x-s.x,o.z-s.z)<23) assert.ok(!overlap(s,o));
       for(let u=-.5;u<=.5;u+=.1) for(let v=-.5;v<=.5;v+=.25) {
         const [x,z]=place(s,s.w*u,s.d*v);

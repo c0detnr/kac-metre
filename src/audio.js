@@ -237,6 +237,7 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
   let hurt = 0, deaf = 0, lastMuffle = -1, breathLevel = 0, lastBreath = -1, heartT = 0, ringVoice = null, track = null;
   let weather = 'rain', fireLevel = 0, piloted = false, windT = 0, quiet = 0, voicesT = rnd(14, 34), groanT = 0;
   let indoor = false, shelter = 0, dripT = 0, deafFor = 0; // çatı altı; sağırlığın azalmadan sürdüğü süre
+  let street = 0, creakT = rnd(9, 20); // street: sokak duvarlarının geri verdiği pay
   let localWind = 1, reflection = 1, lastMill = -1, lastWater = -1;
 
   const ready = (shared ??= loadBank()).then(b => { bank = b; startLoops(); });
@@ -432,6 +433,7 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
       loops.wind?.gain.setTargetAtTime(((storm ? .13 : .022) + .15 * gust)*localWind, now, windT / 3);
       loops.wire?.gain.setTargetAtTime((storm ? .09 : .024) * (.2 + gust), now, windT / 3);
     }
+    if (street > .1 && (creakT -= dt) <= 0) { creak(); creakT = rnd(14, 38); }
     quiet -= dt; groanT -= dt;
     if ((voicesT -= dt) <= 0 && quiet <= 0) {
       play('shouts', { x: rnd(-42,42), z: -58, gain: .31, lp: 1150, rate: rnd(.85,1.04), send: .32, prio: 0 });
@@ -441,6 +443,9 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
 
   const GUNS = { aug: [1.05, 0.14], sniper: [1.45, 0.3], mg: [1.15, 0.16], shotgun: [1.3, 0.22], launcher: [1.2, 0.2] }; // [kazanç, yankı]
   function shot(who, x = 0, z = 0, weapon = 'm416') {
+    // Dar sokakta karşı cephe atışı kısa bir gecikmeyle, boğuk geri verir.
+    if (street > .1 && !indoor && Math.hypot(x, z) < 45)
+      play(who === 'player' && !GUNS[weapon] ? 'shot_player' : GUNS[weapon] ? `shot_${weapon}` : 'shot_enemy', { x: x + rnd(-14, 14), z: z + rnd(-14, 14), gain: .22 * street, lp: 1500, rate: rnd(.86, .94), ref: 28, delay: rnd(.15, .34), send: .3, prio: 0 });
     if (GUNS[weapon]) {
       const [gain, send] = GUNS[weapon];
       play(`shot_${weapon}`, { x, z, gain: gain * rnd(0.92, 1.06), rate: rnd(0.95, 1.05), ref: 28, send, prio: 3 });
@@ -469,6 +474,18 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
       addSource(v, o);
       o.stop(v.t0 + 0.25);
     }
+  }
+
+  /** Uzakta rüzgârla dönen sac ya da kopuk kiriş: tutuk, iniltili sürtünme. */
+  function creak() {
+    const v = open({ x: rnd(-40, 40), z: rnd(-40, 40), gain: .16 * street, lp: 1500, send: .7, prio: 0 });
+    if (!v) return;
+    const length = rnd(1.1, 2.4), o = ctx.createOscillator(), band = ctx.createBiquadFilter(), g = v.gain.gain, base = rnd(150, 290);
+    o.type = 'sawtooth'; band.type = 'bandpass'; band.frequency.value = base * 3.1; band.Q.value = 7;
+    o.frequency.setValueCurveAtTime(Float32Array.from({ length: 24 }, (_, n) => base * (1 + .16 * Math.sin(n * .41) + rnd(-.035, .035))), v.t0, length);
+    g.setValueCurveAtTime(Float32Array.from({ length: 40 }, (_, n) => v.g * Math.sin(Math.PI * n / 39) * rnd(.25, 1)), v.t0, length);
+    o.connect(band).connect(v.input);
+    v.nodes.push(band); addSource(v, o); o.stop(v.t0 + length);
   }
 
   function thunder() { play('thunder', { gain: rnd(0.35, 0.8), pan: rnd(-0.6, 0.6), rate: rnd(0.85, 1.05), delay: rnd(0.2, 1.5), send: 0.1, prio: 2 }); }
@@ -619,7 +636,8 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
       else unlock();
     },
     hush(seconds) { quiet = seconds; },
-    setRegion({wind,echo,mill,water}) {
+    setRegion({wind,echo,mill,water,town=0}) {
+      street = town * echo;
       localWind = wind;
       reflection = .56 + echo * (indoor ? 1.15 : .85);
       if (!ambient || !loops) return;

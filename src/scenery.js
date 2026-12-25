@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { groundMaterial } from './bridge.js';
 import { addBlock, addWalls, cityKit } from './city.js';
 import { boxDistance, place } from './cityplan.js';
+import { HALF } from './geography.js';
 import { buildRiver } from './river.js';
 import { buildStreets } from './streets.js';
 import { grimy, noiseTexture } from './shaders.js';
@@ -40,7 +41,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
   const solids = t.solids = [], roofs = t.roofs = [], covers = t.covers = [];
   t.posts = {ally:[],enemy:[]}; t.props = [];
   const main = new Soup(), fine = new Soup(), smoke = [], grass = [], stains = [], flames = [], drapes = new Soup(), distant = new Soup();
-  t.buildings=[]; t.fires=[];
+  t.buildings=[]; t.fires=[]; t.lamps=[];
   const detail = t.detail = new THREE.Group(); t.group.add(detail);
   // Dünya koordinatları yalnız fizik içindir. GPU'ya parça merkezine göre küçük sayılar gider.
   function put(geo,x,y,z,w,h,d,color,rot=0,rx=0,rz=0,soup=main) {
@@ -269,10 +270,23 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     }
   }
   // Dalları kopmuş, yer yer iğneleri kalmış gövdeler. Konik gövde boyunca dal boyu kısalır.
-  const attempts = t.city ? (t.fringe?16:0) : type==='pine'?94:type==='town'?3:type==='farm'?7:2;
+  // Bahçe çiti: evin arkasını ve yanlarını çevirir, önü ve yıkık gözleri açık. Kalas parçadan taşmaz.
+  for (const s of [...sites,...t.around]) if (s.garden) {
+    const w=s.w/2+3.2, back=-s.d/2-7.5, tone=pick([TIMBER,TIMBER,shade(STEEL,.6),[.09,.1,.085,.1]]);
+    const line=[...[-1,1].flatMap(k=>Array.from({length:5},(_,n)=>[k*w,back+1+2*n,1])), ...Array.from({length:Math.floor(w)},(_,n)=>[-w+1+2*n*(w-1)/(Math.floor(w)-1),back,0])];
+    for (const [u,v,turn] of line) {
+      const [x,z]=place(s,u,v), rot=s.rot+turn*Math.PI/2;
+      if (Math.max(Math.abs(x-cx),Math.abs(z-cz))>HALF || rnd()<.24 || t.surface(x,z).road<2.6 || blocked(x,z,1.05)) continue;
+      const y=yAt(x,z), lean=jit(.09);
+      box(x,y+.5,z,2.02,.09,.05,shade(tone,.8),rot,lean); box(x,y+.95,z,2.02,.09,.05,shade(tone,.8),rot,lean);
+      for (let n=-3;n<=3;n++) if (rnd()<.88) { const [a,b]=place({x,z,rot},n*.29,.05); box(a,y+.62,b,.2,1.2+jit(.09),.035,shade(tone,range(.75,1.35)),rot,lean,jit(.05),fine); }
+      solids.push({x,z,hw:1,hd:.07,rot,y0:y-.3,y1:y+1.15,material:'wood'});
+    }
+  }
+  const planted = t.trees ?? [], attempts = planted.length + (t.city ? (t.fringe?({pine:46,town:12,farm:12}[t.verge]??16):0) : type==='pine'?94:type==='town'?3:type==='farm'?7:2);
   for (let i=0;i<attempts;i++) {
-    const x=cx+jit(31), z=cz+jit(31);
-    if (!clear(x,z,1.3)) continue;
+    const own=planted[i], x=own ? own.x : cx+jit(31), z=own ? own.z : cz+jit(31);
+    if (own ? blocked(x,z,.8) : !clear(x,z,1.3)) continue;
     const h=range(5.6,14), y=yAt(x,z), r=range(.19,.39), lean=jit(.095), green=rnd()<(type==='pine' ? .16 : .48);
     const bark=shade(SOOT,range(.55,1.85));
     put(trunk,x+h*lean/2,y+h/2-.2,z,r,h+.5,r,bark,0,0,-lean);
@@ -325,7 +339,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     const s=t.surface(x,z);
     if(s.road<.6 || s.pad>.1 || s.cut>.02 || s.h<WATER || (track!==null && Math.abs(x-track)<1.8)) continue;
     if(t.city && i%6 && t.paving(x,z)[2]>.6) continue; // plaka arasında seyrek ot
-    const reed=s.bank>.08, wheat=type==='farm' && Math.sin((x+z*.24)*.53)>-.57;
+    const reed=s.bank>.08, wheat=(type==='farm' || t.verge==='farm' && t.fringe && t.paving(x,z)[2]<.08) && Math.sin((x+z*.24)*.53)>-.57;
     const h=range(.6,1.35)*(reed?1.52:wheat?1.25:.68);
     grass.push({x:x-cx,y:yAt(x,z)-.05,z:z-cz,h,tint:shade(wheat?[.21,.143,.04]:reed?[.094,.092,.04]:[.058,.054,.027],range(.58,1.33))});
   }

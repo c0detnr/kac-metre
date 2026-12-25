@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { cell, DECK, geography, HALF, key, SIZE } from './geography.js';
 import { boxDistance } from './cityplan.js';
 import { buildScenery, createPalette } from './scenery.js';
+import { mood } from './shaders.js';
 import { wreckPlan } from './wreckage.js';
 
 const N = SIZE + 1, STRIDE = N + 2, WATER = -.42, BUILT = 44;
@@ -46,7 +47,7 @@ export function terrain(plan, holes = []) {
     if (i<0 || i>=N || j<0 || j>=N) continue;
     const a = j*N+i;
     positions[a*3] = i-HALF; positions[a*3+1] = y; positions[a*3+2] = j-HALF;
-    paint[a*3] = Math.min(1, s.pad*.32 + s.cut*.7 + (s.town ?? 0)*.3);
+    paint[a*3] = Math.min(1, s.pad*.32 + s.cut*.7 + (s.town ?? 0)*.3 + s.dirt*.55); // toz .5'i geçince asfalt toprak yola döner
     paint[a*3+1] = Math.min(1, Math.max(0,(s.road+4)/8,(s.h-y)*2.6)); // çukurda asfaltın altındaki toprak görünür
     paint[a*3+2] = s.bank;
     street?.set(plan.paving(x,z), a*4);
@@ -156,6 +157,8 @@ export function createLandscape(scene, seed, palette = createPalette()) {
         if(n<palette.fires.value.length) palette.fires.value[n++].set(f.x,f.y,f.z,.95);
       }
     }
+    if (palette.fires && mood.uLamp.value>.1) for (const t of chunks.values()) if (distance(t,x,z)<14) for (const l of t.lamps)
+      if (n<palette.fires.value.length) palette.fires.value[n++].set(l.x,l.y,l.z,4*mood.uLamp.value); // yangından artan yer sokak lambasının
     if (palette.fires) while(n<palette.fires.value.length) palette.fires.value[n++].w=0;
   }
   function rebuild(t) {

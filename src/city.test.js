@@ -6,7 +6,7 @@ import { boxDistance, place } from './cityplan.js';
 import { createSpace } from './body.js';
 
 const kit=cityKit(), open={x0:-Infinity,x1:Infinity,z0:-Infinity,z1:Infinity};
-const size=style=>style>3 ? {w:14,d:7} : {w:20,d:style===3?15:9};
+const size=style=>style===4 || style===5 ? {w:14,d:7} : {w:20,d:style===3 || style>5?15:9};
 /** Bir binayı dönük ve kaydırılmış olarak yerine koyar. */
 function put(style,n,rot=.7) {
   const s={style,n,x:12,z:-9,y:2,rot,...size(style)}, t={x:12,z:-9,solids:[],roofs:[],surface:x=>({road:x})};
