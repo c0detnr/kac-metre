@@ -202,7 +202,7 @@ export function cityPlan({ i0, i1, j0, j1, river, hub, seed }, { noise, level, c
     return true;
   }
   function build(x, z, rot, style, y) {
-    const yard = style > 3, s = { kind:yard?'yard':'block', style, x, z, w:yard?14:20, d:yard?7:9, rot, open:true, y, variant:rnd() };
+    const yard = style > 3, s = { kind:yard?'yard':'block', style, x, z, w:yard?14:20, d:yard?7:style===3?15:9, rot, open:true, y, variant:rnd(), n:sites.filter(o=>o.style===style).length };
     if (!fits(s)) return null;
     sites.push(s); store('sites', s, x, z, x, z, 15);
     return s;
@@ -234,7 +234,7 @@ export function cityPlan({ i0, i1, j0, j1, river, hub, seed }, { noise, level, c
         const [x,z] = at(s+half), [px,pz] = at(s+half-1), [qx,qz] = at(s+half+1), l = Math.hypot(qx-px,qz-pz);
         let nx = -(qz-pz)/l, nz = (qx-px)/l;
         if ((cx-x)*nx + (cz-z)*nz < 0) { nx = -nx; nz = -nz; }
-        const off = block.widths[k] + PAVEMENT + (style>3 ? 3.5 : 4.5);
+        const off = block.widths[k] + PAVEMENT + (style>3 ? 3.5 : style===3 ? 7.5 : 4.5);
         if (build(x+nx*off, z+nz*off, Math.atan2(-nx,-nz), style, y)) {
           last = style; s += 2*half + (rnd()<.7 ? .5 : range(3,6));
         } else s += 2;

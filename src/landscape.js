@@ -3,7 +3,7 @@ import { cell, geography, HALF, key, SIZE } from './geography.js';
 import { boxDistance } from './cityplan.js';
 import { buildScenery, createPalette } from './scenery.js';
 
-const N = SIZE + 1, STRIDE = N + 2, WATER = -.42, DECK = .16;
+const N = SIZE + 1, STRIDE = N + 2, WATER = -.42, DECK = .16, BUILT = 44;
 const square = x => x*x;
 const distance = (t,x,z) => Math.hypot(Math.max(0, Math.abs(t.x-x)-HALF), Math.max(0, Math.abs(t.z-z)-HALF));
 
@@ -143,7 +143,8 @@ export function createLandscape(scene, seed, palette = createPalette()) {
       t.land.geo.setIndex(d<48 ? nearIndex : farIndex);
       t.detail.visible = d<36;
       t.main.castShadow = d<25;
-      for (const mesh of t.buildings) mesh.castShadow = d<25;
+      for (const mesh of t.buildings) { mesh.visible = d<BUILT; mesh.castShadow = d<25; }
+      if (t.far) t.far.visible = d>=BUILT; // uzakta parçanın bütün binaları tek sade ağ
       if (d<38 && palette.fires) for(const f of t.fires) {
         if(n<palette.fires.value.length) palette.fires.value[n++].set(f.x,f.y,f.z,.95);
       }

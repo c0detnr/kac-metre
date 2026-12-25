@@ -36,7 +36,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
   const {x:cx,z:cz,sites,type,land,track,crossing:c} = t, yAt = land.groundY;
   const solids = t.solids = [], roofs = t.roofs = [], covers = t.covers = [];
   t.posts = {ally:[],enemy:[]}; t.props = [];
-  const main = new Soup(), fine = new Soup(), smoke = [], grass = [], stains = [], flames = [];
+  const main = new Soup(), fine = new Soup(), smoke = [], grass = [], stains = [], flames = [], drapes = new Soup(), distant = new Soup();
   t.buildings=[]; t.fires=[];
   const detail = t.detail = new THREE.Group(); t.group.add(detail);
   // Dünya koordinatları yalnız fizik içindir. GPU'ya parça merkezine göre küçük sayılar gider.
@@ -55,7 +55,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     return y+h;
   }
   function building(s) {
-    if (s.style!==undefined) { addBlock(t,s,palette,stains); return; }
+    if (s.style!==undefined) { addBlock(t,s,palette,{stains,drapes,distant}); return; }
     const {x,y,z,w,d,kind,variant} = s, big = kind==='works', barn = kind==='barn', station = kind==='station';
     const h = big ? 5.8 : barn ? 4.6 : station ? 3.9 : 2.95+variant*.8;
     const coat = big ? faded : barn ? RUST : [...pick([[.23,.2,.15],[.13,.16,.155],[.18,.125,.092],[.19,.18,.165]]),-.2-variant*.75];
@@ -119,8 +119,8 @@ export function buildScenery(t,palette,{WATER,DECK}) {
   /** Nokta bir katının r kadar yakınında mı? */
   const blocked = (x,z,r) => solids.some(o => boxDistance({x:o.x,z:o.z,rot:o.rot,w:2*o.hw,d:2*o.hd},x,z)<r);
   if (t.city) {
-    const ground=(x,z)=>yAt(x+cx,z+cz), wires=[], drapes=new Soup(), poles=[];
-    const doors=roofs.flatMap(s=>s.style===undefined ? [] : [-1,1].map(k=>place(s,0,k*(s.d/2+1))));
+    const ground=(x,z)=>yAt(x+cx,z+cz), wires=[], poles=[];
+    const doors=[...sites,...t.around].flatMap(s=>s.style===undefined ? [] : [-1,1].map(k=>place(s,0,k*(s.d/2+1))));
     // Sokak eşyası bina kapılarını ve parça sınırını açık bırakır.
     const open=(x,z,r)=>Math.max(Math.abs(x-cx),Math.abs(z-cz))<31-r && !blocked(x,z,r) && !doors.some(([a,b])=>Math.hypot(a-x,b-z)<r+.7);
     const beside=(p,off)=>[p.x-p.tz*off,p.z+p.tx*off];
@@ -145,27 +145,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
     }
     for (const s of sites) {
       if (s.kind!=='block') continue;
-      if (s.style===2) {
-        // Eski eczanenin söndürülmüş tabelası
-        const green=[.033,.123,.093,.56], [x,z]=place(s,5.5,5.21);
-        box(x,s.y+3.76,z,.09,1.36,1.36,green,s.rot);
-        box(x,s.y+3.76,z,.12,.28,1.03,WHITE,s.rot);
-        box(x,s.y+3.76,z,.12,1.03,.28,WHITE,s.rot);
-      }
-      // Pencerelerden sarkan perdeler ve cepheden en yakın direğe inen tel
-      for (let n=0;n<2;n++) {
-        const [x,z]=place(s,(n?1:-1)*2.75,4.77), y=s.y+5.16;
-        const w=range(.57,1.15), h=range(1.4,2.48), tone=pick([[.17,.16,.137],[.072,.055,.039],[.076,.091,.088]]);
-        const cloth=new THREE.PlaneGeometry(w,h,4,4), p=cloth.attributes.position, colors=[];
-        for(let k=0;k<p.count;k++) {
-          const u=k%5, v=Math.floor(k/5)/4;
-          p.setXYZ(k,p.getX(k),-v*h+jit(.035),.07*Math.sin(u*2)+v*v*.23);
-          colors.push(...tone.map(a=>a*(.85+.15*Math.sin(2*u))),v*v);
-        }
-        cloth.setAttribute('color',new THREE.Float32BufferAttribute(colors,4));
-        drapes.add(cloth,pose(x-cx,y,z-cz,0,s.rot));
-      }
-      const [x,z]=place(s,0,4.6), q=poles.find(q=>boxDistance({...s,d:s.d+22},q.x,q.z)<0 && Math.hypot(q.x-x,q.z-z)<18);
+      const [x,z]=place(s,0,s.d/2+.1), q=poles.find(q=>boxDistance({...s,d:s.d+22},q.x,q.z)<0 && Math.hypot(q.x-x,q.z-z)<18);
       if (q) for(let n=0;n<9;n++) for(const u of [n/9,(n+1)/9])
         wires.push(x+(q.x-x)*u-cx,s.y+7.4+(q.top-s.y-7.4)*u-6*u*(1-u),z+(q.z-z)*u-cz);
     }
@@ -174,6 +154,7 @@ export function buildScenery(t,palette,{WATER,DECK}) {
       cable.setAttribute('position',new THREE.Float32BufferAttribute(wires,3));
       t.group.add(new THREE.LineSegments(cable,wireMaterial));
     }
+    if (distant.index.length) { t.far=new THREE.Mesh(distant.geometry(),palette.hard); t.group.add(t.far); }
     if (drapes.index.length) detail.add(new THREE.Mesh(drapes.geometry(),palette.cloth));
 
     // Pazar tezgâhları. Kimi ayakta, kiminin tentesi önüne devrilmiş.
