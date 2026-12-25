@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { geography, cell, zones } from './geography.js';
+import { overlap, place } from './cityplan.js';
 import { createLandscape, terrain } from './landscape.js';
 import { createSpace } from './body.js';
 import { createNav } from './nav.js';
@@ -36,7 +37,7 @@ test('tohum ve konum planı belirler, negatif sınırlar ve iklim süreklidir',(
   assert.equal(cell(-32),0); assert.equal(cell(-32.001),-1);
   assert.notDeepEqual(a.start,geography(38).start);
   const types=new Set();
-  for(let i=-8;i<=8;i++) for(let j=-4;j<=4;j++) {
+  for(let i=-14;i<=14;i++) for(let j=-10;j<=10;j++) {
     const p=a.plan(i,j), q=b.plan(i,j);
     types.add(p.type);
     assert.deepEqual(p.roads,q.roads); assert.deepEqual(p.sites,q.sites);
@@ -47,39 +48,108 @@ test('tohum ve konum planı belirler, negatif sınırlar ve iklim süreklidir',(
         const [[x,z]]=s.drive;
         close(z,a.roadZ(j,x));
       }
-      for(const dx of [-.5,.5]) for(const dz of [-.5,.5]) close(p.surface(s.x+s.w*dx,s.z+s.d*dz).h,s.y);
+      for(const dx of [-.5,.5]) for(const dz of [-.5,.5]) {
+        const [x,z]=place(s,s.w*dx,s.d*dz); // dönük binanın dört köşesi de düz zeminde
+        close(p.surface(x,z).h,s.y);
+      }
     }
   }
   assert.deepEqual(types,new Set(Object.keys(zones)));
 });
 
-test('başlangıç caddesi iki yakası da yoğun yapılaşmış bir şehrin içinde',()=>{
+test('şehir bir bütündür: aynı tohum, gezme sırası, boyut, meydan ve farklı sokak yönleri',()=>{
+  const shot=(world,c,order)=>{
+    const out=new Map();
+    for(const [i,j] of order) { const {sites,around,roads,stalls,stations}=world.plan(i,j); out.set(i+','+j,{sites,around,roads,stalls,stations}); }
+    return [...out].sort(([a],[b])=>a<b?-1:1);
+  };
   for(const seed of [0,42,123,937,4294967295]) {
-    const world=geography(seed), blocks=[], banks=[];
-    for(let i=-1;i<=3;i++) for(let j=-1;j<=1;j++) {
-      const t=world.plan(i,j);
-      assert.ok(t.city);
-      if(t.river) banks.push(t);
-      else {
-        assert.equal(t.type,'city');
-        assert.ok(t.sites.filter(s=>s.kind==='block').length>=3);
-        blocks.push(t);
+    const world=geography(seed), c=world.urban(0,0), cells=[];
+    for(let i=c.i0;i<=c.i1;i++) for(let j=c.j0;j<=c.j1;j++) cells.push([i,j]);
+    const again=geography(seed);
+    for(const far of [[12,0],[0,12],[12,12],[-12,0],[0,-12],[-12,12],[24,0]]) for(let j=-2;j<=2;j++) { const d=again.urban(far[0]+2,far[1]+j); if(d) again.cityOf(d); } // ilk şehir önbellekten düşer
+    const all=shot(world,c,cells);
+    assert.deepEqual(all,shot(again,c,cells.toReversed()));
+    const sites=all.flatMap(([,p])=>p.sites), city=world.cityOf(c);
+    assert.equal(sites.length,city.sites.length); // her bina tek parçanın
+    assert.ok(sites.length>=70);
+    assert.ok(all.reduce((n,[,p])=>n+p.stalls.length,0)>=4);
+    assert.ok(new Set(sites.map(s=>Math.round(s.rot*20))).size>15);
+    assert.ok(sites.some(s=>s.x<city.rx) && sites.some(s=>s.x>city.rx));
+    assert.ok(city.road(world.start.x,world.start.z)<-4);
+    // Bir uçtan ötekine koşarak bir dakika. Başlangıç köprünün dibinde.
+    for(const axis of ['x','z']) {
+      const v=city.streets.flatMap(s=>[s.a,s.b]).map(a=>a[axis==='x'?0:1]), size=Math.max(...v)-Math.min(...v);
+      assert.ok(size>=250 && size<=340,axis+' '+size);
+    }
+    assert.ok(Math.hypot(world.start.x-city.rx,world.start.z)<80);
+  }
+});
+
+test('binalar birbirine, yola ve nehre girmez',()=>{
+  for(const seed of [0,42,123,937,2024]) {
+    const world=geography(seed), city=world.cityOf(world.urban(0,0));
+    for(const [n,s] of city.sites.entries()) {
+      assert.ok(city.inTown(s.x,s.z));
+      for(const o of city.sites.slice(n+1)) if(Math.hypot(o.x-s.x,o.z-s.z)<23) assert.ok(!overlap(s,o));
+      for(let u=-.5;u<=.5;u+=.1) for(let v=-.5;v<=.5;v+=.25) {
+        const [x,z]=place(s,s.w*u,s.d*v);
+        assert.ok(city.road(x,z)>1,'yol '+x+' '+z); assert.ok(Math.abs(x-city.rx)>30);
       }
     }
-    assert.equal(banks.length,3);
-    assert.equal(blocks.length,12);
-    assert.ok(blocks.flatMap(t=>t.sites).length>=60);
-    const bridge=banks.find(t=>t.crossing.bridge);
-    for(const sign of [-1,1]) assert.equal(world.zone(bridge.i+sign,0),'city');
-    const styles=world.plan(0,0).sites.filter(s=>s.kind==='block').map(s=>s.style);
-    assert.deepEqual(styles.sort(),[0,1,2,3]);
+  }
+});
+
+test('bütün sokaklar başlangıca ve kır yollarına bağlı',()=>{
+  for(const seed of [0,42,123,937,2024]) {
+    const world=geography(seed), c=world.urban(0,0), city=world.cityOf(c), seen=new Set(), id=(a,b)=>a+','+b;
+    const first=[Math.round(world.start.x),Math.round(world.start.z)], queue=[first]; seen.add(id(...first));
+    for(let n=0;n<queue.length;n++) for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const x=queue[n][0]+dx, z=queue[n][1]+dz;
+      if(x<city.x0 || x>city.x1 || z<city.z0 || z>city.z1 || seen.has(id(x,z)) || city.road(x,z)>0) continue;
+      seen.add(id(x,z)); queue.push([x,z]);
+    }
+    for(let i=c.i0;i<=c.i1;i++) for(let j=c.j0;j<=c.j1;j++) for(const p of world.plan(i,j).stations)
+      assert.ok(seen.has(id(Math.round(p.x),Math.round(p.z))),'kopuk sokak '+p.x+' '+p.z);
+    // Dört yanda da kıra sürülen bir yol var ve en yakını 150 m içinde.
+    const exits=[];
+    for(const j of [c.hub-2,c.hub,c.hub+2]) for(const x of [city.x0,city.x1]) exits.push([x,world.roadZ(j,x)]);
+    for(let i=c.i0;i<=c.i1;i++) if(i%3===0) for(const z of [city.z0,city.z1]) exits.push([world.roadX(i,z),z]);
+    for(const z of [city.z0,city.z1]) assert.ok(exits.some(e=>e[1]===z));
+    for(const [x,z] of exits) assert.ok(seen.has(id(Math.round(x),Math.round(z))));
+    assert.ok(Math.min(...exits.map(([x,z])=>Math.hypot(x-world.start.x,z-world.start.z)))<150);
+  }
+});
+
+test('şehirden çıkınca dört yanda ayrı mekânlar ve kesintisiz yol var, şehirler arası kır',()=>{
+  for(const seed of [0,42,123,937,2024]) {
+    const world=geography(seed), c=world.urban(0,0);
+    const count=cells=>{ const n={}; for(const [i,j] of cells) { const z=world.zone(i,j); if(z!=='river') n[z]=(n[z]??0)+1; } return Object.entries(n).sort((a,b)=>b[1]-a[1])[0][0]; };
+    const span=[-2,0,2], themes=[
+      count(span.map(j=>[c.i0-1,c.hub+j])), count(span.map(j=>[c.i1+1,c.hub+j])),
+      count([-2,-1,1,2].map(i=>[c.river+i,c.j0-2])), count([-2,-1,1,2].map(i=>[c.river+i,c.j1+2]))];
+    assert.ok(new Set(themes).size>=3,themes.join());
+    const near=new Set();
+    for(let i=c.i0-3;i<=c.i1+3;i++) for(let j=c.j0-3;j<=c.j1+3;j++) near.add(world.zone(i,j));
+    assert.ok(near.size>=7,[...near].join());
+    // Ana yol bir sonraki şehre kadar tek parça
+    let road=0;
+    for(let i=c.i1+1;!world.urban(i,0) && i<c.i1+20;i++) {
+      const p=world.plan(i,0); road++;
+      for(let x=p.x-32;x<=p.x+32;x+=2) assert.ok(p.surface(x,world.roadZ(0,x)).road<0);
+    }
+    assert.ok(road>=6);
+    assert.ok(Math.abs(world.roadZ(0,416.01)-world.roadZ(0,415.99))<.1);
   }
 });
 
 test('komşu parçaların yüksekliği, eğimi ve yol boyası iki yönde de birleşir',()=>{
   for(const seed of [0,42,937,4294967295]) {
     const world=geography(seed);
-    for(let j=-2;j<=1;j++) for(let i=-4;i<5;i++) {
+    const c=world.urban(0,0);
+    // Şehrin içi, iki yan kenarı, üst köşesi ve kır
+    const cells=[[c.i0-1,c.j0-1],[c.i0-1,c.j0],[c.i0-1,0],[c.i1,0],[c.i1,1],[c.i1,c.j1],[-3,c.j0-1],[-2,c.j1],[c.river,c.j0-1],[c.river,c.j1],[c.river-1,0],[c.river,0],[c.river,1],[-1,0],[0,0],[3,-2],[4,2],[0,3],[6,0],[7,0],[6,5],[7,1],[15,-3]];
+    for(const [i,j] of cells) {
       const p=world.plan(i,j);
       for(const [dx,dz] of [[1,0],[0,1]]) {
         const q=world.plan(i+dx,j+dz);
@@ -90,7 +160,7 @@ test('komşu parçaların yüksekliği, eğimi ve yol boyası iki yönde de birl
           if(!d) { close(a.bank,b.bank); close(a.pad,b.pad); close(a.cut,b.cut); }
         }
       }
-      if (p.track!==null) assert.deepEqual(p.rails[0][1],world.plan(i,j+1).rails[0][0]);
+      if (p.track!==null && world.plan(i,j+1).track!==null) assert.deepEqual(p.rails[0][1],world.plan(i,j+1).rails[0][0]);
       if(p.river) assert.deepEqual(p.river.at(-1),world.plan(i,j+1).river[0]);
     }
   }
@@ -112,7 +182,7 @@ test('çizilen üçgen, basılan yüzey ve sınırdaki krater aynı kotta',()=>{
 
 test('köprü ve sığlık yürünür, derin su geçilmez, bot kıyıdan geçide sapar',()=>{
   const {map,space,nav,visit}=field();
-  for(const i of [-5,0,7]) {
+  for(const i of [-30,0,20]) {
     const col=map.world.riverColumn(i);
     visit(col*64,30);
     for (const j of [0,1]) {
@@ -141,12 +211,12 @@ test('parça yüklemesi sınırlı, uzak gözlem asker çevresini korur, dönü�
   assert.ok(dug<y-.1);
   visit(620,-440,map.start);
   assert.ok(map.loaded(0,0) && map.loaded(620,-440));
-  for(const x of [260,715,20000,-45000]) {
+  for(const x of [390,715,20000,-45000]) {
     visit(x,-2);
     assert.ok(map.chunks.size<35);
     assert.ok(!map.loaded(0,0)); assert.equal(nav.free(0,0),false);
-    const z=map.world.roadZ(0,x);
-    assert.ok(nav.free(x,z));
+    const line=map.chunks.get(cell(x)+',0').roads.flatMap(([line])=>line).filter(([a,b])=>map.loaded(a,b));
+    assert.ok(line.length); for(const p of line) assert.ok(nav.free(...p));
   }
   visit(0,0);
   const back=map.chunks.get('0,0');
@@ -158,18 +228,20 @@ test('parça yüklemesi sınırlı, uzak gözlem asker çevresini korur, dönü�
   map.restart(43); assert.notEqual(map.seed,42); assert.ok(nav.free(map.start.x,map.start.z));
 });
 
-test('binaların iki girişi de açık, duvarları ve çatıları katı, ana yol kesintisiz',()=>{
+test('binaların iki girişi de açık, duvarları ve çatıları katı, yollar kesintisiz',()=>{
   const {map,nav,space,visit}=field(123);
   const checked=new Set();
-  for (let i=-7;i<=8;i+=2) {
-    visit(i*64,0);
+  for (const [x,z] of [[-7,0],[-4,-4],[-3,4],[0,0],[3,-3],[4,4],[6,0],[10,0],[13,2]]) {
+    visit(x*64,z*64);
     for(const t of map.chunks.values()) {
       if(checked.has(t.id)) continue;
       checked.add(t.id);
       for(const s of t.sites) {
+        // Bina komşuya taşabilir; kapı önü ancak o parça da yüklüyken sınanır.
+        const at=(u,v)=>place({rot:0,...s},u,v), free=(u,v)=>{ const p=at(u,v); return !map.loaded(...p) || nav.free(...p); };
         assert.ok(map.indoor(s.x,s.z));
-        for (let d=-s.d/2-1;d<s.d/2+1;d+=.25) assert.ok(nav.free(s.x,s.z+d));
-        assert.ok(!nav.free(s.x+s.w/2,s.z));
+        for (let d=-s.d/2-1;d<s.d/2+1;d+=.25) assert.ok(free(0,d),t.id+' kapı '+at(0,d));
+        assert.ok(!nav.free(...at(s.w/2,0)));
         assert.ok(space.raycast({x:s.x,y:s.y+1,z:s.z},{x:s.x,y:s.y+10,z:s.z}));
       }
       for(const [line] of t.roads) for(const [x,z] of line) {
@@ -177,5 +249,35 @@ test('binaların iki girişi de açık, duvarları ve çatıları katı, ana yol
       }
     }
   }
-  assert.ok(checked.size>60);
+  assert.ok(checked.size>100);
+});
+
+test('komşu parçaya taşan duvar yükleme sırasından bağımsız katıdır',()=>{
+  const {map,nav,visit}=field(42);
+  visit(0,0);
+  let count=0;
+  for(const t of map.chunks.values()) for(const s of t.around) {
+    for(const side of [-1,1]) for(let v=-s.d/2;v<=s.d/2;v+=.5) {
+      const [x,z]=place(s,side*s.w/2,v);
+      if(!map.loaded(x,z)) continue;
+      count++; assert.ok(!nav.free(x,z));
+      if(cell(x)===t.i && cell(z)===t.j) { const [a,b]=place(s,side*(s.w/2-1),v*.9); if(cell(a)===t.i && cell(b)===t.j) assert.ok(map.indoor(a,b)); }
+    }
+  }
+  assert.ok(count>50);
+});
+
+test('bot sokaktan ve kapıdan yol bulur',()=>{
+  for(const seed of [42,123]) {
+    const {map,nav,visit}=field(seed), {start}=map;
+    visit(start.x,start.z);
+    const goals=[...map.chunks.values()].flatMap(t=>[...t.stations ?? [],...t.sites]).filter(p=>Math.hypot(p.x-start.x,p.z-start.z)<60);
+    let doors=0;
+    for(const p of goals.filter((_,n)=>n%5===0)) {
+      const path=nav.path(start,p);
+      assert.ok(path?.length,p.x+' '+p.z); assert.ok(path.every(q=>nav.free(q.x,q.z)));
+      doors+=!!p.kind;
+    }
+    assert.ok(doors>1);
+  }
 });

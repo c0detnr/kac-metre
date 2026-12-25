@@ -43,6 +43,12 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - Göz (x, 1.5, 0) ile her `enemySpot`'un üstü arasında kalıcı engel olmamalı. Şeritte z -0.9..-3 arasında 1 m'yi geçen sabit engel ve z 0..+5 arasında kamerayı kapatan hiçbir şey olmaz.
 - `enemySpots`: x başına yoğunluk 10 m'de ~5, z -12, -20, -30, -42 civarı sıralar hâlinde ki düşman siperden sipere yaklaşabilsin. `material: null` = krater (yatar).
 
+## Sonsuz dünya: src/geography.js, src/cityplan.js, src/landscape.js, src/scenery.js
+- `geography(seed)` saf dünya planıdır. `plan(i,j)` 64 m'lik parçanın `sites, roads, rails, river, crossing, trench, surface(x,z)` verisini döndürür. Komşu parçalar sınırda aynı yüksekliği ve yolu vermelidir.
+- `cityPlan(c, {...})` bir şehrin bütün planıdır; `chunk(i,j)` parçanın payını verir. Alanlar ve kurallar [SEHIR.md](SEHIR.md) içinde.
+- Bina `sites` içinde `{x, z, w, d, rot, y}`; `rot` Three.js y dönüşüdür, ön yüz yerel +z. Yerel noktayı `place(s,u,v)`, uzaklığı `boxDistance(s,x,z)` verir.
+- Komşuya taşan duvar `around` üzerinden iki parçaya da eklenir; `t.solids` parçanın bütün katılarını içermelidir.
+
 ## src/covers.js — `createCovers(scene, { onChunk, onTopple })`
 `{ list, add({x, y, z, w, h, material, coarse}) → cover, raycast(from, to) → {cover, point, t} | null, damage(point, radius, power), integrity(cover) → 0..1, remove(cover), update(dt), clear() }`
 - Siper z'sinde x-y düzleminde levhadır; mermi levhayı geçtiği noktada dolu hücreye çarpar ya da delikten geçer. Uzaktaki düşman siperi `coarse: true` (büyük hücre).
