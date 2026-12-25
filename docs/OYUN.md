@@ -5,7 +5,7 @@ Bu belge web sürümünü anlatır. Godot sürümünün güncel kapsamı [Godot 
 **Tek cümle:** Siperin eriyor, karşıdan geliyorlar, ne kadar dayanırsın?
 Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgusal. Bayrak yalnızca oyuncunun görünümünü değiştirir.
 
-**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, F sar, E al, R şarjör. Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, F sar, E al, R şarjör. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
 
 ## Asker hazırlığı
 

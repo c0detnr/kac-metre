@@ -159,7 +159,7 @@ export function createRender(canvas) {
   const climate = { snow: 0, gust: 0, dust: 0, wet: 0 };
   let bolt = 0, nextBolt = 6, twin = false;
   let flareAge = FLARE_TIME, flareX = 0, flareY = 0, flareZ = -13;
-  let nextBlast = 4, blast = 0, warmed = false, sheltered = false;
+  let nextBlast = 4, blast = 0, warmed = false, sheltered = false, ghosting = false;
 
   function resize() {
     const w = Math.max(1, canvas.clientWidth || innerWidth), h = Math.max(1, canvas.clientHeight || innerHeight);
@@ -223,7 +223,7 @@ export function createRender(canvas) {
   function setView({ x: atX = view.x, y: atY = 0, z: atZ = 0, free = false, pos, roll = 0, signal = 1, mode = 'cover', yaw = 0, pitch = 0, weapon = 'm416', optic = 'sniper', zoom: by = mode === 'scope' ? OPTICS[optic].zoom : 1 }) {
     view.x = atX; view.y = atY; view.mode = mode; view.yaw = yaw; view.pitch = pitch; view.zoom = by; view.optic = optic;
     view.z = atZ; view.free = free;
-    mood.uFogAir.value.y = free ? rig[2] + .8 : 0;
+    mood.uFogAir.value.y = free && mode !== 'ghost' ? rig[2] + .8 : 0;
     if (free !== baked && !transition) bake();
     view.weapon = weapon; view.roll = roll; view.signal = signal;
     if (pos) view.pos.copy(pos);
@@ -277,6 +277,15 @@ export function createRender(canvas) {
     updateFeed(dt);
     if (flying !== (view.mode === 'fpv')) return; // karıncalanma kapanana dek eski görüntü donuk kalır
     if (flying) { fly(); punch = 0; return; }
+    if (view.mode === 'ghost') { // geliştirici kamerası: askerden bağımsız, sarsıntısız
+      scoped = null; zoom = 1; hold = punch = 0; ghosting = true;
+      x = view.x; y = view.y; z = view.z;
+      camera.position.copy(view.pos); camera.rotation.set(view.pitch, -view.yaw, 0);
+      camera.fov = 60; camera.near = .2;
+      camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+      return;
+    }
+    if (ghosting) { ghosting = false; x = view.x; y = view.y; z = view.z; lastYaw = view.yaw; lastPitch = view.pitch; }
     updateScope();
     raise = scoped ? Math.min(1,raise + dt*9) : 0;
     z = x === null ? view.z : damp(z, view.z, 14, dt);
