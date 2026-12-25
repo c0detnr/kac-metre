@@ -516,8 +516,10 @@ export function createRoam(canvas, hudRoot) {
   function lie(dt) {
     const d = p.down;
     if (controls.events.splice(0).includes('map')) chart.toggle();
+    // Gövde yattığı yönde kalır, yalnız baş döner
+    p.yaw += controls.look.yaw; p.pitch = clamp(p.pitch + controls.look.pitch, -0.35, 0.75);
     controls.look.yaw = controls.look.pitch = 0;
-    d.time += dt; p.stagger -= dt; p.kickPitch = p.kickYaw = 0; p.pitch = damp(p.pitch, 0.02, 2, dt); me.suppress = Math.max(0, me.suppress - dt * 0.16);
+    d.time += dt; p.stagger -= dt; p.kickPitch = p.kickYaw = 0; me.suppress = Math.max(0, me.suppress - dt * 0.16);
     if (rnd() < dt * 3) fx.drip(at.set(me.x + (rnd() - 0.5) * 0.5, me.y + 0.25, me.z + (rnd() - 0.5) * 0.5));
     if (!d.called && d.time > d.wait) { d.called = true; squad.rescue(DOWN.limit - DOWN.bind - d.time); }
     if (d.called && !squad.aiding) rise();
