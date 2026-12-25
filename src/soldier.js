@@ -632,6 +632,7 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
   let goW = 0, runW = 0, leanSide = 0, legYaw = 0, backW = 0, backing = false, planted = false;
   const feet = [0, 1].map(() => ({ x: 0, z: 0, ex: 0, ez: 0, step: 0 })); // basılan yer, döngüden sapma, yerleşme adımı
   let head = side === 'enemy' ? -Math.PI / 2 : Math.PI / 2, headV = 0, face = head, cs = Math.cos(head), sn = Math.sin(head), lastC = cs, lastS = sn;
+  const air = { risers: 0, spread: 0, tuck: 0, legs: [0, 0], side: 0, pull: [0, 0] }; // havadaki uzuvlar: 'hang'
   let heldAside = 0, carry = 0, backOff = 0;
   const hold = [0, 0], holdAt = [V(), V()]; // el bir tutamaktan ötekine sıçramasın
   // FPV: kw takımın ağırlığı, du çıkarma ve dl gözlük+kumanda bölümünün ilerleyişi (0..1)
@@ -762,7 +763,7 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
         gunQ.slerp(_q.setFromEuler(_eu.set(0.35, 0, c.ga + 0.24, 'ZYX')), w);
         gunP.lerp(_a.copy(P[N.shR]).add(_b.set(c.bx + 0.02, c.by + R.dy - 0.05, R.dz - 0.055)), w);
       }
-      if (act === 'tq' || act === 'nade') heldAside = actW; else heldAside *= Math.exp(-10 * dt);
+      if (act === 'tq' || act === 'nade') heldAside = actW; else if (self.state === 'hang') heldAside += (1 - heldAside) * (1 - Math.exp(-9 * dt)); else heldAside *= Math.exp(-10 * dt);
       if (heldAside > 0.002) { // eller başka işte: silah askıda, göğüste çapraz durur
         _q.setFromEuler(_eu.set(0.5, 0.35, -0.85, 'ZYX')); gunQ.slerp(_q, heldAside);
         _a.copy(P[N.shR]).addScaledVector(cF, 0.13).addScaledVector(cU, -0.10); _a.z -= 0.12;
@@ -812,6 +813,13 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
         wristT.lerp(_a.set(-.06, .09, -.135).applyQuaternion(headQ).add(P[N.head]), guard);
         handDir.lerp(_b.set(.6, .4, .7).applyQuaternion(headQ), guard).normalize();
       }
+      const hung = self.state === 'hang' ? Math.max(air.risers, air.spread) : 0, sag = air.spread / (air.risers + air.spread || 1);
+      if (hung > 0.001) { // kollar askıda ya da rüzgârda açık
+        _t.copy(P[3 + s]).addScaledVector(cU, 0.41 - 0.36 * air.pull[s]).addScaledVector(cR, sg * 0.05).addScaledVector(cF, 0.10);
+        _b.copy(P[3 + s]).addScaledVector(cU, 0.20 + 0.03 * air.side * sg).addScaledVector(cR, sg * 0.40).addScaledVector(cF, -0.07 - air.legs[s] * 0.12);
+        wristT.lerp(_t.lerp(_b, sag), hung);
+        handDir.lerp(_b.copy(cU).addScaledVector(cR, sg * 1.3 * sag), hung).normalize();
+      }
       if (hold[s] > 0.01) { wristT.lerp(holdAt[s], hold[s]); hold[s] *= Math.exp(-16 * dt); }
       const ha = P[8 + s], el = P[6 + s];
       ha.copy(wristT);
@@ -820,6 +828,7 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
       if (_d.x < 0.05) _a.x -= 0.2;
       if (kw > 0.002) { const w = kw * (s && act !== 'in' ? smooth(0.34, 0.52, du) : 1), l = _d.length(); _a.lerp(_b.set(-0.45 * l, -0.7 * l, sg * 0.7 * l), w); } // kumandada dirsek hep aşağıda-dışarıda
       if (!s) _a.lerp(_b.set(.25,.06,-.32),guard);
+      if (hung > 0.001) _a.copy(cR).multiplyScalar(sg).addScaledVector(cU, -0.45).addScaledVector(cF, 0.2 - 0.5 * sag);
       easePole(s, P[3 + s], ha, dt);
       ik(P[3 + s], ha, L_UP, L_FORE, _a, el);
       const g = gnd(el.x, el.z) + 0.055;
@@ -864,6 +873,11 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
       const an = P[12 + s], kn = P[10 + s], hp = P[1 + s];
       const roll = go * (pt > 0 ? 0.185 * (1 - c) + 0.09 * n : -0.08 * (1 - c) + 0.09 * n); // burun ya da topuk üstünde yuvarlanır
       an.set(x + roll * cL, gnd(x, z) - sole + y, z + roll * sL);
+      if (self.state === 'hang') { // bacaklar kalçadan sarkar, salınımı oyundan gelir
+        const w = air.spread, t = air.tuck, swing = air.legs[s], reach = lerp(lerp(0.80, 0.66, w), 0.71, t), a = swing + lerp(lerp(s ? -0.03 : 0.12, -0.55, w), 0.24, t), b = air.side + sg * lerp(lerp(0.03, 0.36, w), -0.03, t);
+        an.set(hp.x + Math.sin(a) * reach, hp.y - Math.cos(a) * Math.cos(b) * reach, hp.z + Math.sin(b) * reach);
+        pt = lerp(lerp(0.6, 1.25, w), 0.12, t);
+      }
       _d.subVectors(an, hp);
       const out = sg * (0.10 + 0.45 * cur.lw + (push ? 0.5 : 0) * crawlA) * _d.length();
       _a.set(-_d.y * cL - out * sL, _d.x * cL + _d.z * sL, out * cL - _d.y * sL);
@@ -871,7 +885,7 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
       ik(hp, an, L_TH, L_SH, _a, kn);
       const g = gnd(kn.x, kn.z) + 0.075;
       if (kn.y < g) { _a.y += (g - kn.y) * 3; _a.z += sg * (g - kn.y) * 5; ik(hp, an, L_TH, L_SH, _a, kn); if (kn.y < g) kn.y = g; }
-      { const t = sg * TOE * lerp(0.12, 0.3, cur.lw); P[14 + s].set(an.x + TOE * c * cL - t * sL, an.y - TOE * n, an.z + TOE * c * sL + t * cL); }
+      { const t = sg * TOE * lerp(0.12, 0.3, cur.lw); const flat = TOE * Math.cos(pt); P[14 + s].set(an.x + flat * cL - t * sL, an.y - TOE * Math.sin(pt), an.z + flat * sL + t * cL); }
     }
     planted = true;
   }
@@ -1268,6 +1282,8 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
     },
     /** Yüksek siperin ucu: -1 sol, 1 sağ. 0 verilirse 'blind' yeniden siperin üstünden uzanır. */
     setLean(side) { leanSide = Math.sign(side) || 0; },
+    /** Havadaki uzuvlar: risers askıda, spread düşüşte, tuck inişe hazır (0..1) · legs, side: bacak salınımı (radyan) · pull: çekilen kumanda [sol, sağ] */
+    air,
     setFacing(angle, instant = false) { face = angle; if (instant && self.state !== 'dead') { head = angle; headV = 0; heading(); } },
     get appearance() { return appearance; },
     setAppearance(next) {

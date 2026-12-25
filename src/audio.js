@@ -666,8 +666,29 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
         stop() { amp.gain.setTargetAtTime(0, ctx.currentTime, .25); src.stop(ctx.currentTime + 1.5); },
       };
     },
-    /** Paraşüt şişer: kumaş patlar, kayışlar gerilir. */
-    chute() { play('collapse', { gain: .3, rate: .7, lp: 1500, send: .02, prio: 3 }); play('gear', { gain: .5, rate: .8, delay: .12, send: 0, prio: 3 }); },
+    /** Kulaktaki rüzgâr: set(hız 0..1, kumaş çırpınması 0..1), stop(). Boğulmaz, yönü yoktur. */
+    rush() {
+      if (!ctx || !bank) return { set() {}, stop() {} };
+      const src = bufferSource(pick('jet'), true), deep = ctx.createBiquadFilter(), hiss = ctx.createBiquadFilter(), low = ctx.createGain(), high = ctx.createGain(), beat = ctx.createOscillator(), depth = ctx.createGain(), cloth = ctx.createBiquadFilter(), flap = ctx.createGain(), all = ctx.createGain();
+      deep.type = 'lowpass'; hiss.type = 'bandpass'; hiss.Q.value = .7; cloth.type = 'bandpass'; cloth.frequency.value = 620; cloth.Q.value = .8;
+      low.gain.value = high.gain.value = flap.gain.value = depth.gain.value = 0; beat.type = 'triangle'; beat.frequency.value = 13;
+      src.connect(deep).connect(low).connect(all); src.connect(hiss).connect(high).connect(all); src.connect(cloth).connect(flap).connect(all); beat.connect(depth).connect(flap.gain);
+      all.connect(out); src.start(); beat.start();
+      src.onended = () => { for (const n of [src, deep, hiss, low, high, beat, depth, cloth, flap, all]) n.disconnect(); };
+      return {
+        set(v, flutter) {
+          const t = ctx.currentTime, go = (p, x) => p.setTargetAtTime(x, t, .07);
+          go(deep.frequency, 90 + 420 * v); go(low.gain, .75 * v * v); go(hiss.frequency, 380 + 1500 * v); go(high.gain, .5 * v ** 2.2);
+          go(flap.gain, .28 * flutter); go(depth.gain, .26 * flutter); go(beat.frequency, 8 + 10 * v);
+        },
+        stop() { const t = ctx.currentTime; all.gain.setTargetAtTime(0, t, .15); src.stop(t + 1); beat.stop(t + 1); },
+      };
+    },
+    /** Paraşüt: önce torbadan çıkan ipler, sonra dolan kumaşın patlaması ve gerilen kayışlar. */
+    chute(full) {
+      if (!full) { play('swap', { gain: .35, rate: .8, send: 0, prio: 3 }); play('collapse', { gain: .16, rate: 1.5, lp: 3000, send: 0, prio: 3 }); return; }
+      play('collapse', { gain: .5, rate: .62, lp: 1300, send: .03, prio: 3 }); play('bodyfall', { gain: .5, rate: .7, send: 0, prio: 3 }); play('gear', { gain: .55, rate: .8, delay: .1, send: 0, prio: 3 });
+    },
     stone(x,z) { play('impact_concrete', { x,z, gain: rnd(.08,.16), rate: rnd(1.38,1.82), send: .02, prio: 0 }); },
     ready, unlock, update, shot, impact, explosion, whistle, drone, radio, ring, thunder,
     bolt() { play('bolt', { gain: 0.35, rate: rnd(0.97, 1.04), send: 0.03, prio: 3 }); },

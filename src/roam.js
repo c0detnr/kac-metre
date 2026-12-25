@@ -23,7 +23,7 @@ import { createNav } from './nav.js';
 import { createSquad } from './squad.js';
 import { createTempo, spawnPoint } from './tempo.js';
 import { FPV, createFlight } from './drone.js';
-import { DROP, createDrop, footprint } from './drop.js';
+import { createDrop, footprint, forecast } from './drop.js';
 import {
   ALLY, BLASTS, BLIND, CHECK, DOWN, ENEMY, FREE, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, SWAP, TIMES, WEAPONS, WEATHERS,
   blastHits, clamp, createBag, createLoadout, lerp, parseForce, passDistance, range, recoilImpulse, trace,
@@ -102,7 +102,7 @@ export function createRoam(canvas, hudRoot) {
   const taught = new Set(), rockets = [], fuses = [], fires = [], fallen = [];
   const arrivals = []; // asker kurmak ~7 ms: karede en çok biri doğar
   const env = { covers, targets: [], props, groundY }, step = { x: 0, z: 0, sprint: false };
-  let phase = 'loading', paused = false, time = 0, clock = 0, quiet = 99, lesson = null, tended = 0, ghost = null, inside = false, lull = 0, fpv = null, dropping = false, roar = null, called = false; // fpv: { stage: 'prep' | 'air' | 'static' | 'back', timer, flight, sound } · ghost: 0 tuşuyla serbest kamera
+  let phase = 'loading', paused = false, time = 0, clock = 0, quiet = 99, lesson = null, tended = 0, ghost = null, inside = false, lull = 0, fpv = null, dropping = false, roar = null, called = false, rush = null, warned = false, tilt = 0, tiltTo = 0; // tilt: bakışın kendiliğinden döndüğü süre // fpv: { stage: 'prep' | 'air' | 'static' | 'back', timer, flight, sound } · ghost: 0 tuşuyla serbest kamera
   let soldier, mood, p, gear, tempo, uniform = loadAppearance();
 
   furnish();
@@ -115,10 +115,27 @@ export function createRoam(canvas, hudRoot) {
   const drop = createDrop({
     scene, groundY, fx,
     fits: (x, z) => nav.free(x, z) && groundY(x, z) > -0.2 && !map.indoor(x, z), // su, duvar ve çatı olmaz
-    onJump() { audio.swap(); hud.hint('Fare: yön. W, S: uzağa, yakına. Shift: hızlı in.', 6); soldier.setState('hang'); },
-    onOpen() { audio.chute(); render.shake(0.45); },
-    onHit(pos) { fx.explosion(pos, 2.2); render.flash(pos, 0xff7a2c, 900, 0.8); render.shake(0.5); near.explosion(pos.x - me.x, 1, pos.z - me.z); },
-    onCrash(pos) { blast(pos, 'vehicle'); roar?.stop(); roar = null; },
+    clear: (a, b) => !space.raycast(from.set(a.x, a.y - 1, a.z), to.set(b.x, groundY(b.x, b.z) + 1, b.z)),
+    step: (pos, dx, dz) => space.move(pos, dx, dz, RADIUS, groundY(pos.x, pos.z)),
+    hooks: {
+      onLid() { audio.goggles(); },
+      onJump() { tilt = 1.8; tiltTo = -0.98; audio.swap(); render.shake(0.35); hud.hint('WASD: süzül. Shift: baş aşağı dal. Space: paraşütü aç.', 5); },
+      onDeploy() { tilt = 1.8; tiltTo = -0.34; audio.chute(false); hud.hint('Fare, A, D: dön. W, S: uzağa, yakına. Shift: hızlı in.', 5); },
+      onOpen(g) { audio.chute(true); render.shake(Math.min(0.75, 0.25 + g * 0.1)); audio.breath(1); },
+      onHit(pos) { fx.explosion(pos, 2.6); for (let i = 0; i < 4; i++) fx.smoke(pos, 3); render.flash(pos, 0xff7a2c, 1100, 0.9); near.explosion(pos.x - me.x, 1, pos.z - me.z); render.shake(0.4); },
+      onCrash(pos) { blast(pos, 'vehicle'); roar?.stop(); roar = null; },
+      onFlak(pos) {
+        const d = Math.hypot(pos.x - me.x, pos.y - me.y, pos.z - me.z);
+        fx.explosion(pos, 0.8); for (let i = 0; i < 5; i++) fx.smoke(at.set(pos.x + (rnd() - 0.5) * 2.4, pos.y + (rnd() - 0.5) * 2.4, pos.z + (rnd() - 0.5) * 2.4), 1.5);
+        render.flash(pos, 0xffa050, 420, 0.25); near.explosion(pos.x - me.x, 0.45, pos.z - me.z); render.shake(clamp(9 / d, 0.1, 0.5));
+      },
+      onTracer(a, b, close) { fx.tracer(a, b, true); near.shot('enemy', a.x - me.x, a.z - me.z); if (close && rnd() < 0.5) audio.flyby(rnd() < 0.5 ? -0.6 : 0.6); },
+      onTouch(soft, speed) {
+        audio.bodyfall(0, 0); audio.step(); render.shake(soft ? 0.3 : clamp(speed * 0.09, 0.45, 0.8)); if (!soft) render.soil(0, 0.5 * render.climate.wet, 0.35);
+        for (let i = 0; i < (soft ? 3 : 7); i++) fx.dust(at.set(me.x + (rnd() - 0.5) * 2 - 1, groundY(me.x, me.z) + 0.25, me.z + (rnd() - 0.5) * 2));
+      },
+      onStep() { audio.bodyfall(0, 0); },
+    },
   });
   let flyable = false;
   // Hava ve uzak ateş eski oyundaki zamanlayıcıdan gelir; yan mevzi olayı şeritli oyuna özgü.
@@ -251,7 +268,7 @@ export function createRoam(canvas, hudRoot) {
     threats.clear(); squad.clear(); fx.clear(); hud.clear(); controls.reset(); audio.stopAll();
     rockets.length = fuses.length = fires.length = arrivals.length = 0;
     ground(); hangUp(); call.wait = CALL.first; lull = 0;
-    drop.stop(); roar?.stop(); roar = null; dropping = false; chart.wide(false); render.setThin(0);
+    drop.stop(); roar?.stop(); rush?.stop(); roar = rush = null; dropping = false; chart.wide(false); render.setThin(0);
     weather(force.time ?? TIMES[Math.floor(rnd() * TIMES.length)], force.weather ?? WEATHERS[Math.floor(rnd() * WEATHERS.length)]);
     tempo = createTempo({ rnd });
     enlist(map.start.x, map.start.z, map.start.yaw);
@@ -264,7 +281,7 @@ export function createRoam(canvas, hudRoot) {
   function enlist(x, z, yaw) {
     Object.assign(me, { x, z, y: groundY(x, z), yaw, state: 'walk', suppress: 0, dead: false });
     gear = createLoadout({ endless: true });
-    soldier = createSoldier({ side: 'player', seed: 7, groundY: (x, z) => (dropping ? me.y : groundY(x, z)), appearance: uniform });
+    soldier = createSoldier({ side: 'player', seed: 7, groundY: (x, z) => (dropping && !drop.grounded ? soldier.group.position.y : groundY(x, z)), appearance: uniform });
     soldier.onBleed = (pos) => fx.drip(pos);
     soldier.group.position.set(me.x, me.y, me.z);
     soldier.setFacing(Math.PI / 2 - yaw, true);
@@ -291,52 +308,57 @@ export function createRoam(canvas, hudRoot) {
 
   // ---- Uçaktan atlayış ----
   function takeOff() {
-    dropping = true; called = false; p.pitch = -0.32; hud.clear();
-    drop.start(me.x, me.z, p.yaw); chart.wide(true, me.x, me.z); roar = audio.jet();
+    dropping = true; called = warned = false; tilt = 0; p.pitch = -0.32; hud.clear();
+    drop.start(me.x, me.z, p.yaw); chart.wide(true, me.x, me.z); roar = audio.jet(); rush = audio.rush();
     hud.hint('A, D: uçağı döndür. Bölgeni haritadan seç. Space: atla.', 9);
   }
   /** Bölgenin adı: çatışmaya inmeden nereye düşeceğini bil. */
   const place = (x, z) => map.world.label(cell(x), cell(z));
   function descend(dt) {
-    for (const name of controls.events.splice(0)) if (name === 'cover') drop.jump();
+    for (const name of controls.events.splice(0)) if (name === 'cover') drop.act();
     controls.move(step);
-    const { jet } = drop, was = jet.yaw, flying = drop.stage === 'jet';
-    p.yaw += controls.look.yaw + (flying ? 0 : step.x * 1.1 * dt); p.pitch = clamp(p.pitch + controls.look.pitch, -1.35, 0.6);
+    const { jet, rig } = drop, was = jet.yaw, flying = drop.stage === 'jet';
+    p.yaw += controls.look.yaw + (drop.stage === 'chute' ? step.x * 1.15 * dt : 0); p.pitch = clamp(p.pitch + controls.look.pitch, -1.45, 0.7);
+    if (Math.abs(controls.look.pitch) > 0.02) tilt = 0; // fareyi oynatan kendi bakar
+    if (tilt > 0) { tilt -= dt; p.pitch = damp(p.pitch, tiltTo, 3, dt); }
     controls.look.yaw = controls.look.pitch = 0;
-    const down = drop.update(dt, { turn: step.x, gas: step.z, dive: step.sprint, yaw: p.yaw }), { body } = drop;
+    const input = { turn: step.x, gas: step.z, dive: step.sprint, brake: !!controls.holding('Space'), yaw: p.yaw, pitch: p.pitch };
+    const done = drop.update(dt, input, soldier), high = Math.max(0, drop.high);
     if (flying) p.yaw += jet.yaw - was; // bakış uçakla döner
-    me.x = body.x; me.y = body.y; me.z = body.z; me.yaw = p.yaw; me.suppress = 0;
-    p.heading = p.yaw; soldier.setFacing(Math.PI / 2 - p.yaw);
+    me.x = rig.x; me.z = rig.z; me.yaw = p.yaw; me.suppress = 0;
+    me.y = drop.grounded ? groundY(me.x, me.z) : rig.y - 1.36;
+    p.heading = p.yaw;
     roar?.set(right(jet.x - me.x, jet.z - me.z), Math.hypot(jet.x - me.x, jet.y - me.y, jet.z - me.z), flying ? 0.55 : 1);
-    const high = me.y - groundY(me.x, me.z);
     if (flying) {
       const sin = Math.sin(jet.yaw), cos = Math.cos(jet.yaw);
       plan.reach = footprint(me.x, me.z, jet.yaw); plan.landing = null;
       hud.wave(`Altında: ${place(me.x, me.z)}  ·  İleride: ${place(me.x + sin * 150, me.z - cos * 150)}`, 0.2);
-    } else {
-      // Atlayış hızı ~0,6 sn'de söner, sonrası bakılan yöne süzülmedir
-      const left = high / (step.sprint ? DROP.dive : DROP.sink), v = DROP.glide[1] + step.z * (step.z < 0 ? DROP.glide[1] - DROP.glide[0] : DROP.glide[2] - DROP.glide[1]), gx = Math.sin(p.yaw) * v, gz = -Math.cos(p.yaw) * v;
-      const spot = body.spot ?? { x: me.x + gx * left + (body.vx - gx) * 0.6, z: me.z + gz * left + (body.vz - gz) * 0.6 };
+    } else if (!drop.grounded) {
+      const spot = rig.spot && high < 26 ? rig.spot : forecast(rig, high, input);
       plan.reach = null; plan.landing = spot;
-      hud.wave(`İniş: ${place(spot.x, spot.z)}  ·  ${Math.max(0, Math.round(high))} m`, 0.2);
+      hud.wave(`İniş: ${place(spot.x, spot.z)}  ·  ${Math.round(high)} m`, 0.2);
+      if (!warned && drop.stage === 'chute' && high < 24) { warned = true; hud.hint('Yere değmeden Space’e basılı tut: frenle.', 4); }
     }
-    if (!called && !flying && high < 45) { // iniş yeri belli: çevresine iki taraf
+    if (!called && drop.stage === 'chute' && high < 45) { // iniş yeri belli: çevresine iki taraf
       called = true; arrivals.length = 0;
       for (let i = squad.count('ally'); i < 3; i++) reinforce('ally');
       for (let i = squad.count('enemy'); i < 4; i++) reinforce('enemy');
     }
-    const low = drop.stage === 'chute' ? 1 - clamp(high / 12, 0, 1) : 0;
-    if (low) p.pitch = damp(p.pitch, 0, 2.2 * low, dt);
-    render.setThin(smoothstep(high, 4, 40));
-    const pos = drop.camera(dt, p.yaw, p.pitch);
-    if (down) { touchDown(); return; }
-    render.setView({ mode: 'ghost', free: true, pos, fov: lerp(60, 47, low), x: me.x, y: groundY(me.x, me.z), z: me.z, yaw: p.yaw, pitch: p.pitch });
+    const view = drop.camera(dt), aloft = Math.max(0, high - 4);
+    if (view.near > 0) p.pitch = damp(p.pitch, -0.06, 2.4 * view.near, dt);
+    // Bulutun içinde sis geri gelir, altından çıkınca yer açılır
+    const deck = drop.grounded ? 0 : 1 - Math.min(1, Math.abs(high - 158) / 16);
+    render.setThin(drop.grounded ? 0 : smoothstep(aloft, 0, 36) * (1 + 0.15 * smoothstep(aloft, 40, 120)) * (1 - 0.8 * deck));
+    const wind = Math.hypot(rig.vx, rig.vy, rig.vz);
+    rush?.set(flying ? 0.12 : drop.stage === 'climb' ? 0.4 : drop.grounded ? 0 : clamp(wind / 46, 0, 1.2), drop.stage === 'chute' ? clamp(1.25 - rig.fill, 0.12, 1) + 0.25 * rig.brake : 0);
+    audio.breath(drop.stage === 'jet' ? 0.2 : drop.stage === 'fall' ? 0.95 : 0.6);
+    if (done) { touchDown(); return; }
+    render.setView({ mode: 'ghost', free: true, pos: view.eye, fov: view.fov, roll: view.roll, x: me.x, y: groundY(me.x, me.z), z: me.z, yaw: view.yaw, pitch: view.pitch });
     render.track(dt, time, 0);
   }
   function touchDown() {
-    dropping = false; render.setThin(0); me.y = groundY(me.x, me.z); me.state = 'walk'; soldier.setState('crouch'); p.stagger = 0.35; p.low = false; p.grace = DOWN.grace;
+    dropping = false; render.setThin(0); rush?.stop(); rush = null; me.y = groundY(me.x, me.z); me.state = 'walk'; soldier.setState('walk'); p.stagger = 0; p.low = false; p.grace = DOWN.grace;
     p.vx = p.vz = p.speed = 0; plan.reach = plan.landing = null; chart.wide(false);
-    audio.bodyfall(0, 0); render.shake(0.4); for (let i = 0; i < 4; i++) fx.dust(at.set(me.x + (rnd() - 0.5) * 2 - 1, me.y + 0.3, me.z + (rnd() - 0.5) * 2));
     showGuns(); briefing(); trackPlayer(0);
   }
 
@@ -971,7 +993,7 @@ export function createRoam(canvas, hudRoot) {
   const state = { contact: false, enemies: 0, allies: 0, drones: 0, down: false, inside: false, open: 0.4 };
   function updatePlay(dt, now) {
     if (!p.drones && !me.air && (p.refit -= dt) <= 0) { soldier.setDrone(p.drones = 1); showGuns(); }
-    if (dropping) descend(dt); else drop.drift(dt);
+    if (dropping) { descend(dt); drop.settle(dt); } else drop.drift(dt);
     if (dropping) { if (arrivals.length) { const a = arrivals.shift(); squad.spawn(a.side, a.x, a.z); } front.update(dt, mood, practice.dynamic); return; }
     if (p.down) lie(dt); else if (ghost) drift(dt); else if (fpv?.flight) pilot(dt, now); else updatePlayer(dt, now);
     if (phase !== 'play' || practice.freeze) return;
@@ -1054,7 +1076,7 @@ export function createRoam(canvas, hudRoot) {
     render.setFade(fade);
 
     if (phase !== 'play') trackPlayer(dt);
-    soldier.group.position.set(me.x, me.y, me.z);
+    if (!dropping) soldier.group.position.set(me.x, me.y, me.z);
     soldier.group.visible = !render.scoped && (!dropping || drop.out);
     soldier.update(dt);
     if (!practice.freeze && phase === 'play') { squad.update(dt, me); threats.update(dt, time, me); }
