@@ -29,7 +29,7 @@ export function buildDrone() {
 }
 
 /** onBlast(pos, kind): kind 'bomb' | 'crash' | 'shell' | 'grenade' */
-export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
+export function createThreats({ scene, groundY, fx, audio, render, onBlast, space = null }) {
   const { group, led } = buildDrone();
   const dark = new THREE.MeshStandardMaterial({ color: 0x2b2e24, roughness: 0.6 });
   const shape = mergeGeometries([new THREE.SphereGeometry(0.055, 8, 6).scale(1, 1.5, 1), new THREE.CylinderGeometry(0.018, 0.035, 0.12, 6).translate(0, 0.12, 0)]);
@@ -69,8 +69,23 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
     d.vy += ((y - d.y) * 1.5 - d.vy) * Math.min(1, dt * 3);
   }
 
+  /** Yolun üstündeki en yüksek duvar ya da çatı: dron içinden değil üstünden geçer. Eski haritada space yoktur. */
+  const above = [];
+  function roof(d) {
+    let top = -Infinity;
+    const v = Math.hypot(d.vx, d.vz) || 1;
+    for (let k = 0; k <= 9; k += 1.5) for (const s of space.near(d.x + d.vx / v * k, d.z + d.vz / v * k, 0.9, above)) if (s.material !== 'water' && !s.cover) top = Math.max(top, s.y1);
+    return top;
+  }
+  /** Bu karedeki yolda katı varsa çarpma noktasını out'a yazar. */
+  function blocked(x, y, z, x1, y1, z1, out) {
+    const hit = space?.raycast(out.set(x, y, z), q.set(x1, y1, z1));
+    if (hit) out.lerp(q, Math.max(0, hit.t - 0.02));
+    return !!hit;
+  }
+
   function updateDrone(dt, time, player) {
-    const d = drone, hover = player.y + HOVER + Math.sin(time * 1.7) * 0.12;
+    const d = drone, high = space && d.phase !== 'fall' ? roof(d) + 1.4 : -Infinity, hover = Math.max(player.y + HOVER, high) + Math.sin(time * 1.7) * 0.12;
     const px = d.x - player.x, pz = d.z - (player.z ?? 0), out = px * d.ax + pz * d.az;
     d.timer -= dt;
     switch (d.phase) {
@@ -82,20 +97,22 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
         if (d.lock > 0 || Math.hypot(px, pz) < 0.8) d.lock += dt;
         if (d.lock > 1) {
           falling = { x: d.x, y: d.y - 0.2, z: d.z, v: 0 };
-          d.loaded = false; d.phase = 'leave'; d.vy = 1;
+          d.loaded = false; d.phase = 'leave'; d.timer = 0; d.vy = 1;
         }
         break;
-      case 'leave': steer(d, player, 70, pz * d.ax - px * d.az + 3, hover + 7, 12, dt); if (out > 58) return endDrone(); break;
+      case 'leave': steer(d, player, 70, pz * d.ax - px * d.az + 3, hover + 7, 12, dt); if (out > 58 || d.timer < -30) return endDrone(); break;
       case 'fall':
         d.vy -= 9.8 * dt; d.spin += dt * 9;
         if (Math.random() < dt * 14) fx.smoke(p.set(d.x, d.y, d.z), 0.25);
-        if (d.y <= groundY(d.x, d.z) + 0.15) {
-          onBlast(p.set(d.x, groundY(d.x, d.z) + 0.15, d.z), d.loaded ? 'bomb' : 'crash');
+        if (blocked(d.x, d.y, d.z, d.x + d.vx * dt, d.y + d.vy * dt, d.z + d.vz * dt, p) || d.y <= groundY(d.x, d.z) + 0.15) {
+          if (d.y <= groundY(d.x, d.z) + 0.15) p.set(d.x, groundY(d.x, d.z) + 0.15, d.z);
+          onBlast(p, d.loaded ? 'bomb' : 'crash');
           return endDrone();
         }
         break;
     }
     if (player.dead && d.phase !== 'fall') d.phase = 'leave';
+    if (d.phase !== 'fall' && (d.y < high - 1 || blocked(d.x, d.y, d.z, d.x + d.vx * dt, d.y + d.vy * dt, d.z + d.vz * dt, p))) { d.vx = d.vz = 0; d.vy = Math.max(d.vy, 5); } // önce yükselir
     d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
     group.position.set(d.x, d.y, d.z);
     group.rotation.set(THREE.MathUtils.clamp(d.vz * 0.04, -0.4, 0.4) + d.spin, d.spin * 0.6, THREE.MathUtils.clamp(-d.vx * 0.05, -0.4, 0.4) + d.spin * 0.7);
@@ -136,11 +153,13 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast }) {
     if (drone) updateDrone(dt, time, player);
     if (falling) {
       const f = falling;
-      f.v += 9.8 * dt; f.y -= f.v * dt;
+      f.v += 9.8 * dt;
+      const onRoof = blocked(f.x, f.y, f.z, f.x, f.y - f.v * dt, f.z, p);
+      f.y = onRoof ? p.y : f.y - f.v * dt;
       bomb.visible = true; bomb.position.set(f.x, f.y, f.z);
-      if (f.y <= groundY(f.x, f.z) + 0.12) {
+      if (onRoof || f.y <= groundY(f.x, f.z) + 0.12) {
         falling = null; bomb.visible = false;
-        onBlast(p.set(f.x, groundY(f.x, f.z) + 0.12, f.z), 'bomb');
+        onBlast(p.set(f.x, onRoof ? f.y + 0.1 : groundY(f.x, f.z) + 0.12, f.z), 'bomb');
       }
     }
     for (const g of grenades) if (g.on) updateGrenade(g, dt, player);

@@ -5,7 +5,9 @@ Bu belge web sürümünü anlatır. Godot sürümünün güncel kapsamı [Godot 
 **Tek cümle:** Siperin eriyor, karşıdan geliyorlar, ne kadar dayanırsın?
 Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgusal. Bayrak yalnızca oyuncunun görünümünü değiştirir.
 
-**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, F sar, E al, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 5 dron, F sar, E al, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+
+**Dron (5):** çömelip 1,8 sn'de kaldırırsın, 20 sn uçar. Fare yön, W/S hız, sol tuş ya da çarpma patlatır, 5 bırakır. Bedenin yerinde kalır, vurulursa yayın kopar. Başta 1, en çok 2; 8 öldürmede bir ya da yerden. [Ayrıntı](DRON.md)
 
 **Serbest haritada korku ve duygu**
 - **Karanlık iç mekân:** çatı altında ortam kararır, dışarının sesi boğulur, betonda ayak sesi ve damla duyulur. Fenersiz oyuncuyu düşman en çok 12 m'den görür; ateş edince 1,5 sn görünür olur. T feneri yakar, düşmanın görüşü 15 m uzar.

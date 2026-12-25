@@ -18,7 +18,7 @@ export function createHud(root, onPad) {
   for (const side of ['l', 'r', 't', 'b']) el(cross, side);
   const guns = el(root, 'guns'), other = el(guns, 'other'), held = el(guns, 'held');
   const name = el(held, 'name'), mag = el(held, 'mag'), reserve = el(held, 'reserve');
-  const offer = el(root, 'offer');
+  const offer = el(root, 'offer'), feed = el(root, 'feed');
   const wave = el(root, 'wave'), hint = el(root, 'hint'), card = el(root, 'card'), pads = el(root, 'pads');
   const marks = Array.from({ length: MARKS }, () => ({ node: el(root, 'mark'), used: false }));
   const wrap = el(root, 'bleed');
@@ -39,10 +39,15 @@ export function createHud(root, onPad) {
     hideHint() { hintTime = 0; },
     wave(line, seconds = 2.6) { text(wave, line); waveTime = seconds; },
     /** hand, back: { name, mag, reserve } | null */
-    guns(hand, back, low) {
+    guns(hand, back, low, drones = 0) {
       text(name, hand.name); text(mag, String(hand.mag)); text(reserve, String(hand.reserve));
-      text(other, back ? `${back.name}  ${back.mag + back.reserve}` : '');
+      text(other, [drones && `Dron ${drones}`, back && `${back.name}  ${back.mag + back.reserve}`].filter(Boolean).join('   '));
       flag(guns, 'low', low); show(guns, true);
+    },
+    /** Dron ekranı: kalan pil (sn) ve sinyal (0..1); null kapatır. */
+    feed(battery, signal) {
+      show(feed, battery !== null);
+      if (battery !== null) { text(feed, `PİL ${Math.max(0, Math.ceil(battery))}   SİNYAL ${Math.round(signal * 100)}`); flag(feed, 'low', battery < 5 || signal < 0.4); }
     },
     /** Yerdeki eşyanın üstündeki yazı (ekran oranı, kadraja sığar); boşsa kaybolur. */
     offer(line, x, y) {
@@ -97,6 +102,6 @@ export function createHud(root, onPad) {
       show(hint, hintTime > 0); show(wave, waveTime > 0);
       for (const m of marks) { show(m.node, m.used); m.used = false; }
     },
-    clear() { hintTime = waveTime = 0; show(card, false); show(guns, false); show(offer, false); show(cross, false); show(wrap, false); this.pads(false, {}); this.update(0); },
+    clear() { hintTime = waveTime = 0; show(card, false); show(guns, false); show(offer, false); show(feed, false); show(cross, false); show(wrap, false); this.pads(false, {}); this.update(0); },
   };
 }

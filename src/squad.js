@@ -14,6 +14,7 @@ const CLUMSY = 24; // dost yakında da bu uzaklıktaki kadar dağıtır: işi oy
 const HOP = 18; // ateş altında tek atılım (m)
 const WALK = { enemy: 1.7, ally: 2.2 }; // dost, yürüyen oyuncuya yetişir
 const GLOOM = 12, BEAM = 15; // çatı altındaki karanlıkta görülme uzaklığı; yanan fenerin görüşe eklediği (m)
+const DREAD = 12, HEARD = 30; // oyuncunun dronundan ürkme ve onu fark etme uzaklığı (m)
 const DYING = [38, 55], CREEP = 5; // yaralı dostun ömrü ve başta sürünmesi (sn)
 const MEMORY = 12, RUMOR = 20; // gördüğünü ve duyduğunu aklında tutma (sn)
 const RULES = { enemy: { ...ENEMY, ready: TEMPER.ready }, ally: ALLY };
@@ -29,14 +30,14 @@ const stance = (f) => (f.s ? f.s.state : f.state);
 const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const height = (f) => {
   const s = stance(f);
-  return s === 'prone' || s === 'crawl' ? 0.3 : s === 'crouch' || s === 'blind' ? 0.7 : s === 'run' ? 1.05 : 1.35;
+  return s === 'air' ? 0 : s === 'prone' || s === 'crawl' ? 0.3 : s === 'crouch' || s === 'blind' ? 0.7 : s === 'run' ? 1.05 : 1.35;
 };
 
 /** spots: map.covers sırasında, cover alanı dolu · onShot(e, from, to) → vurdu mu · toss(from, x, z) */
 export function createSquad({ scene, space, nav, covers, fx, sound, render, createSoldier, groundY, spots, onShot, toss }) {
   const list = [], dead = [], turn = [], choice = [];
   const rumor = { enemy: { x: 0, z: 0, age: Infinity }, ally: { x: 0, z: 0, age: Infinity } }; // tarafın duyduğu son silah sesi
-  let me = { x: 0, y: 0, z: 0, yaw: 0, state: 'walk', dead: true }, sight = 45, seed = 100, nade = 6, frame = 0;
+  let me = { x: 0, y: 0, z: 0, yaw: 0, state: 'walk', dead: true }, air = null, sight = 45, seed = 100, nade = 6, frame = 0;
 
   const standing = (e) => !e.dead && e.phase !== 'crawl';
   const live = (f) => f && (f === me ? !me.dead : standing(f));
@@ -88,7 +89,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   /** 0 görmez (duvar, uzak) · 1 hedef siperinin arkasında, siperi dövülür · 2 açıkta */
   function sees(e, f, x = peeking(e) ? e.hold.px : e.x, z = peeking(e) ? e.hold.pz : e.z, up = e.low ? 0.4 : 1.5) {
     const d = Math.hypot(f.x - x, f.z - z);
-    if (d > (f.lit ? sight + BEAM : f.dark ? GLOOM : sight)) return 0;
+    if (d > (f === air ? HEARD : f.lit ? sight + BEAM : f.dark ? GLOOM : sight)) return 0;
     eye.set(x, groundY(x, z) + up, z); body.set(f.x, f.y + height(f), f.z);
     if (space.raycast(eye, body)) return 0;
     const c = covers.raycast(eye, body);
@@ -101,17 +102,18 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     if (f !== e.foe) { e.foe = f; e.seen = 0; e.direct = Infinity; }
     e.see = see;
     if (!see) return;
+    if (f === air) { e.alert = 10; return; } // dronun yeri aranacak yer değildir
     e.lx = f.x; e.lz = f.z; e.last = 0; e.alert = 10;
     if (see === 2) e.direct = 0;
   }
-  const foeAt = (e, i) => (i === 0 ? (e.side === 'enemy' ? me : null) : list[i - 1].side !== e.side ? list[i - 1] : null);
+  const foeAt = (e, i) => (i === 0 ? (e.side === 'enemy' ? me : null) : i > list.length ? (e.side === 'enemy' ? air : null) : list[i - 1].side !== e.side ? list[i - 1] : null);
   function sense(e) {
     e.look = 0.1 + rnd() * 0.1;
     if (!live(e.foe)) { e.foe = null; e.see = 0; }
     if (e.foe) spotted(e, e.foe, sees(e, e.foe));
     if (e.see || firing(e)) return;
-    for (let k = 0; k <= list.length; k++) { // her bakışta başka bir aday
-      const f = foeAt(e, e.scan = (e.scan + 1) % (list.length + 1));
+    for (let k = 0; k <= list.length + 1; k++) { // her bakışta başka bir aday
+      const f = foeAt(e, e.scan = (e.scan + 1) % (list.length + 2));
       if (!live(f) || f === e.foe) continue;
       const see = sees(e, f);
       if (see) spotted(e, f, see);
@@ -246,7 +248,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     e.s.setState(e.low ? 'prone' : 'crouch');
   }
   function go(e) {
-    e.phase = 'move'; e.path.length = 0; e.ask = true; e.stuck = e.tries = 0; e.speed = 0; e.low = e.blind = false;
+    e.phase = 'move'; e.flee = false; e.path.length = 0; e.ask = true; e.stuck = e.tries = 0; e.speed = 0; e.low = e.blind = false;
     return true;
   }
   function engage(e, blind = false) {
@@ -263,13 +265,13 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     choice.length = 0;
     let near = null, best = Infinity;
     const full = onMe() >= SHOOTERS;
-    for (let i = 0; i <= list.length; i++) {
+    for (let i = 0; i <= list.length + 1; i++) {
       const f = foeAt(e, i);
       if (!live(f) || (f === me && full)) continue;
       const see = sees(e, f);
       if (!see) continue;
       choice.push(f);
-      const c = gap(e, f) + (see === 1 ? 12 : 0) + rnd() * 8;
+      const c = gap(e, f) + (see === 1 ? 12 : 0) - (f === air ? 10 : 0) + rnd() * 8;
       if (c < best) { best = c; near = f; }
     }
     if (!near) return;
@@ -284,8 +286,9 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
       return;
     }
     mark(e); know(e);
+    if (e.foe === air && e.see && engage(e)) return;
     const d = gap(e, known), mine = gap(e, me);
-    if (enemy && nade <= 0 && e.see && e.last < 4 && gap(e, e.foe) < NADE && gap(e, e.foe) > 5) {
+    if (enemy && nade <= 0 && e.see && e.foe !== air && e.last < 4 && gap(e, e.foe) < NADE && gap(e, e.foe) > 5) {
       nade = range([10, 16]); e.phase = 'throw'; e.timer = 0; e.tossed = false; e.low = false;
       e.s.setState('crouch'); e.s.setFacing(Math.atan2(e.z - e.lz, e.lx - e.x)); e.s.throwGrenade(1.1);
       return;
@@ -323,6 +326,9 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     if (e.side === 'ally') {
       const r = ALLY.spread * Math.max(CLUMSY, d) * Math.sqrt(rnd()), k = rnd() * Math.PI * 2;
       side = Math.cos(k) * r; up = Math.sin(k) * r * 0.7;
+    } else if (foe === air) { // hızlı ve küçük: çoğu mermi boşa gider
+      const r = rnd() * (0.9 + 0.08 * air.speed), k = rnd() * Math.PI * 2;
+      side = Math.cos(k) * r; up = Math.sin(k) * r;
     } else if (e.see === 1) { side = (rnd() - 0.5) * 1.3; up = (rnd() - 0.45) * 0.8; } else {
       const fresh = e.seen <= 0;
       e.err = aimError(e.err, { fresh, distance: d, miss: TEMPER.miss, suppressed: e.sup });
@@ -409,7 +415,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     let n = 0;
     turn.length = 0; turn.push(...list, ...dead);
     for (const e of turn) {
-      const dx = e.x - pos.x, dz = e.z - pos.z, d = Math.hypot(dx, dz, 0.4) / size;
+      const dx = e.x - pos.x, dz = e.z - pos.z, d = Math.hypot(dx, dz, Math.max(0.4, pos.y - e.y - 1)) / size;
       if (d > 2.6) continue;
       eye.set(pos.x, pos.y + 0.5, pos.z); body.set(e.x, e.y + 0.7, e.z);
       if (space.raycast(eye, body)) { e.sup = 1.3; continue; }
@@ -448,7 +454,8 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   function advance(e, dt) {
     if (e.ask) return;
     if (e.side === 'ally' && gap(e.hold, me) > ESCORT[1] + 4) { settle(e); e.phase = 'hide'; e.timer = 0; return; } // oyuncu uzaklaştı, gidilen yer eskidi
-    if (e.see === 2) { // yolda karşılaştı
+    if (e.see === 2 && e.foe === air && !e.flee) { settle(e); if (engage(e)) return; }
+    if (e.see === 2 && e.foe !== air) { // yolda karşılaştı
       const d = gap(e, e.foe), rest = gap(e, e.hold);
       if ((e.hold.open && (e.side === 'enemy' || gap(e, me) < ESCORT[1])) || (d < 10 && rest > 4)) {
         settle(e);
@@ -477,7 +484,18 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
     hide(e, -0.9); e.wait = e.hold.open ? 0.5 : TEMPER.advance * (0.7 + rnd() * 0.6);
   }
 
+  /** Üstüne gelen dron: kimi kaçar, kimi donup bakar, kalanı ateş eder. Uçuş başına bir kez. */
+  function startle(e) {
+    const d = gap(e, air);
+    if (e.fear === air || d > DREAD || e.phase === 'crawl' || e.phase === 'throw' || !sees(e, air)) return;
+    e.fear = air; e.alert = 10;
+    const r = rnd();
+    if (r < 0.45 && reach(e, e.x + (e.x - air.x) / d * 9, e.z + (e.z - air.z) / d * 9, 5)) { go(e); e.flee = true; }
+    else if (r < 0.7) { settle(e); hide(e); e.low = false; e.timer = 1.8; spotted(e, air, 2); e.s.setState('walk'); }
+  }
+
   function think(e, dt) {
+    if (air && e.side === 'enemy') startle(e);
     e.timer -= dt; e.seen -= dt; e.wait -= dt; e.alert -= dt; e.last += dt; e.direct += dt; e.look -= dt;
     e.sup = Math.max(0, e.sup - dt * 0.35);
     if (e.phase !== 'crawl' && e.look <= 0) sense(e);
@@ -532,7 +550,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
   }
 
   function update(dt, player) {
-    me = player; frame++; nade -= dt;
+    me = player; air = me.air ?? null; frame++; nade -= dt;
     rumor.enemy.age += dt; rumor.ally.age += dt;
     route();
     turn.length = 0; turn.push(...list);
@@ -542,7 +560,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
       // Uzakta ve sırtımızda ya da siste olan dört karede bir düşünür
       e.debt += dt;
       const far = gap(e, me);
-      if (far > 40 && (far > sight || ahead(e) < 0) && (frame + i) % 4) continue;
+      if (far > 40 && !(air && gap(e, air) < 40) && (far > sight || ahead(e) < 0) && (frame + i) % 4) continue;
       const step = Math.min(e.debt, 0.15);
       e.debt = 0;
       think(e, step);
@@ -552,7 +570,7 @@ export function createSquad({ scene, space, nav, covers, fx, sound, render, crea
       e.s.update(Math.min(step, 1 / 30)); // yayları büyük adımda dağılır
     }
     for (const e of dead) { e.age += dt; if (e.age < 9) e.s.update(dt); }
-    if (dead.length > KEEP) { // görünürken yok olmaz
+    if (dead.length > KEEP && !air) { // görünürken yok olmaz
       const i = dead.findIndex((e) => gap(e, me) > sight || (ahead(e) < 0 && gap(e, me) > 8));
       if (i >= 0) dead.splice(i, 1)[0].s.dispose();
     }

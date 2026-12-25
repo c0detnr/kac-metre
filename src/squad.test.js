@@ -320,3 +320,24 @@ test('karanlıkta uzaktan görülmez, fener görüş mesafesini aşar', () => {
   assert.equal(shots({}, -20), true); assert.equal(shots({ dark: true }, -20), false); assert.equal(shots({ dark: true }, -9), true);
   assert.equal(shots({}, -34), false); assert.equal(shots({ lit: true }, -34), true);
 });
+
+test('oyuncunun dronu: düşman ateş eder, kimi kaçar, bomba atmaz; uçuş bitince unutur', () => {
+  let shots = 0, ran = 0, froze = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const { spots, solids } = field(), a = arena({ spots, solids, seed, me: { x: 45, z: 45, state: 'crouch' } });
+    const es = [0, 1, 2].map((i) => a.squad.spawn('enemy', i * 5 - 5, -10));
+    a.run(1);
+    const air = { x: 0, y: 3, z: 6, speed: 13, state: 'air', dead: false };
+    a.player.air = air; a.log.nades = 0;
+    a.run(5, (t) => {
+      air.z = 6 - t * 2.4;
+      for (const e of es) { if (e.fear === air && e.phase === 'move') ran++; if (e.s.state === 'walk' && e.phase === 'hide') froze++; }
+    });
+    shots += a.log.shots.filter((s) => s.foe === air).length;
+    assert.equal(a.log.nades, 0);
+    air.dead = true; a.player.air = null;
+    a.run(1);
+    for (const e of es) assert.notEqual(e.foe, air);
+  }
+  assert.ok(shots > 40 && ran > 0 && froze > 0, `${shots} ${ran} ${froze}`);
+});

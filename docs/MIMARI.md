@@ -151,6 +151,12 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `me.lit` (fener) görüşü 15 m uzatır, `me.dark` (fenersiz çatı altı) 12 m'ye indirir.
 - `sound` ses modülünün dünya koordinatı alan hâlidir: `shot(who, x, z, weapon)`, `scream(x, z)`, `bodyfall(x, z)`, `headshot(x, z)`.
 
+- `me.air`: oyuncunun havadaki dronu ya da `null`. Yalnız düşman hedef alır; yeri aranacak yer olarak hatırlanmaz.
+
+## src/drone.js (saf) — `createFlight({ space, groundY, bounds, from, yaw })`
+`{ x, y, z, yaw, pitch, roll, speed, battery, signal, hp, rising, dead, hurt(damage) → düştü mü, update(dt, turn, tilt, gas, body) → null | 'hit' | 'lost' }`. Önce dikine kalkar, siperi aşar. Akış `roam.js` içinde: `fpv.stage` = `prep → air → static → back`. `ground()` her aşamayı keser.
+- `createThreats({ ..., space })`: verilirse düşman dronu duvar ve çatının üstünden dolaşır, bomba çatıda patlar. Eski oyun vermez.
+
 ## src/tempo.js (saf) — `createTempo({ rnd })`
 `update(dt, { contact, enemies, allies, wounded }) → olay | null`. Olay: `{ type: 'patrol', count } | { type: 'assault', count } | { type: 'drone' } | { type: 'shell' } | { type: 'ally' } | { type: 'calm' }`. 10 saniye kuralı burada. `spawnPoint(posts, me, clear, rnd)`: 28-60 m uzakta ve görünmeyen doğuş yeri ya da null.
 

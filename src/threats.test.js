@@ -47,3 +47,25 @@ test('bomba oyuncunun derinliğinde elle alınır, sesi bakışa göre yandan ge
   assert.ok(threats.reach(me));
   assert.equal(threats.reach({ x: 0, y: 0 }), null);
 });
+
+test('dron binanın içinden geçmez, bombası çatıda patlar', async () => {
+  const { createSpace } = await import('./body.js');
+  const bounds = { x0: -90, x1: 90, z0: -90, z1: 90 }, wall = (x, z, hw, hd, y0, y1) => ({ x, z, hw, hd, rot: 0, y0, y1, material: 'concrete' });
+  const solids = [wall(0, -4, 5, 0.15, 0, 11), wall(0, 4, 5, 0.15, 0, 11), wall(-5, 0, 0.15, 4, 0, 11), wall(5, 0, 0.15, 4, 0, 11), wall(0, 0, 5, 4, 2.8, 3)];
+  const space = createSpace({ solids, bounds }), noop = () => {}, me = { x: 0.5, y: 0, z: 0.5, yaw: 0 };
+  let bombs = 0;
+  for (let k = 0; k < 12; k++) {
+    const blasts = [], threats = createThreats({ scene: new THREE.Scene(), space, groundY: () => 0, fx: { smoke: noop, tracer: noop }, render: { horizon: noop }, audio: { drone: () => ({ set: noop, stop: noop }), impact: noop, whistle: noop }, onBlast: (pos, kind) => blasts.push({ y: pos.y, kind }) });
+    me.yaw = k; threats.sendDrone(me);
+    let last = null;
+    for (let t = 0; t < 60 && threats.drone; t += 1 / 30) {
+      threats.update(1 / 30, t, me);
+      const d = threats.drone;
+      if (d && last) assert.equal(space.raycast(last, d), null, `${k}: ${JSON.stringify(last)}`);
+      last = d && { x: d.x, y: d.y, z: d.z };
+    }
+    assert.equal(threats.drone, null, 'işi bitince gider');
+    for (const b of blasts) { bombs++; assert.ok(b.y >= 2.9, `${b.y}`); }
+  }
+  assert.ok(bombs >= 10, `${bombs}`);
+});
