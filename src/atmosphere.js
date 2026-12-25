@@ -138,7 +138,7 @@ function drift(scene) {
   // Sokağa saçılmış evrak: yavaş süzülür, yere yakın takla atar.
   const sheet = new THREE.PlaneGeometry(.21,.29,1,2); sheet.attributes.position.setZ(2,.03); sheet.attributes.position.setZ(3,.03); sheet.computeVertexNormals();
   const papers = new THREE.InstancedMesh(sheet,leaves.material,18);
-  for(let i=0;i<18;i++) papers.setColorAt(i,tint.set([0x8f8b80,0x7c776a,0x9a968c][i%3]));
+  for(let i=0;i<18;i++) papers.setColorAt(i,tint.set([0x6b685f,0x565247,0x787469][i%3]));
   const batches=[flakes,leaves,scraps,papers];
   scene.add(...batches);
   for (const mesh of batches) mesh.frustumCulled=false;
@@ -158,6 +158,7 @@ function drift(scene) {
         else obj.position.set(x+(a+k*(ice ? .7 : 9))%32-16,dy,1-c+.45*Math.sin(k+a));
         obj.rotation.set(k*4,k*1.7,a+k);
         obj.scale.set(s,mesh===scraps ? .46*s : s,ice ? s : s*1.25);
+        if(page) obj.scale.multiplyScalar(Math.hypot(obj.position.x-x,obj.position.z-(me.z??0))<4 ? 0 : .7); // kameranın burnunda dev sayfa olmasın
         obj.updateMatrix(); mesh.setMatrixAt(i,obj.matrix);
       }
       mesh.visible=mesh.count>0;

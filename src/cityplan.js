@@ -294,10 +294,15 @@ export function cityPlan({ i0, i1, j0, j1, river, hub, seed, crossings, characte
   }
   /** Meydanın eşyası: ray ve vagon, depo tankı, anıt ya da tahliye otobüsleri. Parçalar wreckage.js içinde yerleşir. */
   function furnish(block, cx, cz, u, v, y) {
-    const rot = Math.atan2(-v,u), at = (a,b) => [cx+u*a-v*b, cz+v*a+u*b];
+    let rot = Math.atan2(-v,u);
+    const at = (a,b) => [cx+u*a-v*b, cz+v*a+u*b];
     const set = (kind, a, b, turn = 0, more) => { const [x,z] = at(a,b); if (encloses(ring(block),x,z) && road(x,z) > 3.4) props.push({ kind, x, z, rot:rot+turn, ...more }); };
     const model = { rail:0, parade:1 }[own.square];
-    if (model !== undefined) for (const back of [-15,-12,-18,-9,-21]) if ([0,6,-6,12,-12].some(a => build(...at(a,back), rot, 7, y, { model }))) break;
+    // Anıt yapı hangi yana sığarsa meydan o yana döner.
+    if (model !== undefined) search: for (let n=0; n<4; n++) {
+      for (const back of [-15,-18,-12,-21,-9,-6]) for (const a of [0,6,-6,12,-12,18,-18]) if (build(...at(a,back), rot, 7, y, { model })) break search;
+      [u,v] = [-v,u]; rot = Math.atan2(-v,u);
+    }
     if (own.square === 'rail' || own.square === 'depot') for (const [b,cars] of own.square === 'rail' ? [[7.5,[-20,-10.5,11]],[12.5,[-12,3,12.5]]] : [[11,[-14,-4,14]]]) {
       for (let a=-28; a<=28; a+=8) set('rails', a, b);
       cars.forEach((a,n) => set(n===1 && b>12 ? 'tipcar' : 'wagon', a+range(-1,1), b, n===2 ? .06 : 0, { over:true }));
@@ -319,7 +324,7 @@ export function cityPlan({ i0, i1, j0, j1, river, hub, seed, crossings, characte
   // Bulvara bitişik, başlangıca yakın bir ada pazar meydanı olur.
   for (const [a,b] of own.squares) {
     const x = rx+Math.sign(a)*BANK+a, z = axis+b;
-    const away = b => { const [a,c] = middle(b.p); return Math.hypot(a-x,c-z); };
+    const away = b => { const [a,c] = middle(b.p); return Math.hypot(a-x,c-z) - (own.square==='market' ? 0 : 7*Math.min(...extent(b.p,...longest(b.p)))); }; // eşyalı meydan geniş ada ister
     squares.add(blocks.reduce((a,b) => away(b) < away(a) ? b : a));
   }
   for (const block of blocks) {
@@ -424,7 +429,7 @@ export function cityPlan({ i0, i1, j0, j1, river, hub, seed, crossings, characte
   }
 
   // --- Kentin dış yanı: çevre sokağına bakan bahçeli evler, ardında seyrelen tek tük yapı. Komşu parçanın zeminini değiştirmez.
-  const inland = s => corners(s).every(([x,z]) => x>x0+5 && x<x1-5 && z>z0+5 && z<z1-5 && !inTown(x,z));
+  const inland = s => corners(s).every(([x,z]) => x>x0+5.6 && x<x1-5.6 && z>z0+5.6 && z<z1-5.6 && !inTown(x,z));
   function cottage(x, z, rot, style) {
     const s = { x, z, rot, w:WIDE[style], d:DEEP[style] };
     if (!inland(s) || [...poles.values()].flat().some(o => Math.abs(o.x-x)<12 && Math.abs(o.z-z)<12 && Math.hypot(...[0,1].map(k => place(s,0,s.d/2+1)[k]-[o.x,o.z][k])) < 1.6)) return null;

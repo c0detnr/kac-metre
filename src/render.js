@@ -25,7 +25,7 @@ const GAP = 0.4, SKIN = 0.25; // kameranın duvarla arasında istenen ve asla a�
 
 // fog/gap/cloud: ufuk, bulut aralığı, bulut. sun: yön + hâlenin darlığı. density: asker boyunda metre başına sis.
 const TIMES = {
-  morning: { fog: [0.077, 0.109, 0.147], gap: [0.045, 0.071, 0.11], cloud: [0.106, 0.143, 0.18], sun: [0.40, 0.30, -0.87, 5], glow: [0.050, 0.048, 0.040], key: 0xbfdaf7, power: 1.0, hemi: 3.0, density: 0.028, haze: 9, fire: 0.25, lamp: 0.25 },
+  morning: { fog: [0.077, 0.109, 0.147], gap: [0.045, 0.071, 0.11], cloud: [0.106, 0.143, 0.18], sun: [0.40, 0.30, -0.87, 5], glow: [0.050, 0.048, 0.040], key: 0xbfdaf7, power: 1.0, hemi: 3.0, density: 0.028, haze: 9, fire: 0.25, lamp: 0 },
   noon: { fog: [0.104, 0.110, 0.110], gap: [0.078, 0.084, 0.086], cloud: [0.128, 0.134, 0.134], sun: [-0.35, 0.80, -0.50, 3], glow: [0.020, 0.020, 0.019], key: 0xdde2e0, power: 1.3, hemi: 3.6, density: 0.017, haze: 16, fire: 0.15, lamp: 0 },
   evening: { fog: [0.062, 0.057, 0.051], gap: [0.026, 0.029, 0.032], cloud: [0.076, 0.069, 0.061], sun: [0.24, 0.17, -0.96, 34], glow: [0.56, 0.206, 0.073], key: 0xf0c098, power: 5, hemi: 1.4, density: 0.019, haze: 12, fire: 0.5, lamp: 0.7 },
   night: { fog: [0.040, 0.050, 0.052], gap: [0.005, 0.008, 0.0105], cloud: [0.062, 0.078, 0.081], sun: [-0.42, 0.40, -0.82, 26], glow: [0.075, 0.095, 0.105], key: 0xccdff5, power: 1.7, hemi: 1.5, density: 0.020, haze: 22, fire: 1, lamp: 1 },
