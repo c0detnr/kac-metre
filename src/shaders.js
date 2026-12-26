@@ -105,7 +105,9 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
     // w'den sonra yerdeki pus koyulaşır: uzak düşman çamura değil açık fona düşer.
     float amount = 1.0 - exp(-(behind * uMoodFog.x + (behind + 2.5 * max(behind - uMoodFog.w, 0.0)) * uMoodFog.y * low * drift + edge));
     amount = max(amount, 0.10 * drift * exp(-max(vFogWorld.y, 0.0) * 2.5) * (uFogAir.y > 0.0 ? smoothstep(1.5, 3.5, length(away)) : step(vFogWorld.z, 2.0)));
-    amount = max(amount, uFogAir.z * smoothstep(76.0, 105.0, length(away.xz)));
+    #ifndef ALOFT // gökteki uçak: yüklenmemiş zemini örten pus ona inmez
+      amount = max(amount, uFogAir.z * smoothstep(76.0, 105.0, length(away.xz)));
+    #endif
     vec3 look = normalize(away);
     vec3 tint = fogColor + glow * (FIRE_COLOR * fogFar * fireGlow(cameraPosition, look) + 0.55 * sunGlow(look));
     gl_FragColor.rgb = mix(gl_FragColor.rgb, tint, amount);

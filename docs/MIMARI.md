@@ -31,12 +31,12 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 - `createJet()` → `{ group, ready, flame, lid(k) }`. `models/f35.glb` bir kez iner, burun -z. Dosyayı `tools/f35.py`, f35-astra'daki ZM144 modelinden üretir. `ready` model açılmazsa `false` verir, oyun o zaman yerde başlar.
 - `createDrop({ scene, groundY, fits, fx, onJump, onHit, onOpen, onCrash })`: aşamalar `jet → climb → fall → chute → done`. `glide`, `findLanding` ve `footprint` saftır (`drop.test.js`). `fits(x, z)` inilebilir yeri söyler.
 - `roam.js` içinde `dropping` doğruyken tempo çalışmaz, oyuncu vurulmaz, askerin zemini kendi ayağıdır. 45 m altında iniş yerinin çevresine iki taraf çağrılır. `?drop=0` yerde başlatır.
-- `chart.wide(on, x, z)` renkli geniş harita; `view.reach` daire, `view.landing` çarpı. `render.setThin(0..1)` havada sisi inceltir. `audio.jet()` → `{ set(pan, dist, güç), stop() }`.
+- `chart.wide(on, x, z)` renkli geniş harita; `view.reach` daire, `view.landing` çarpı. `render.setThin(0..1)` havada sisi inceltir. `audio.jet()` → `{ set(pan, dist, güç), stop() }`. Alçaktan geçen uçak `audio.overflight(uzaklık)` → `{ set(x), stop() }`: `jet_pass` kaydı, kükreme `LEAD` sn sonra vurur. `ALOFT` tanımlı malzeme yüklenmemiş zemini örten pustan etkilenmez.
 
 ## Cephe olayları
 
 - `src/front.js` vakit, hava ve yan mevzi olaylarını oyun süresiyle yönetir. Normal oyunda son 1,4 saniyede ateş eden komşu seçilir. Merminin konumu sabit kalır. Patlama sonrasında aynı askerin öldüğü doğrulanınca Merkez çağrıları başlar.
-- `src/atmosphere.js` keşif uçuşunu, geçen F-35'i, uzak çatışmayı, karı, rüzgârı ve mevzi ayrıntılarını yönetir. Keşif dronu görseldir. Bomba taşıyan hedef dronu `src/threats.js` yönetir.
+- `src/atmosphere.js` keşif uçuşunu, geçen F-35'i, uzak çatışmayı, karı, rüzgârı ve mevzi ayrıntılarını yönetir. `space` verilirse F-35 yolundaki en yüksek yapının üstünden geçer; `update(..., heat)` geçiş sıklığıdır (savaş 1, sakin 0,35, atlayış 0). Keşif dronu görseldir. Bomba taşıyan hedef dronu `src/threats.js` yönetir.
 - `src/craters.js` üç haritanın zemin parçalarına ve yükseklik sorgusuna aynı çukur profilini uygular. Yeni elde özgün konum ve normaller geri yüklenir. Oyuncunun yürüdüğü tahta yol korunur.
 
 ## src/props.js — `createProps(scene, { groundY })`

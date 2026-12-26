@@ -118,7 +118,7 @@ export function createRoam(canvas, hudRoot) {
   let tank = tanks[0]; // binilen, yürürken en yakındaki sağlam tank
   for (const t of tanks) { t.group.visible = false; scene.add(t.group); }
   const squad = createSquad({ scene, space, nav, covers, fx, sound, render, createSoldier, groundY, spots, onShot: squadShot, toss: enemyGrenade });
-  const atmosphere = createAtmosphere({ scene, map: { coverSpots: [], ...map }, me, audio: near, fx, render });
+  const atmosphere = createAtmosphere({ scene, map: { coverSpots: [], ...map }, me, audio: near, fx, render, space });
   // Uçaktan atlayış. ?drop=0 yerde başlatır.
   const drop = createDrop({
     scene, groundY, fx,
@@ -1255,7 +1255,7 @@ export function createRoam(canvas, hudRoot) {
       if (prop.type !== 'vehicle' && prop.solid) unblock(prop.solid);
       blast(new THREE.Vector3(prop.x, groundY(prop.x, prop.z) + 0.3, prop.z), prop.type);
     }
-    atmosphere.update(dt, time, soldier, phase === 'play');
+    atmosphere.update(dt, time, soldier, phase === 'play', dropping ? 0 : quiet < 8 ? 1 : 0.35);
     covers.update(dt); fx.update(dt); props.update(dt);
     const { x: sx, z: sz } = seat();
     for (const s of spots) {
