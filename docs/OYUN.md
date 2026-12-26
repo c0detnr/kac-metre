@@ -7,7 +7,7 @@ Bu belge web sürümünü anlatır. Godot sürümünün güncel kapsamı [Godot 
 **Tek cümle:** Siperin eriyor, karşıdan geliyorlar, ne kadar dayanırsın?
 Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgusal. Bayrak yalnızca oyuncunun görünümünü değiştirir.
 
-**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 5 dron, E düşen bombayı geri at, 1/2 ya da tekerlek M416 ve RPG, V basılı şarjöre bak, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 3 dron, E düşen bombayı geri at, 1/2 ya da tekerlek M416 ve RPG (haritanın solundaki siluet listesinde eldeki beyaz, ötekiler gri), V basılı şarjöre bak, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
 
 **Açılış: uçaktan atlayış (serbest harita).** Oyun F-35'te başlar.
 - **Uçakta:** A/D uçağı döndürür. Üstte altındaki ve ilerideki bölgenin adı yazar. Haritada bölgeler renkli ve adlıdır, kesikli daire şimdi atlarsan inebileceğin alandır. **Space** atlar, 28 sn'de atlamazsan kendiliğinden atlanır.
@@ -19,7 +19,7 @@ Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgu
 - **R:** dolu şarjör takar. Yeni şarjör yuvaya oturmadan kesilirse eskisi kalır.
 - Şarjör ya da roket bitince asker kendiliğinden yenisini takar. İncelerken ateşe basılırsa önce şarjör oturur; tuş hâlâ basılıysa ateş edilir.
 
-**Dron (5):** çömelip 1,8 sn'de kaldırırsın, 20 sn uçar. Fare yön, W/S hız, sol tuş ya da çarpma patlatır, 5 bırakır. Bedenin yerinde kalır, vurulursa yayın kopar. Sayısı sınırsız: patladıktan ya da bırakıldıktan 5 sn sonra yenisi sırtında. [Ayrıntı](DRON.md)
+**Dron (3):** çömelip 1,8 sn'de kaldırırsın, 20 sn uçar. Fare yön, W/S hız, sol tuş ya da çarpma patlatır, 3 bırakır. Bedenin yerinde kalır, vurulursa yayın kopar. Sayısı sınırsız: patladıktan ya da bırakıldıktan 5 sn sonra yenisi sırtında. [Ayrıntı](DRON.md)
 
 **Serbest haritada korku ve duygu**
 - **Karanlık iç mekân:** çatı altında ortam kararır, dışarının sesi boğulur, betonda ayak sesi ve damla duyulur. Fenersiz oyuncuyu düşman en çok 12 m'den görür; ateş edince 1,5 sn görünür olur. T feneri yakar, düşmanın görüşü 15 m uzar.

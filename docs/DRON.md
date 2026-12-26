@@ -1,11 +1,11 @@
 # Oyuncunun FPV dronu
 
-Durum: 2026-12-25, serbest haritada (`src/roam.js`) çalışıyor. Tuş **5**. Uçuş kuralları `src/drone.js` içinde.
+Durum: 2026-12-25, serbest haritada (`src/roam.js`) çalışıyor. Tuş **3**. Uçuş kuralları `src/drone.js` içinde.
 
 **Tek cümle:** 20 saniyeliğine avcı sensin, ama bedenin orada savunmasız duruyor.
 
 ## Akış
-1. **5:** asker olduğu yerde çömelir, dronu çıkarır, gözlüğü takar (1,8 sn). Vurulursa ya da 5'e yeniden basılırsa kesilir.
+1. **3:** asker olduğu yerde çömelir, dronu çıkarır, gözlüğü takar (1,8 sn). Vurulursa ya da 3'e yeniden basılırsa kesilir.
 2. **Uçuş:** ekran dronun kamerasına geçer. Fare yön, W/S hızlan ve yavaşla. Dron hep ileri akar. Pil 20 sn.
 3. **Vuruş:** sol tuş ya da çarpma patlatır. Araç ve varil zincirleme patlar, siper arkasındaki düşman ölür.
 4. **Dönüş:** patlayınca yayın yarım saniye karlanır, sonra bedene dönülür.

@@ -212,4 +212,4 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `rifle.js`: `buildRifle` = silah + `buildMag(m, kind, bone, clear)`. `FEEDS[k]` fişek yerlerini, takipçiyi, pencereyi ve tutuş noktasını verir; `n` şarjör kapasitesiyle aynı olmalı (testli). `grip` yoksa besleme silahta kalır.
 - `soldier.setAmmo(mag, yedek)` oyuncunun şarjörünü ve yeleğini doldurur; çağrılmazsa asker eskisi gibi görünür. `inspect(0..1)` şarjörü çıkarır, `peek(eye, focus)` bakış noktalarını yazar. `reload(süre, { from, rounds, keep })`: `from` başlangıç oranı, `rounds` yeni şarjör, `keep` eskisi yeleğe döner. Oran `SEAT` olunca `rules` tarafında da `load()` çağır.
 - `render.setPeek(0..1, eye, focus)` kamerayı omuzdan ele indirir. O sırada `aimRay` omuz ışınını vermeye devam eder.
-- `audio.magazine(out)`: çıkarma ya da takma sesi. `hud.guns` içinde `mag` yoksa sayı yazılmaz.
+- `audio.magazine(out)`: çıkarma ya da takma sesi. `hud.slots(kinds, active, ready)` silah listesini çizer; siluetler `src/silhouette.js` içinde oyundaki modelden çıkar.

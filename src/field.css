@@ -52,6 +52,10 @@ body:has(#intro:not([hidden])) #hud, .tuning #hud { visibility: hidden; }
   clip-path: polygon(1% 3%, 14% 0, 31% 2%, 52% .5%, 74% 2.5%, 97% 0, 100% 16%, 98.5% 38%, 100% 61%, 98% 83%, 99.5% 97%, 81% 100%, 58% 98%, 37% 99.5%, 17% 98%, 0 100%, 1.8% 76%, 0 54%, 1.5% 29%); }
 #hud > .chart.big { right: 50%; bottom: 50%; transform: translate(50%, 50%); }
 #hud > .chart.big.on { opacity: .93; }
-#hud.charted > .guns { bottom: calc(198px + env(safe-area-inset-bottom)); }
+#hud > .slots { right: calc(200px + env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); height: 172px; display: flex; flex-direction: column; justify-content: space-evenly; transition-duration: .3s; }
+.slot { display: flex; align-items: center; gap: 10px; color: #8d8c86; font-size: 17px; line-height: 1; font-variant-numeric: lining-nums; }
+.slot canvas { position: static; width: 96px; height: 34px; filter: brightness(.55) drop-shadow(0 0 3px #000); }
+.slot.active { color: #fff; } .slot.active canvas { filter: drop-shadow(0 0 3px #000); }
+.slot.out { opacity: .4; }
 #hud > .cross div { background:#ffffee; box-shadow:0 1px 2px #000,0 0 1px #000; }
 #hud > .cross.blocked div { background:#ed945a; }

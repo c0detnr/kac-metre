@@ -169,7 +169,7 @@ export function createChart(root, map) {
       resize();
     },
     get big() { return big; },
-    show(on) { box.classList.toggle('on', on); root.classList.toggle('charted', on && !big); if (!on && big) this.toggle(); },
+    show(on) { box.classList.toggle('on', on); if (!on && big) this.toggle(); },
     update(dt, view) { time += dt; marks.update(dt); if ((wait -= dt) > 0) return; wait = STEP; draw(view); },
   };
 }
