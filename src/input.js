@@ -1,4 +1,5 @@
 // Fare (pointer lock), dokunmatik ve klavye tek duruma iner. Ayrım saf (createControls), DOM bağı ayrı (bindInput).
+import { DEV } from './dev.js';
 
 const SWIPE_TIME = 0.26, SWIPE = 36; // sol yarıda bu kadar hızlı ve uzun yana kayma siper değiştirir (sn, px)
 const SETTLE = 0.07, STILL = 9; // kımıldamayan sol parmak bu kadar sonra ateştir; kayan parmak tek mermi bile atmaz
@@ -57,6 +58,7 @@ export function createControls({ free = false } = {}) {
       if (code === 'KeyF') { keyWrap = down; return true; }
       if (free) { if (down) held.add(code); else held.delete(code); if (MOVE[code]) return true; }
       const name = press[code];
+      if (name === 'ghost' && !DEV) return false;
       if (name && down) events.push(name);
       return !!name;
     },

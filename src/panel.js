@@ -1,4 +1,5 @@
 import {WEAPONS} from './rules.js';
+import {DEV} from './dev.js';
 
 const options = items => Object.entries(items).map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
 const titles = {morning:'Morning', noon:'Noon', evening:'Evening', night:'Night'};
@@ -99,7 +100,7 @@ export function createPanel(game, canvas, wardrobe) {
   get('close').onclick=get('resume').onclick=toggle;
   get('customize').onclick=wardrobe.open;
   window.addEventListener('keydown',e=>{
-    if (wardrobe.active) return;
+    if (wardrobe.active || !DEV) return;
     if(e.code==='KeyP'||(!panel.hidden && e.code==='Escape')) {
       e.preventDefault(); e.stopImmediatePropagation();
       if(!e.repeat) toggle();

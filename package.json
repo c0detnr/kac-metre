@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "itch": "node tools/itch.mjs"
   },
   "dependencies": {
     "three": "0.188.0"
