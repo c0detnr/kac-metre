@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>Kaç Metre</title>
+<title>It Already Saw You</title>
 <link rel="icon" href="data:,">
 <link rel="preload" href="fonts/spectral-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/spectral-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
@@ -72,14 +72,19 @@
 </style>
 <link rel="stylesheet" href="src/field.css">
 <link rel="stylesheet" href="src/wardrobe.css">
-<canvas tabindex="-1" aria-label="Kaç Metre"></canvas>
+<canvas tabindex="-1" aria-label="It Already Saw You"></canvas>
 <div id="hud"></div>
-<section id="intro" hidden>
-  <small>SONSUZ CEPHE　 /　 <span id="location"></span></small>
-  <h1>Kaç Metre</h1>
-  <p id="start"></p>
-  <button id="prepare">Askeri hazırla</button>
-  <div id="keys"><b>Sağ tuş</b> Omuzla　 <b>Kısa tık</b> Optik　 <b>A D</b> Siper değiştir　 <b>P</b> Saha ayarları</div>
+<section id="intro" aria-label="Ana menü" hidden>
+  <i id="target"></i>
+  <h1><img src="logo.png" alt="It Already Saw You"></h1>
+  <nav>
+    <button id="enter">Cepheye in</button>
+    <button id="prepare">Askeri hazırla</button>
+    <button id="settings">Saha ayarları</button>
+    <button id="help">Kontroller</button>
+  </nav>
+  <div id="keys" hidden><div></div><button id="back">Geri</button></div>
+  <small id="location"></small>
 </section>
 <script type="importmap">{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }</script>
 <script type="module" src="src/main.js"></script>

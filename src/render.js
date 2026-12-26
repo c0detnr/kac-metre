@@ -257,7 +257,7 @@ export function createRender(canvas, { torch = false } = {}) {
       snow = 1; flying = want;
       mood.uFogAir.value.x = flying ? 1 : 0;
       if (flying) { scoped = null; zoom = 1; hold = 0; }
-      else { x = view.x; y = view.y; z = view.z; VIEWS[view.mode].forEach((k, i) => { pose[i] = k; speed[i] = 0; if (i < 3) rig[i] = k; }); }
+      else { x = view.x; y = view.y; z = view.z; (VIEWS[view.mode] ?? VIEWS.walk).forEach((k, i) => { pose[i] = k; speed[i] = 0; if (i < 3) rig[i] = k; }); }
       setFog();
     }
     finalPass.uniforms.uFeed.value.set(flying || snow > 0 ? 1 : 0, clamp(Math.max(snow, flying ? 1 - view.signal : 0), 0, 1), flying ? 0.35 : 0);

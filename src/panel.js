@@ -98,6 +98,7 @@ export function createPanel(game, canvas, wardrobe) {
   }
   get('close').onclick=get('resume').onclick=toggle;
   get('customize').onclick=wardrobe.open;
+  document.getElementById('settings').onclick=toggle;
   window.addEventListener('keydown',e=>{
     if (wardrobe.active) return;
     if(e.code==='KeyP'||(!panel.hidden && e.code==='Escape')) {

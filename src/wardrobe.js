@@ -98,7 +98,6 @@ export function createWardrobe(game) {
   const get = selector => panel.querySelector(selector);
   const turn = get('.turn'), choices = get('.choices'), status = get('output');
   const tabs = Array.from(panel.querySelectorAll('[data-tab]'));
-  const prepare = document.getElementById('prepare');
   let scene, model, draft, tab, zoom, yaw, height;
   const clamp = THREE.MathUtils.clamp;
   const startYaw = -Math.PI/2+.54;
@@ -177,12 +176,8 @@ export function createWardrobe(game) {
     disposeModel();
     game.controls.reset();
     panel.close();
-    if (document.activeElement === prepare) renderer.domElement.focus({preventScroll:true});
   }
-  prepare.onclick=open;
-  prepare.onkeydown=e=>{
-    if (e.code==='Enter' || e.code==='Space') e.stopPropagation();
-  };
+  document.getElementById('prepare').onclick=open;
   panel.oncancel=e=>{e.preventDefault(); close();};
   panel.onchange=e=>{
     const {name,value}=e.target;

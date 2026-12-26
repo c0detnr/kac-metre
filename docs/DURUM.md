@@ -148,3 +148,6 @@ Aşağıdaki kayıt Three.js sürümüne aittir. Godot ilerlemesi yukarıda izle
 - Bot ölçümü: el medyanı 193 sn (124-311), hedef 3-5 dk. Ayar: `src/rules.js` `WAVES`, `ENEMY`, `WEAPONS`.
 
 **Fikirler (karar bekliyor):** el bombası, topçu desteği, sis bombası, yaralı dostu kurtarma.
+26 Aralık 2026 · It Already Saw You menü logosu hazırlandı. PNG 1920×766 doğrulandı. Menüde denenmedi.
+26 Aralık 2026 · Web ana menüsüne logo eklendi, içerik ortalandı. npm test 140/140 geçti. Tarayıcıda görsel kontrol bekliyor.
+- [x] Tamamlandı — 2026-12-26 · Ana menü dron yayını oldu: logo ve dört satır solda, asker sağda hedef köşesinde, kontroller ayrı listede, girişte kilitlenme ve kesilme. Yayından atlayışa geçerken çıkan `updateFeed` hatası düzeltildi. Chrome'da serbest harita, siper, orman, yatay ve dikey telefon emülasyonu, klavye akışı, panel, asker hazırlığı ve atlayışa geçiş hatasız. Aynı koşulda FPS 20,3 yerine 21,4 (1920×862, akşam yağmuru, başsız Chrome). Node 140/140. Gerçek telefon denenmedi.

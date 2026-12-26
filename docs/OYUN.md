@@ -9,7 +9,9 @@ Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgu
 
 **Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 3 dron, G el bombası (sınırsız, baktığın yere 9-32 m, değince patlar), E düşen bombayı geri at, 1/2 ya da tekerlek M416 ve RPG (haritanın solundaki siluet listesinde eldeki beyaz, ötekiler gri), V basılı şarjöre bak, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
 
-**Açılış: uçaktan atlayış (serbest harita).** Oyun F-35'te başlar.
+**Ana menü.** Oyuncuyu izleyen dronun yayını. Cepheye in, Askeri hazırla, Saha ayarları, Kontroller. Fare ya da yukarı ve aşağı ok ile Enter; Esc kontrollerden döner. Boşluğa tıklamak oyunu başlatmaz.
+
+**Açılış: uçaktan atlayış (serbest harita).** Cepheye in seçilince hedef köşesi askere kilitlenir, yayın kesilir ve oyun F-35'te başlar.
 - **Uçakta:** A/D uçağı döndürür. Üstte altındaki ve ilerideki bölgenin adı yazar. Haritada bölgeler renkli ve adlıdır, kesikli daire şimdi atlarsan inebileceğin alandır. **Space** atlar, 28 sn'de atlamazsan kendiliğinden atlanır.
 - **Atlayış:** kanopi açılır, kokpitten atlarsın (fırlatma koltuğu yok), 1 sn sonra paraşüt açılır. Uçak sen atladıktan sonra füzeyle vurulur ve düşer.
 - **Paraşütte:** fare yön, W/S uzağa ve yakına, Shift hızlı iniş; yaklaşık 12 sn sürer. Haritadaki çarpı iniş yerindir. Son 24 m'de su, bina ve duvardan uzağa süzülür. Havadayken sana ateş edilir ama vurulmazsın.

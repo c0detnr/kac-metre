@@ -1,4 +1,4 @@
-#prepare, #panel #customize {
+#panel #customize {
   color: #f0eae0;
   background: #151b1ae0;
   cursor: pointer;
@@ -8,7 +8,7 @@
   margin-top: 20px;
   pointer-events: auto;
 }
-#prepare:hover, #panel #customize:hover { border-color:#ffc492; background:#333631; }
+#panel #customize:hover { border-color:#ffc492; background:#333631; }
 #panel #customize { width:100%; font-size:14px; padding:8px; margin-top:10px; }
 body:has(#wardrobe[open]) :is(#intro,#hud,#panel) { visibility:hidden; }
 #wardrobe {
@@ -76,8 +76,6 @@ body:has(#wardrobe[open]) :is(#intro,#hud,#panel) { visibility:hidden; }
   .choices p { margin-top:10px; }
   #wardrobe .tools button { min-width:36px; min-height:36px; }
   #wardrobe .tools [data-action=reset] { min-width:54px; }
-  #intro h1 { margin-bottom:10px; }
-  #prepare { margin-top:10px; }
 }
 @media(max-width:850px) {
   #wardrobe[open] { grid-template-columns:1fr min(52%,370px); }

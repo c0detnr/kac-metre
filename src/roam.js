@@ -1062,6 +1062,18 @@ export function createRoam(canvas, hudRoot) {
     render.setTorch(spot, chest.set(spot.x + sin * 10, spot.y + Math.tan(p.pitch) * 10 - 0.5, spot.z - cos * 10));
   }
 
+  /** Açılış: karşıda süzülen düşman dronunun yayını. Asker sağda kalır, solu menüye bırakır. */
+  function watched(dt) {
+    const turn = p.yaw + 0.55 + 0.16 * Math.sin(time * 0.17), far = 2.8 + 0.2 * Math.sin(time * 0.23);
+    chest.set(me.x, me.y + 1.2, me.z);
+    at.set(me.x + Math.sin(turn) * far, me.y + 2.2 + 0.1 * Math.sin(time * 0.9), me.z - Math.cos(turn) * far);
+    const wall = space.raycast(chest, at, { covers: true });
+    if (wall) at.lerpVectors(chest, at, wall.t * 0.85);
+    const aside = render.camera.aspect > 1 ? 0.46 : 0;
+    render.setView({ mode: 'fpv', free: true, pos: at, x: me.x, y: me.y, z: me.z, yaw: turn + Math.PI - aside, pitch: -0.36, roll: 0.03 * Math.sin(time * 0.7), signal: 0.95 });
+    render.track(dt, time, 0);
+  }
+
   // ---- Akış ----
   function update(dt) {
     if (paused) { controls.events.length = 0; return; }
@@ -1088,7 +1100,7 @@ export function createRoam(canvas, hudRoot) {
     audio.setHurt(phase === 'play' ? hurtGoal * 0.8 : 0);
     render.setFade(fade);
 
-    if (phase !== 'play') trackPlayer(dt);
+    if (phase === 'title') watched(dt); else if (phase !== 'play') trackPlayer(dt);
     if (!dropping) soldier.group.position.set(me.x, me.y, me.z);
     soldier.group.visible = !render.scoped && (!dropping || drop.out);
     soldier.update(dt);

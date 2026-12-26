@@ -1479,6 +1479,6 @@ export function createSoldier({ appearance = null, side = 'player', seed = 1, gr
   };
   self.update(1 / 60); // ilk karede poz hazır
   first = true;
-  self.joints = P; // deneme sayfası için
+  self.joints = P; // menünün hedef köşesi ve deneme sayfası için
   return self;
 }
