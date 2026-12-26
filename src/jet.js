@@ -10,6 +10,7 @@ export function createJet() {
   const flame = new THREE.Mesh(new THREE.ConeGeometry(.42, 1.9, 14, 1, true).rotateX(Math.PI / 2).translate(0, -.14, 6.7),
     new THREE.MeshBasicMaterial({ color: 0xff9a4a, transparent: true, opacity: .22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
   const ready = (file ??= new GLTFLoader().loadAsync(new URL('../models/f35.glb', import.meta.url).href)).then(({ scene }) => {
+    scene.traverse((o) => { if (o.material) o.material.defines = { ...o.material.defines, ALOFT: '' }; });
     const body = scene.clone();
     canopy = body.getObjectByName('Canopy');
     group.add(body, flame);

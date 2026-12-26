@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildDrone } from './threats.js';
 import { createJet } from './jet.js';
+import { LEAD } from './audio.js';
 
 const rand = THREE.MathUtils.randFloat;
 const tau = 2 * Math.PI;
@@ -134,12 +135,15 @@ function drift(scene) {
   };
 }
 
-export function createAtmosphere({ scene, map, me, audio, fx, render }) {
-  const jet=createJet(), scout=buildDrone().group;
+const JET = { speed:120, far:380, low:24, over:9, pair:.35, wait:[9,18] }; // hız (m/sn), geçişin yarı yolu, en az yükseklik, çatının üstünde pay (m), çift gelme payı, savaşta iki geçiş arası (sn)
+
+/** space: varsa uçak yolundaki en yüksek yapının üstünden geçer. */
+export function createAtmosphere({ scene, map, me, audio, fx, render, space=null }) {
+  const jets=[createJet(),createJet()], scout=buildDrone().group;
   const blades=map.coverSpots?.length && grass(scene,map); // ot ve kovanlar eski şeridin ölçüsüne göre dizilir
   const weather=drift(scene);
   if(blades) litter(scene,map);
-  jet.group.visible=false; scene.add(jet.group,scout);
+  scene.add(scout,...jets.map(j=>j.group));
   const a=new THREE.Vector3(), b=new THREE.Vector3(), UP=new THREE.Vector3(0,1,0), turn=new THREE.Quaternion();
   // o: çıkış yeri ve yönü. Sağa ve ileri uzaklık dünya yerine çevrilir; eski haritada yön hep -z'dir.
   const free=me.yaw!==undefined;
@@ -150,15 +154,46 @@ export function createAtmosphere({ scene, map, me, audio, fx, render }) {
   };
   const pan=p=>(p.x-me.x)*Math.cos(me.yaw??0)+(p.z-(me.z??0))*Math.sin(me.yaw??0);
   const near=origin({}), battle=origin({});
-  let flight, motor, flyIn, nextJet, burstIn, shots, sign, high, breathIn, dustIn;
+  let flight, motor, flyIn, pass=null, passIn, burstIn, shots, sign, high, breathIn, dustIn;
   function clear() {
     motor?.stop(); motor=flight=null;
-    scout.visible=jet.group.visible=false;
-    flyIn=rand(5,12); nextJet=Math.random()<.46;
+    pass?.roar?.stop(); pass=null; passIn=rand(4,9);
+    scout.visible=false; for(const j of jets) j.group.visible=false;
+    flyIn=rand(12,30);
     burstIn=rand(.4,2.3); shots=0; breathIn=.35; dustIn=.3;
     blades && blades.clear();
   }
-  function update(dt,t,player,active) {
+  /** Yarısı arkadan gelip başın üstünden ileri kaçar, kalanı önden enine geçer. */
+  const above=[];
+  function launch() {
+    const o=origin({}), along=Math.random()<.55, side=Math.random()<.5?-1:1;
+    const yaw=o.yaw+(along ? rand(-.3,.3) : side*rand(1.2,1.9)), c=from(new THREE.Vector3(),o,along ? rand(-16,16) : 0,0,along ? 0 : rand(70,95));
+    const dx=Math.sin(yaw), dz=-Math.cos(yaw);
+    let top=o.y;
+    if(space) for(let k=-110;k<=110;k+=5) for(const s of space.near(c.x+dx*k,c.z+dz*k,8,above)) top=Math.max(top,s.y1);
+    c.y=Math.max(o.y+JET.low+rand(0,7),top+JET.over);
+    // Oyuncuya en yakın geçtiği an ve uzaklık: ses oradan yola çıkar
+    const near=(me.x-c.x)*dx+((me.z??0)-c.z)*dz, dist=Math.hypot(c.x+dx*near-me.x,c.y-o.y,c.z+dz*near-(me.z??0));
+    pass={c,dx,dz,yaw,age:0,bank:rand(-.22,.22),count:Math.random()<JET.pair?2:1,dist,hit:(JET.far+near)/JET.speed+dist/343,roar:null,shook:false};
+  }
+  function flyPass(dt) {
+    const p=pass, d=(p.age+=dt)*JET.speed-JET.far;
+    for(let i=0;i<p.count;i++) { // ikincisi sağ arkada
+      const {group,flame}=jets[i], k=d-i*24;
+      group.visible=true;
+      group.position.set(p.c.x+p.dx*k-p.dz*i*19,p.c.y+i*4,p.c.z+p.dz*k+p.dx*i*19);
+      group.rotation.set(.02,-p.yaw,p.bank,'YXZ'); // burun -z
+      flame.scale.setScalar(rand(1,1.5)); flame.material.opacity=.6;
+    }
+    if(!p.roar && p.age>=p.hit-LEAD) p.roar=audio.overflight(p.dist);
+    p.roar?.set(pan(jets[0].group.position));
+    if(!p.shook && p.age>=p.hit) { p.shook=true; render.shake((me.indoor ? .2 : .45)/(1+Math.max(0,p.dist-30)/40)); }
+    if(d<JET.far+40) return;
+    for(const j of jets) j.group.visible=false;
+    pass=null; passIn=rand(...JET.wait); // ses kendi kuyruğuyla söner
+  }
+  /** heat: geçişlerin sıklığı; savaşta 1, sakinken azı, 0 yeni uçak yollamaz. */
+  function update(dt,t,player,active,heat=1) {
     const {climate}=render;
     if(blades) blades.update(dt,t,climate.gust); weather(t,me,climate); fx.gust(climate.gust);
     if(climate.snow>.2 && !me.dead && !render.scoped && (breathIn-=dt)<=0) {
@@ -180,29 +215,20 @@ export function createAtmosphere({ scene, map, me, audio, fx, render }) {
       burstIn=--shots ? rand(.085,.18) : rand(2.5,8);
     }
     if(!active) return;
+    if(pass) flyPass(dt); else if(heat && (passIn-=dt*heat)<=0) launch();
     if(!flight && (flyIn-=dt)<=0) {
-      const dir=Math.random()<.5?1:-1;
-      flight={jet:nextJet, dir, start:origin({},.7), age:0};
-      nextJet=!nextJet;
-      motor=flight.jet ? audio.jet() : audio.drone();
+      flight={dir:Math.random()<.5?1:-1, start:origin({},.7), age:0};
+      motor=audio.drone();
     }
     if(!flight) return;
-    const {jet:large,dir,start}=flight, age=flight.age+=dt;
-    const obj=large ? jet.group : scout;
+    const {dir,start}=flight, age=flight.age+=dt, obj=scout;
     obj.visible=true;
-    if(large) {
-      from(obj.position,start,dir*(age-4)*70,30,58);
-      obj.rotation.set(.03,-dir*Math.PI/2,-dir*.22,'YXZ'); // burun -z
-      obj.quaternion.premultiply(turn.setFromAxisAngle(UP,-start.yaw));
-      motor.set(pan(obj.position),Math.hypot(obj.position.x-me.x,obj.position.y-start.y,obj.position.z-(me.z??0)),1);
-    } else {
-      from(obj.position,start,dir*(age-5)*3,6.3+Math.sin(age)*.35,44-age*6);
-      obj.rotation.set(.17,dir*.36,.11*Math.sin(age*2));
-      obj.quaternion.premultiply(turn.setFromAxisAngle(UP,-start.yaw));
-      motor.set(pan(obj.position),Math.hypot(obj.position.x-me.x,obj.position.y-start.y,obj.position.z-(me.z??0)),.46+.06*Math.sin(age));
-    }
-    if(age>(large?8:10)) {
-      obj.visible=false; motor?.stop(); motor=flight=null; flyIn=rand(13,34);
+    from(obj.position,start,dir*(age-5)*3,6.3+Math.sin(age)*.35,44-age*6);
+    obj.rotation.set(.17,dir*.36,.11*Math.sin(age*2));
+    obj.quaternion.premultiply(turn.setFromAxisAngle(UP,-start.yaw));
+    motor.set(pan(obj.position),Math.hypot(obj.position.x-me.x,obj.position.y-start.y,obj.position.z-(me.z??0)),.46+.06*Math.sin(age));
+    if(age>10) {
+      obj.visible=false; motor?.stop(); motor=flight=null; flyIn=rand(35,75);
     }
   }
   clear();

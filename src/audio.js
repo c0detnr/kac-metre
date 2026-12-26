@@ -4,10 +4,12 @@ const TAU = Math.PI * 2;
 const SOUND_SPEED = 343;
 const MAX_VOICES = 28;
 const MAX_DRONES = 4;
+export const LEAD = 1.6; // uçak geçişi: kaydın başından kükremenin vurduğu ana kadar (sn)
 
 const rnd = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
+// lead: en gür yere vuruş bu kadar sonra gelir (sn), öncesi yaklaşmadır
 // n: varyant sayısı · at: vuruşun başladığı eşik (tepeye oran), öncesi kesilir · dur: en uzun süre (döngüde baştan bu kadarı) · loop: ek yerindeki geçiş, sn
 // synth: yedek ses [süzgeç, Hz, sönüm sn, gövde Hz]; yoksa dosya açılmayınca o ses hiç çalmaz
 const SOUNDS = {
@@ -30,6 +32,7 @@ const SOUNDS = {
   tree_fall: { n: 1, at: 0.08, dur: 3, synth: ['lp', 700, 0.4, 70] },
   thunder: { n: 2, at: 0.08, dur: 6, synth: ['lp', 160, 1.2, 35] },
   pickup: { n: 1, at: 0.08, dur: 0.9, synth: ['bp', 1700, 0.04, 200] },
+  jet_pass: { n: 3, lead: LEAD, dur: 8 },
   fire: { n: 1, loop: 0.4 },
   explosion_near: { n: 3, at: 0.25, dur: 4, synth: ['lp', 420, 0.4, 45] },
   explosion_far: { n: 3, at: 0.1, dur: 3.4, synth: ['lp', 180, 0.5, 40] },
@@ -149,7 +152,7 @@ function phoneRing() {
 
 // ---------- Örnekleri hazırlama ----------
 // Baştaki sessizliği ve uzun kuyruğu keser, seviyeyi eşitler, döngünün ek yerini kapatır
-function prepare(channels, { at = 0, dur = Infinity, loop, stereo }) {
+function prepare(channels, { at = 0, dur = Infinity, loop, stereo, lead: before }) {
   let ch = channels;
   if (!stereo && ch.length > 1) ch = [ch[0].map((v, i) => (v + ch[1][i]) / 2)];
   const lead = ch[0];
@@ -166,6 +169,12 @@ function prepare(channels, { at = 0, dur = Infinity, loop, stereo }) {
     for (const v of lead) peak = Math.max(peak, Math.abs(v));
     while (first < last && Math.abs(lead[first]) < peak * at) first++;
     while (last > first && Math.abs(lead[last]) < peak * 0.004) last--;
+    if (before) { // vuruş: 50 ms'lik gürlüğün en gürün yarısına ilk çıktığı yer
+      const w = Math.floor(SR * 0.05), rms = [];
+      for (let o = 0; o + w <= lead.length; o += w) { let s = 0; for (let i = o; i < o + w; i++) s += lead[i] ** 2; rms.push(Math.sqrt(s / w)); }
+      const top = Math.max(...rms);
+      first = Math.max(0, rms.findIndex((v) => v > top * 0.5) * w - Math.floor(before * SR));
+    }
     first = Math.max(0, first - 44);
     last = Math.min(last, first + Math.floor(dur * SR));
     ch = ch.map(c => {
@@ -689,6 +698,20 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
           side.pan.setTargetAtTime(clamp(x / (dist + 12), -.9, .9), t, .08);
         },
         stop() { amp.gain.setTargetAtTime(0, ctx.currentTime, .25); src.stop(ctx.currentTime + 1.5); },
+      };
+    },
+    /** Alçaktan geçen savaş uçağı. Kükreme LEAD sn sonra vurur; dist en yakın uzaklık (m). set(pan yönü x), stop(). */
+    overflight(dist) {
+      const v = play('jet_pass', { gain: 2.2 / (1 + Math.max(0, dist - 30) / 110), pan: 0, rate: rnd(0.96, 1.04), lp: 20000, send: 0.3, prio: 4, bus: yard });
+      if (!v) return { set() {}, stop() {} };
+      // Kayıtta göğse vuran bas zayıf: altına süzülmüş gürültü girer
+      const src = bufferSource(pick('jet'), true), deep = ctx.createBiquadFilter(), chest = ctx.createGain(), hit = v.t0 + LEAD;
+      deep.frequency.value = 95; chest.gain.value = 0; chest.gain.setValueAtTime(0, hit - 0.25);
+      chest.gain.linearRampToValueAtTime(1.6, hit + 0.15); chest.gain.setTargetAtTime(0, hit + 0.6, 1.3);
+      src.connect(deep).connect(chest).connect(v.input); v.nodes.push(deep, chest); addSource(v, src); src.stop(v.t0 + 7);
+      return {
+        set(x) { v.pan.setTargetAtTime(clamp(x / (Math.abs(x) + 30), -0.85, 0.85), ctx.currentTime, 0.06); },
+        stop() { if (voices.has(v)) kill(v, 0.4); },
       };
     },
     /** Kulaktaki rüzgâr: set(hız 0..1, kumaş çırpınması 0..1), stop(). Boğulmaz, yönü yoktur. */

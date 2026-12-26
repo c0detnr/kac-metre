@@ -4,6 +4,7 @@
 
 ## Three.js web | Aktif geliştirme
 
+- [x] Tamamlandı — 2026-12-26 · Sık ve alçak F-35 geçişleri: savaşta ~20 sn'de bir (önce ~60), en az 24 m, çatıların 9 m üstü. Üç yeni kayıt (ElevenLabs, 270 kredi) ve altında bas. Ölçüm: yaklaşma -50 dB, kükreme 0,3 sn'de -16 dB, kırpılma yok. Chrome'da geçişler görüntülendi, kulakla dinlenmedi. Node 142/142.
 - [x] Tamamlandı — 2026-12-26 · G ile el bombası (serbest harita): sınırsız, 0,9 sn'lik atış, baktığın yere 9-32 m, yere ya da duvara değince patlar. Chrome'da M416 ve RPG ile atış, art arda basma ve atış sırasında silah değiştirme denendi. Node 140/140.
 - [x] Tamamlandı — 2026-12-26 · Haritanın solunda silah siluetleri: 1 M416, 2 RPG, 3 dron. Eldeki beyaz, ötekiler gri, hazır olmayan dron soluk. Dron 5'ten 3'e alındı, haritanın üstündeki silah yazısı kalktı. Chrome'da üç seçim, dron uçuşu ve büyük harita denendi. Node 139/139.
 - [x] Tamamlandı — 2026-12-25 · Uçaktan atlayış. Helikopterin yerini F-35 aldı (19 bin üçgen, 1 MB). Bölge haritadan seçiliyor, kanopiden atlanıyor, uçak ardından vuruluyor, paraşütle iniliyor. Node 136/136. Chrome'da 16 tohumda rastgele inişin hepsi açık zemine oldu, ardından 20 sn savaş hatasız. Intel, 1920×1020: uçakta ortanca kare 16,7 ms, paraşütte 33,2 ms; uçakta bir kez 133 ms takılma. Sesler kulakla dinlenmedi.
