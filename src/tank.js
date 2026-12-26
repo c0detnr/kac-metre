@@ -197,18 +197,21 @@ export function createTank({ space, groundY, bounds, loaded = () => true, crush 
   return self;
 }
 
+let model; // bütün tanklar aynı dosyadan giyinir
 /** Görünüm: tank'ın düğümlerine takılır, sync() her karede. Model açılmazsa ready false verir. */
 export function dressTank(tank) {
   const slide = [], matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), axis = new THREE.Vector3(1, 0, 0), about = new THREE.Vector3(0, 1, 0), half = new THREE.Quaternion();
   let wheels = null, gun = null, paint = null;
-  const ready = new GLTFLoader().loadAsync(new URL('../models/tank.glb', import.meta.url).href).then(({ scene }) => {
-    const part = (name) => { const o = scene.getObjectByName(name); o.removeFromParent(); return o; };
+  model ??= new GLTFLoader().loadAsync(new URL('../models/tank.glb', import.meta.url).href);
+  const ready = model.then((file) => {
+    const scene = file.scene.clone(), part = (name) => { const o = scene.getObjectByName(name); o.removeFromParent(); return o; };
     gun = part('Gun');
     const wheel = part('Wheel'), turret = part('Turret'), hull = part('Hull');
     for (const c of [...gun.children]) c.removeFromParent();
     for (const o of [gun, turret, hull]) { o.position.set(0, 0, 0); o.castShadow = o.receiveShadow = true; }
-    hull.material.aoMapIntensity = 0.35; // gölge kaynakta ters yüzlerle pişmiş, gövde üstünü karartıyor
-    paint = hull.material; // grimy kullanılmaz: kiri dünyaya bağlıdır, yürüyen gövdede kayar
+    paint = hull.material = turret.material = gun.material = hull.material.clone(); // yanan tank ötekileri karartmasın
+    paint.aoMapIntensity = 0.35; // gölge kaynakta ters yüzlerle pişmiş, gövde üstünü karartıyor
+    // grimy kullanılmaz: kiri dünyaya bağlıdır, yürüyen gövdede kayar
     wheels = new THREE.InstancedMesh(wheel.geometry, paint, 14);
     wheels.instanceMatrix.setUsage(THREE.DynamicDrawUsage); wheels.frustumCulled = false; wheels.castShadow = true;
     tank.group.add(hull, wheels); tank.turretNode.add(turret); tank.gunNode.add(gun);

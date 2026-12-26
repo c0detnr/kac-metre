@@ -205,7 +205,7 @@ export function createBridge(scene) {
   const indoor = (x, z) => roofs.some((r) => inSite(r, x, z) < 0);
   const trail = (x, z) => { const [u, v] = onBridge(x, z); return Math.abs(u) < BR.half + 1 && Math.abs(v) < BR.w + 0.5; };
   return {
-    id: 'bridge', name: 'Ternograd köprüsü', bounds: { x0: X0, x1: X1, z0: Z0, z1: Z1 }, start: { x: -33, z: 13.6, yaw: 1.0 },
+    id: 'bridge', name: 'Ternograd Bridge', bounds: { x0: X0, x1: X1, z0: Z0, z1: Z1 }, start: { x: -33, z: 13.6, yaw: 1.0 },
     groundY, solids, covers, props, indoor,
     chart: { // asker haritasının çizdiği yerler
       river: { line: RIVER, half: 6.3 }, roads: ROADS, lane: LANE, trench: TRENCH,

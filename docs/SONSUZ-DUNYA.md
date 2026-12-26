@@ -95,6 +95,6 @@ Mevcut üç saniyelik ölüm kartı ve yeni askerle doğma akışının yerine a
 | 2 | Aynı askerle kurtarma | Açık alan, bina, köprü ucu, dar siper, kurtarıcının vurulması ve hiç dost olmaması denenir. Oyuncu yerde kilitlenmez. |
 | 3 | Siper baskısı ve çoklu dron | Kapalı çatı korur, ses yönü anlaşılır, siperden çıkmak tehlikeli ama mümkündür. Kurtarma baskı altında da tamamlanır. |
 | 4 | Köprü, istasyon, sanayi çevresinde parçalı dünya ve iki eşzamanlı olay | Oyuncu iki yoldan birini seçer. Öteki olay ilerler. Geri dönüşte aynı sokaklar ve kararların etkisi görülür. |
-| 5 | Uzun yürüyüş ve çeşitlilik | Farklı tohumlarda kopuk yol, havada bina, tekrarlanan sahne ve ulaşılamayan hedef aranır. Uzun koşu, geri dönüş ve çatışma birlikte denenir. Yeni oturum temiz başlar. |
+| 5 | Uzun yürüyüş ve çeşitlilik | Farklı tohumlarda kopuk yfol, havada bina, tekrarlanan sahne ve ulaşılamayan hedef aranır. Uzun koşu, geri dönüş ve çatışma birlikte denenir. Yeni oturum temiz başlar. |
 
 Her aşamada mevcut Intel UHD ölçümünü aynı çözünürlükte karşılaştır. Kare sürelerinin ortancasını, yüzde 95 ve 99 değerlerini, en uzun takılmayı, belleği ve yüklü parça sayısını kaydet. İlk kısa testte görülen takılmalar çözülmeden ayrıntı ve asker sayısını büyütme.

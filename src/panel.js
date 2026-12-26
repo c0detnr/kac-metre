@@ -1,8 +1,8 @@
 import {WEAPONS} from './rules.js';
 
 const options = items => Object.entries(items).map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
-const titles = {morning:'Sabah', noon:'Öğle', evening:'Akşam', night:'Gece'};
-const skies = {dry:'Açık', rain:'Yağmur', storm:'Sağanak', fog:'Sis', gale:'Fırtına', winter:'Kış'};
+const titles = {morning:'Morning', noon:'Noon', evening:'Evening', night:'Night'};
+const skies = {dry:'Clear', rain:'Rain', storm:'Downpour', fog:'Fog', gale:'Storm', winter:'Winter'};
 const slider = (id, name, min, max) => `<label>${name}<input type="range" id="${id}" min="${min}" max="${max}" step="5"><output></output></label>`;
 
 // Oyunun DOM girişlerinden ayrı, fare kilidi bırakılınca da çalışır.
@@ -10,31 +10,31 @@ export function createPanel(game, canvas, wardrobe) {
   const panel = document.createElement('aside');
   panel.id = 'panel';
   panel.hidden = true;
-  panel.setAttribute('aria-label', 'Geliştirici paneli');
+  panel.setAttribute('aria-label', 'Developer panel');
   panel.innerHTML = `
-    <header><b>P</b> Saha ayarları <button id="close" aria-label="Kapat">×</button></header>
+    <header><b>P</b> Field settings <button id="close" aria-label="Close">×</button></header>
     <div id="stats"></div>
-    <button id="customize">Askeri hazırla</button>
-    <fieldset><legend>01　Teçhizat</legend>
-      <label>Silah<select id="weapon">${options(Object.fromEntries((game.guns ?? Object.keys(WEAPONS)).map(key=>[key,WEAPONS[key].name])))}</select></label>
-      ${slider('brightness','Retikül',15,180)}
-      ${slider('recoil','Geri tepme',0,180)}
+    <button id="customize">Set up soldier</button>
+    <fieldset><legend>01　Loadout</legend>
+      <label>Weapon<select id="weapon">${options(Object.fromEntries((game.guns ?? Object.keys(WEAPONS)).map(key=>[key,WEAPONS[key].name])))}</select></label>
+      ${slider('brightness','Reticle',15,180)}
+      ${slider('recoil','Recoil',0,180)}
     </fieldset>
-    <fieldset><legend>02　Görüntü</legend>
-      <label>Değişken hava ve vakit<input id="dynamic" type="checkbox"></label>
-      <label>Vakit<select id="time">${options(titles)}</select></label>
-      <label>Hava<select id="weather">${options(skies)}</select></label>
-      ${slider('motion','Kamera hareketi',0,150)}
-      ${slider('lens','Lens etkisi',0,160)}
-      ${slider('exposure','Pozlama',55,165)}
+    <fieldset><legend>02　Display</legend>
+      <label>Changing weather and time<input id="dynamic" type="checkbox"></label>
+      <label>Time<select id="time">${options(titles)}</select></label>
+      <label>Weather<select id="weather">${options(skies)}</select></label>
+      ${slider('motion','Camera motion',0,150)}
+      ${slider('lens','Lens effect',0,160)}
+      ${slider('exposure','Exposure',55,165)}
     </fieldset>
-    <fieldset><legend>03　Deneme</legend>
-      <label>Gece sağanağı<button id="incident">Yan mevziyi dene</button></label>
-      <label>Ölümsüzlük<input id="invincible" type="checkbox"></label>
-      <label>Sınırsız mühimmat<input id="ammo" type="checkbox"></label>
-      <label>Yapay zekâyı durdur<input id="freeze" type="checkbox"></label>
+    <fieldset><legend>03　Testing</legend>
+      <label>Night downpour<button id="incident">Try the flank</button></label>
+      <label>Invincible<input id="invincible" type="checkbox"></label>
+      <label>Unlimited ammo<input id="ammo" type="checkbox"></label>
+      <label>Freeze AI<input id="freeze" type="checkbox"></label>
     </fieldset>
-    <footer><button id="defaults">Sıfırla</button><button id="resume">Geri dön</button></footer>`;
+    <footer><button id="defaults">Reset</button><button id="resume">Back</button></footer>`;
   document.body.append(panel);
   const get = id => panel.querySelector('#'+id);
   const weapon = get('weapon'), hour = get('time'), weather = get('weather');
@@ -57,7 +57,7 @@ export function createPanel(game, canvas, wardrobe) {
       if (input.type === 'checkbox') input.checked = value;
       else {
         input.value = Math.round(value*100);
-        input.nextElementSibling.value = '%'+input.value;
+        input.nextElementSibling.value = input.value+'%';
       }
     }
   }
@@ -68,7 +68,7 @@ export function createPanel(game, canvas, wardrobe) {
     else {
       const target = input.id in settings ? settings : game.practice;
       target[input.id]=Number(input.value)/100;
-      input.nextElementSibling.value='%'+input.value;
+      input.nextElementSibling.value=input.value+'%';
       save();
     }
   };
@@ -113,8 +113,8 @@ export function createPanel(game, canvas, wardrobe) {
     } else {
       start=now; frames=0;
       const info=game.render.renderer.info.render;
-      get('stats').textContent=`${fps} FPS   /   ${info.calls} çizim   /   ${Math.round(info.triangles/1000)} bin üçgen`;
-      if (game.map.world) get('stats').textContent += ` · ${game.map.region.name} · Tohum ${game.map.seed} · ${game.map.chunks.size} parça`;
+      get('stats').textContent=`${fps} FPS   /   ${info.calls} draws   /   ${Math.round(info.triangles/1000)}k triangles`;
+      if (game.map.world) get('stats').textContent += ` · ${game.map.region.name} · Seed ${game.map.seed} · ${game.map.chunks.size} chunks`;
     }
     return !panel.hidden;
   };

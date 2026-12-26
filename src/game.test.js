@@ -255,6 +255,9 @@ test('silah tuşları', () => {
   const c = createControls();
   c.key('Digit1', true); c.key('Digit2', true); c.pad('swap', true);
   assert.deepEqual(c.events, ['slot0', 'slot1', 'swap']);
+  const f = createControls({ free: true });
+  for (const code of ['Digit1', 'Digit2', 'Digit3', 'KeyG']) f.key(code, true);
+  assert.deepEqual(f.events, ['slot0', 'slot1', 'drone', 'grenade']);
 });
 
 test('sarma süresi kanamadan kısa', () => assert.ok(PLAYER.wrap * 3 < PLAYER.bleed));

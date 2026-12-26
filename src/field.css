@@ -1,17 +1,61 @@
 canvas:focus { outline:none; }
 #intro {
-  position: fixed; inset: 0; pointer-events: none; color: #f0ece1; padding: 0 8vw;
-  align-content: center; background: linear-gradient(90deg,#0b1011bf,transparent 84%),linear-gradient(transparent 68%,#070b0bc7);
-  text-shadow: 0 2px 18px #0007;
+  --red: #ee4a35; --edge: clamp(22px, 5.5vw, 110px);
+  position: fixed; inset: 0; overflow: hidden; color: #e6e2d4; cursor: default;
+  background: linear-gradient(90deg, #060909e0, #06090999 30%, transparent 58%);
+  display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box;
+  padding: max(6vh, env(safe-area-inset-top)) var(--edge) max(5vh, env(safe-area-inset-bottom));
 }
-#intro small, #intro div, #panel legend, #panel #stats { font: 600 11px/1.6 Consolas, monospace; letter-spacing: .14em; }
-#intro small { color: #f5c197; border-left: 22px solid #de935c; padding-left: 12px; }
-#intro h1 { font-size: clamp(50px,10vw,148px); font-weight: normal; line-height: 1.06; letter-spacing: -.065em; margin: 12px 0 36px; }
-#intro p { font-size: clamp(17px,2vw,24px); margin: 0; }
-#intro p::before { content: '›'; color: #f5bc84; padding-right: 12px; }
-#intro div { position: absolute; bottom: 6vh; font: 14px/2 system-ui; letter-spacing: 0; color: #e3e3db; }
-#intro b { color: #fff; border-bottom: 1px solid #e29a67; margin-right: 4px; }
-@media (pointer: coarse), (max-width:650px) { #intro div { display: none; } }
+#intro[hidden], #intro [hidden] { display: none; }
+/* Logo üç dilim: yayın bozulunca ayrı ayrı kayar. Üstteki yarım harfli şerit kırpılır. */
+#intro h1 { position: relative; margin: 0; width: min(82vw, 74vh, 600px); aspect-ratio: 1920 / 698; }
+#intro h1 img, #intro h1::before, #intro h1::after { content: ''; position: absolute; left: 0; bottom: 0; width: 100%; aspect-ratio: 1920 / 766; }
+#intro h1::before, #intro h1::after { background: url(../logo.png) 0 0 / 100% 100%; }
+#intro h1::before { clip-path: inset(9.3% 0 78.6%); animation: slip 7s steps(1) infinite; --by: 3.5%; }
+#intro h1 img { clip-path: inset(21.4% 0 31.8%); animation: slip 7s steps(1) infinite; --by: -1.5%; }
+#intro h1::after { clip-path: inset(68.2% 0 0); animation: slip 7s steps(1) infinite; --by: 2.2%; }
+@keyframes slip { 0%, 100% { transform: none } 94% { transform: translateX(var(--by)) } 95% { transform: translateX(calc(var(--by) * -.6)) } 96% { transform: none } 97.5% { transform: translateX(calc(var(--by) * .4)) } 98.2% { transform: none } }
+#intro nav { display: flex; flex-direction: column; align-items: flex-start; }
+#intro button {
+  position: relative; padding: 5px 24px 5px 0; border: 0; background: none; cursor: pointer; outline: 0; text-align: left;
+  color: #b9b8ad; font: clamp(21px, 3.3vh, 32px)/1.35 Spectral, serif; transition: color .12s, translate .12s;
+}
+#intro #enter { font-size: clamp(30px, 5.4vh, 52px); }
+#intro button::before { content: ''; position: absolute; left: -20px; top: 22%; bottom: 22%; width: 6px; background: var(--red); opacity: 0; }
+/* Sayfa odakta değilken de ilk satır seçili görünür */
+#intro button:focus, #intro nav:not(:has(:focus)) #enter { color: #fff; translate: 20px 0; }
+#intro button:focus::before, #intro nav:not(:has(:focus)) #enter::before { opacity: 1; }
+#intro small { font-size: 17px; color: #b9b8ad; }
+/* Duraklatma: donmuş kare solar, logo küçülür */
+#intro.halt { background: linear-gradient(90deg, #060909f0, #060909a6 42%, #06090938); }
+#intro.halt h1 { width: min(46vw, 25vh, 210px); }
+#paused { margin: 5vh 0 0 -.04em; font: clamp(52px, 13vh, 124px)/1 Spectral, serif; letter-spacing: -.035em; color: #fff; }
+body:has(#intro.halt:not([hidden])) > canvas { filter: saturate(.25) contrast(1.08); }
+#keys > div { display: flex; flex-wrap: wrap; gap: 3vh clamp(28px, 4vw, 72px); margin-bottom: 3vh; }
+#keys h2 { margin: 0 0 1vh; font: 24px/1.3 Spectral, serif; color: #fff; }
+#keys dl { display: grid; grid-template-columns: auto auto; gap: 7px 16px; margin: 0; font: 16px/1.4 system-ui; }
+#keys dt { font-weight: 700; color: #fff; } #keys dd { margin: 0; color: #c9c8be; }
+#intro:has(#keys:not([hidden])) { background: linear-gradient(90deg, #060909ee, #060909c4 60%, #06090980); }
+#intro:has(#keys:not([hidden])) #target { display: none; }
+#target { position: absolute; translate: -50% -50%; pointer-events: none; }
+#target::before { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(var(--red) 0 0) 0 0 / 22px 2px, linear-gradient(var(--red) 0 0) 0 0 / 2px 22px,
+    linear-gradient(var(--red) 0 0) 100% 0 / 22px 2px, linear-gradient(var(--red) 0 0) 100% 0 / 2px 22px,
+    linear-gradient(var(--red) 0 0) 0 100% / 22px 2px, linear-gradient(var(--red) 0 0) 0 100% / 2px 22px,
+    linear-gradient(var(--red) 0 0) 100% 100% / 22px 2px, linear-gradient(var(--red) 0 0) 100% 100% / 2px 22px;
+  background-repeat: no-repeat; transition: inset .22s cubic-bezier(.2, .8, .2, 1); }
+/* Kilit: köşe daralır, yazılar söner, görüntü askere yaklaşır. Süre menu.js LOCK ile aynı. */
+.locked #intro { background: none; }
+.locked #intro > :not(#target) { visibility: hidden; }
+.locked #target::before { inset: 7%; animation: lock .1s steps(2, jump-none) 4; }
+.locked canvas { cursor: none; }
+.locked > canvas, .locked #target { transform: scale(1.7); transition: transform .62s cubic-bezier(.7, 0, .9, .5); }
+@keyframes lock { from { opacity: 1 } to { opacity: .25 } }
+@media (pointer: coarse) { #intro #help { display: none; } }
+@media (orientation: portrait) { #intro { background: linear-gradient(#060909b0, transparent 40%, #060909d9 62%); } }
+@media (max-height: 540px) { #intro h1 { width: min(50vw, 300px); } #keys > div { gap: 10px 28px; } #keys h2 { font-size: 18px; } #keys dl { font-size: 13px; row-gap: 2px; } }
+@media (prefers-reduced-motion: reduce) { #intro *, #intro ::before, #intro ::after, .locked > canvas { animation: none !important; transition: none !important; } .locked > canvas, .locked #target { transform: none; } }
+#panel legend, #panel #stats { font: 600 11px/1.6 Consolas, monospace; letter-spacing: .14em; }
 body:has(#intro:not([hidden])) #hud, .tuning #hud { visibility: hidden; }
 .tuning canvas { pointer-events:none; }
 #panel {
@@ -52,6 +96,10 @@ body:has(#intro:not([hidden])) #hud, .tuning #hud { visibility: hidden; }
   clip-path: polygon(1% 3%, 14% 0, 31% 2%, 52% .5%, 74% 2.5%, 97% 0, 100% 16%, 98.5% 38%, 100% 61%, 98% 83%, 99.5% 97%, 81% 100%, 58% 98%, 37% 99.5%, 17% 98%, 0 100%, 1.8% 76%, 0 54%, 1.5% 29%); }
 #hud > .chart.big { right: 50%; bottom: 50%; transform: translate(50%, 50%); }
 #hud > .chart.big.on { opacity: .93; }
-#hud.charted > .guns { bottom: calc(198px + env(safe-area-inset-bottom)); }
+#hud > .slots { right: calc(200px + env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); height: 172px; display: flex; flex-direction: column; justify-content: space-evenly; transition-duration: .3s; }
+.slot { display: flex; align-items: center; gap: 10px; color: #8d8c86; font-size: 17px; line-height: 1; font-variant-numeric: lining-nums; }
+.slot canvas { position: static; width: 96px; height: 34px; filter: brightness(.55) drop-shadow(0 0 3px #000); }
+.slot.active { color: #fff; } .slot.active canvas { filter: drop-shadow(0 0 3px #000); }
+.slot.out { opacity: .4; }
 #hud > .cross div { background:#ffffee; box-shadow:0 1px 2px #000,0 0 1px #000; }
 #hud > .cross.blocked div { background:#ed945a; }

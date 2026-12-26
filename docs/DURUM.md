@@ -4,6 +4,9 @@
 
 ## Three.js web | Aktif geliştirme
 
+- [x] Tamamlandı — 2026-12-26 · Tank dalı main ile birleşti, metinleri İngilizce. Çevrede hep üç tank var, haritada işaretli; geride kalanın ve yananın yerine yenisi gelir. Node 153/153. Başsız Chromium'da 8 paraşütle inişte en yakın tank 11-31 m, ardından 50 sn'lik yürüyüşlerde ortanca 21-37 m, en çok 65 m. Binme, sürme, yanma ve yenilenme hatasız.
+- [x] Tamamlandı — 2026-12-26 · G ile el bombası (serbest harita): sınırsız, 0,9 sn'lik atış, baktığın yere 9-32 m, yere ya da duvara değince patlar. Chrome'da M416 ve RPG ile atış, art arda basma ve atış sırasında silah değiştirme denendi. Node 140/140.
+- [x] Tamamlandı — 2026-12-26 · Haritanın solunda silah siluetleri: 1 M416, 2 RPG, 3 dron. Eldeki beyaz, ötekiler gri, hazır olmayan dron soluk. Dron 5'ten 3'e alındı, haritanın üstündeki silah yazısı kalktı. Chrome'da üç seçim, dron uçuşu ve büyük harita denendi. Node 139/139.
 - [x] Tamamlandı — 2026-12-25 · Sürülebilir Leopard tankı (serbest harita): T ile bin ve in, kule, top, ezme, zırh ve yanma. Node 149/149. Başsız Chromium'da paraşütle iniş, tanka yürüme, sürme, ateş, isabet, yanma ve yeniden yerleşme hatasız. Beş tohumda, başlangıç çevresindeki 150 m'lik karede tank yolun %92-93'üne varabiliyor (hesapla). Tank kare süresine yaklaşık 3 ms ekliyor (Intel, 1920×1080, 32,2 → 34,9 ms).
 - [ ] Tank: motor sesi kulakla dinlenmedi, sürüş hissi elle denenmedi.
 - [x] Tamamlandı — 2026-12-25 · Uçaktan atlayış. Helikopterin yerini F-35 aldı (19 bin üçgen, 1 MB). Bölge haritadan seçiliyor, kanopiden atlanıyor, uçak ardından vuruluyor, paraşütle iniliyor. Node 136/136. Chrome'da 16 tohumda rastgele inişin hepsi açık zemine oldu, ardından 20 sn savaş hatasız. Intel, 1920×1020: uçakta ortanca kare 16,7 ms, paraşütte 33,2 ms; uçakta bir kez 133 ms takılma. Sesler kulakla dinlenmedi.
@@ -148,3 +151,7 @@ Aşağıdaki kayıt Three.js sürümüne aittir. Godot ilerlemesi yukarıda izle
 - Bot ölçümü: el medyanı 193 sn (124-311), hedef 3-5 dk. Ayar: `src/rules.js` `WAVES`, `ENEMY`, `WEAPONS`.
 
 **Fikirler (karar bekliyor):** el bombası, topçu desteği, sis bombası, yaralı dostu kurtarma.
+26 Aralık 2026 · It Already Saw You menü logosu hazırlandı. PNG 1920×766 doğrulandı. Menüde denenmedi.
+26 Aralık 2026 · Web ana menüsüne logo eklendi, içerik ortalandı. npm test 140/140 geçti. Tarayıcıda görsel kontrol bekliyor.
+- [x] Tamamlandı — 2026-12-26 · Ana menü dron yayını oldu: logo ve dört satır solda, asker sağda hedef köşesinde, kontroller ayrı listede, girişte kilitlenme ve kesilme. Yayından atlayışa geçerken çıkan `updateFeed` hatası düzeltildi. Chrome'da serbest harita, siper, orman, yatay ve dikey telefon emülasyonu, klavye akışı, panel, asker hazırlığı ve atlayışa geçiş hatasız. Aynı koşulda FPS 20,3 yerine 21,4 (1920×862, akşam yağmuru, başsız Chrome). Node 140/140. Gerçek telefon denenmedi.
+- [x] Tamamlandı — 2026-12-26 · Oyun hep akşam ve fırtınayla başlıyor. Web oyununun bütün metinleri İngilizce. Esc menüsü yenilendi (Resume, Soldier, Controls, Main menu), saha ayarları ana menüden kalktı. ElevenLabs ile menü müziği (`music_menu`, iki deneme 600 kredi). Chrome'da serbest harita ve siperde duraklatma, asker hazırlığı, devam, P paneli, ana menüye dönüş ve ikinci oyun hatasız; duraklayınca oyunun ses bağlamı donuyor, müzik sürüyor. Node 140/140. Müzik kulakla dinlenmedi.

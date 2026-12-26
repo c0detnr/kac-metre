@@ -327,7 +327,7 @@ export function createWorld(scene) {
 
   return {
     id: 'trench',
-    name: 'Siper hattı',
+    name: 'Trench Line',
     length: LENGTH,
     start: START,
     ...terrain,

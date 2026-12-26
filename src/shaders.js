@@ -90,12 +90,13 @@ THREE.ShaderChunk.fog_fragment = /* glsl */`
     float air = uFogAir.x, behind = mix(max(0.0, -0.8 - vFogWorld.z), length(away), air), glow = smoothstep(2.0, 24.0, behind); // siperin içi yangın rengine boyanmaz
     if (uFogAir.y > 0.0) { behind = max(0.0, length(away) - uFogAir.y * (1.0 - air)); glow = smoothstep(2.0, 24.0, behind); }
     vec2 q = vec2(vFogWorld.x * 0.16 + fogNear * 0.16 + vFogWorld.z * 0.21, vFogWorld.y * 0.55 - fogNear * 0.03);
+    q = mix(q, vFogWorld.xz * 0.09 + vFogWorld.y * 0.2 + fogNear * 0.05, air); // yukarıdan bakınca pus öbek öbektir, çizgi değil
     float drift = fogNoise(q) * 0.65 + fogNoise(q * 2.3 + 7.0) * 0.35;
     float y1 = max(vFogWorld.y, 0.0) * 0.32, low = exp(-y1);
     float edge = 0.0;
     if (air > 0.0) {
       // Drondan: ışın boyunca ortalama alçak pus. Haritanın bittiği yer (şeridin gerisi, iki uç, çok uzak zemin) tümüyle sise gömülür.
-      if (uFogAir.y > 0.0) edge = 0.06 * max(behind - 55.0, 0.0) * low;
+      if (uFogAir.y > 0.0) edge = 0.06 * max(behind - 55.0, 0.0) * low * (1.0 - smoothstep(12.0, 40.0, cameraPosition.y)); // yüksekten ayağının altı görünür
       else edge = 0.34 * max(vFogWorld.z - 2.2 + 3.0 * drift, 0.0) + 0.4 * (max(-34.0 - vFogWorld.x, 0.0) + max(vFogWorld.x - 194.0, 0.0)) + 0.06 * max(behind - 55.0, 0.0) * low;
       float y0 = max(cameraPosition.y, 0.0) * 0.32, dy = y1 - y0;
       low = abs(dy) < 0.02 ? low : (exp(-y0) - exp(-y1)) / dy;

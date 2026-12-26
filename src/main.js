@@ -1,5 +1,6 @@
 import { createPanel } from './panel.js';
 import { createWardrobe } from './wardrobe.js';
+import { createMenu } from './menu.js';
 const query = new URLSearchParams(location.search).get('map');
 // Dokunmatikte yürüme düğmesi yok: telefon eski siper oyununu açar. ?map=trench|forest|convoy eski haritalardır.
 const free = query ? query === 'bridge' || query === 'world' : !matchMedia('(pointer: coarse)').matches;
@@ -11,10 +12,7 @@ try {
   const game = window.__game = create(document.querySelector('canvas'), root);
   const wardrobe = createWardrobe(game);
   const panel = createPanel(game,document.querySelector('canvas'),wardrobe);
-  const intro = document.querySelector('#intro');
-  if (free) document.querySelector('#keys').innerHTML = '<b>W A S D</b> Yürü　 <b>Shift</b> Koş　 <b>Space</b> Sipere geç　 <b>Sağ tuş</b> Nişan　 <b>C</b> Çömel　 <b>1 2</b> Tüfek, RPG　 <b>R</b> Şarjör değiştir　 <b>V basılı</b> Şarjöre bak　 <b>T</b> Fener, tanka bin　 <b>5</b> Dron　 <b>M</b> Harita　 <b>P</b> Saha ayarları';
-  document.querySelector('#location').textContent = game.map.name.toLocaleUpperCase('tr');
-  document.querySelector('#start').textContent = matchMedia('(pointer:coarse)').matches ? 'Başlamak için dokun' : 'Başlamak için tıkla';
+  const menu = createMenu(game, document.querySelector('canvas'), free);
   let last = 0, frame = 0;
   const loop = (now) => {
     frame = requestAnimationFrame(loop);
@@ -27,8 +25,8 @@ try {
     }
     const tuning = panel(now);
     if (!game.held && !tuning) game.update(dt);
-    intro.hidden = game.phase !== 'title' || tuning; // test sayfası kareyi dondurabilir
     game.draw();
+    menu(game.phase === 'title' ? 'title' : game.paused ? 'pause' : null, tuning); // çizimden sonra: hedef köşesi bu karenin kamerasını okur
     if (game.phase === 'play') game.render.pace(ms);
   };
   const run = () => {
@@ -42,5 +40,5 @@ try {
   run();
 } catch (error) {
   console.error(error);
-  root.innerHTML = '<div class="card on"><p>Oyun açılamadı.</p><p class="small">Tarayıcının WebGL 2 desteği açık olmalı.</p></div>';
+  root.innerHTML = '<div class="card on"><p>The game couldn’t start.</p><p class="small">Your browser needs WebGL 2 turned on.</p></div>';
 }

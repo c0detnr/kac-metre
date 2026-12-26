@@ -21,19 +21,19 @@ export const characters = {
   center: { avenue:[0,2,1,3,2,0], inner:[0,2,1,3,1,2], outer:[1,2,1,0,4,5], corner:3, lot:[78,3300,37], widths:[3.6,3.1,2.3], tight:.7, gap:[3,6],
     yards:10, yard:[4,5], outside:[4,4,5], squares:[[-80,-35]], square:'market', trees:0, lit:.3, scenes:{}, traces:[0,1,2,3,4,5,6,7] },
   old: { avenue:[1,2,1,3], inner:[1,2,1,3], outer:[1,4,1,2], lot:[66,2500,31], widths:[3.1,2.3,2.3], tight:.93, hurt:.4, trees:2,
-    traces:[2,7,0,3,5], scenes:{ tank:.7 }, air:['Eski nehir mahallesi',1.42,.86,.6,.82,.86,1.03,1.1,.1,.4] },
+    traces:[2,7,0,3,5], scenes:{ tank:.7 }, air:['Old River Quarter',1.42,.86,.6,.82,.86,1.03,1.1,.1,.4] },
   ghost: { outer:[1,0,2,5], tight:.5, gap:[4,10], hurt:.96, yards:4, lit:0, trees:1,
-    traces:[5,5,4,5,2,6], scenes:{ collapse:1.7, tank:1.2, post:0, barricade:.7 }, air:['Hayalet şehir',1.3,.76,.7,.97,1.05,.95,.85,1,.45] },
+    traces:[5,5,4,5,2,6], scenes:{ collapse:1.7, tank:1.2, post:0, barricade:.7 }, air:['Ghost Town',1.3,.76,.7,.97,1.05,.95,.85,1,.45] },
   industry: { avenue:[6,1,6,0], inner:[6,5,6,1], outer:[6,5,6,5,4], corner:6, lot:[98,5200,42], tight:.35, gap:[4,9], yards:16, yard:[5], outside:[5,4,6], square:'depot', hurt:.45, lit:.2,
-    traces:[6,1,7,5,2], scenes:{ collapse:.7 }, air:['Sanayi bölgesi',1.3,.86,.6,.9,1.18,.96,.79,.55,.2,.7] },
+    traces:[6,1,7,5,2], scenes:{ collapse:.7 }, air:['Industrial District',1.3,.86,.6,.9,1.18,.96,.79,.55,.2,.7] },
   station: { avenue:[2,1,2,3], inner:[1,2,5,1,3], outer:[1,5,2,4], corner:1, square:'rail', hurt:.45,
-    traces:[2,1,0,6,3], scenes:{}, air:['İstasyon mahallesi',1.12,.92,.75,.92,.9,.98,1.13,.2,.6] },
+    traces:[2,1,0,6,3], scenes:{}, air:['Station Quarter',1.12,.92,.75,.92,.9,.98,1.13,.2,.6] },
   suburb: { avenue:[1,2,4,1], inner:[4,1,4,5], outer:[4,5,4,1,4], corner:4, tight:.2, gap:[4,9], yards:7, garden:true, trees:7, hurt:.35, lit:.15,
-    traces:[2,3,0,4,5], scenes:{ tank:.6, collapse:.6 }, air:['Bahçeli evler',.98,.97,.7,.5,1.06,1.01,.9,.1,.3] },
+    traces:[2,3,0,4,5], scenes:{ tank:.6, collapse:.6 }, air:['Garden Suburb',.98,.97,.7,.5,1.06,1.01,.9,.1,.3] },
   civic: { avenue:[0,3,0,1], inner:[0,3,0,2], outer:[0,1,0,5], lot:[96,4800,42], widths:[4.2,3.6,2.6], tight:.3, gap:[5,11], yards:4,
-    squares:[[-80,-35],[85,40]], square:'parade', trees:5, hurt:.35, traces:[1,0,6,1,3], scenes:{ post:1.4, barricade:1.3 }, air:['Hükümet mahallesi',1.02,.98,.9,.78,.97,1,1.03,.1,.8] },
+    squares:[[-80,-35],[85,40]], square:'parade', trees:5, hurt:.35, traces:[1,0,6,1,3], scenes:{ post:1.4, barricade:1.3 }, air:['Government Quarter',1.02,.98,.9,.78,.97,1,1.03,.1,.8] },
   evacuated: { hurt:.1, tight:.6, trees:2, square:'muster', traces:[3,2,3,7,3,0], scenes:{ tank:0, convoy:0, collapse:0, fire:0, post:1.3, barricade:1.2 },
-    lit:.4, air:['Boşaltılmış şehir',1.06,.93,.55,.84,1.05,1.03,.92,0,1] },
+    lit:.4, air:['Evacuated City',1.06,.93,.55,.84,1.05,1.03,.92,0,1] },
 };
 
 /** Kent köprüsünün yüksekliği; u nehir ekseninden uzaklık. Çökmüş köprünün orta açıklığı suya kadar V biçiminde inmiş. */
@@ -486,9 +486,9 @@ export function cityPlan({ i0, i1, j0, j1, river, hub, seed, crossings, characte
     sites, blocks, streets, props, character:own, rx, x0, x1, z0, z1, surface, road, paving, inTown,
     start: { x:sx, z:sz, yaw:Math.atan2(ex-sx, sz-ez) },
     label(i,j) {
-      if (stalls.has(key(i,j))) return 'Pazar meydanı';
-      if (Math.abs(i-river) < 2 && Math.abs(j-hub) < 2) return own.air?.[0] ?? 'Şehir merkezi';
-      return j<hub ? 'Kuzey mahallesi' : j>hub ? 'Güney mahallesi' : i<river ? 'Batı mahallesi' : 'Doğu mahallesi';
+      if (stalls.has(key(i,j))) return 'Market Square';
+      if (Math.abs(i-river) < 2 && Math.abs(j-hub) < 2) return own.air?.[0] ?? 'City Center';
+      return j<hub ? 'North Quarter' : j>hub ? 'South Quarter' : i<river ? 'West Quarter' : 'East Quarter';
     },
     chunk(i,j) {
       const id = key(i,j), get = map => map.get(id) ?? [];

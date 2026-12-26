@@ -73,32 +73,31 @@ export function createWardrobe(game) {
   panel.id = 'wardrobe';
   panel.setAttribute('aria-labelledby','wardrobe-title');
   panel.innerHTML = `
-    <section class="viewer" aria-label="Asker önizlemesi">
-      <div class="turn" tabindex="0" role="group" aria-label="Sürükle veya oklarla döndür. Artı ve eksi ile yakınlığı ayarla."></div>
-      <span class="gesture">Döndürmek için sürükle</span>
+    <section class="viewer" aria-label="Soldier preview">
+      <div class="turn" tabindex="0" role="group" aria-label="Drag or use the arrow keys to rotate. Plus and minus to zoom."></div>
+      <span class="gesture">Drag to rotate</span>
       <div class="tools">
-        <button data-action="left" aria-label="Sola döndür">↶</button>
-        <button data-action="right" aria-label="Sağa döndür">↷</button>
-        <button data-action="reset">Tam boy</button>
-        <button data-action="minus" aria-label="Uzaklaştır">−</button>
-        <button data-action="plus" aria-label="Yakınlaştır">+</button>
+        <button data-action="left" aria-label="Rotate left">↶</button>
+        <button data-action="right" aria-label="Rotate right">↷</button>
+        <button data-action="reset">Full view</button>
+        <button data-action="minus" aria-label="Zoom out">−</button>
+        <button data-action="plus" aria-label="Zoom in">+</button>
       </div>
     </section>
     <section class="locker">
-      <header><h2 id="wardrobe-title">Asker hazırlığı</h2><button data-action="cancel" aria-label="Vazgeç">×</button></header>
+      <header><h2 id="wardrobe-title">Soldier setup</h2><button data-action="cancel" aria-label="Cancel">×</button></header>
       <nav>${sections.map(([name],i)=>`<button data-tab="${i}">${name}</button>`).join('')}</nav>
       <div class="choices"></div>
       <footer>
         <output role="status"></output>
-        <button data-action="defaults">Varsayılanlar</button>
-        <button data-action="save">Kaydet ve dön</button>
+        <button data-action="defaults">Defaults</button>
+        <button data-action="save">Save and return</button>
       </footer>
     </section>`;
   document.body.append(panel);
   const get = selector => panel.querySelector(selector);
   const turn = get('.turn'), choices = get('.choices'), status = get('output');
   const tabs = Array.from(panel.querySelectorAll('[data-tab]'));
-  const prepare = document.getElementById('prepare');
   let scene, model, draft, tab, zoom, yaw, height;
   const clamp = THREE.MathUtils.clamp;
   const startYaw = -Math.PI/2+.54;
@@ -155,10 +154,10 @@ export function createWardrobe(game) {
     }
     const note = document.createElement('p');
     note.textContent = [
-      'Arma sağ omuz ve göğüste taşınır. Takımını değiştirmez.',
-      'Maske takılıyken sakal seçimin korunur.', '',
-      'Ekipman görünüşü değiştirir. Mühimmat ve koruma aynı kalır.',
-      'Bu izler sağlığını etkilemez.',
+      'Worn on the right shoulder and chest. It doesn’t change your side.',
+      'Your beard choice is kept while a mask is on.', '',
+      'Gear only changes your look. Ammo and protection stay the same.',
+      'These marks don’t affect your health.',
     ][i];
     choices.append(note);
     choices.scrollTop = 0;
@@ -177,12 +176,8 @@ export function createWardrobe(game) {
     disposeModel();
     game.controls.reset();
     panel.close();
-    if (document.activeElement === prepare) renderer.domElement.focus({preventScroll:true});
   }
-  prepare.onclick=open;
-  prepare.onkeydown=e=>{
-    if (e.code==='Enter' || e.code==='Space') e.stopPropagation();
-  };
+  document.getElementById('prepare').onclick=open;
   panel.oncancel=e=>{e.preventDefault(); close();};
   panel.onchange=e=>{
     const {name,value}=e.target;
@@ -200,7 +195,7 @@ export function createWardrobe(game) {
     cancel:close,
     save:()=>{
       if (game.customize(draft)) close();
-      else status.textContent='Görünüm uygulandı. Tarayıcı kayda izin vermediği için yalnızca bu oturumda kalacak.';
+      else status.textContent='Look applied. Your browser blocks saving, so it will only last this session.';
     },
   };
   panel.onclick=e=>{

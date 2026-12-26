@@ -82,7 +82,7 @@ function drawBase({ bounds: { x0, x1, z0, z1 }, chart }, PX=7) {
   return c;
 }
 
-/** view: { x, z, yaw, allies: [{x,z}], shells: [{x,z,heard}], drones: [{x,z}] } */
+/** view: { x, z, yaw, tanks: [{x,z,yaw}], near: en yakın tank, allies: [{x,z}], shells: [{x,z,heard}], drones: [{x,z}] } */
 export function createChart(root, map) {
   const box = document.createElement('div'), canvas = document.createElement('canvas'), g = canvas.getContext('2d');
   box.className = 'chart'; box.append(canvas); root.append(box);
@@ -140,6 +140,11 @@ export function createChart(root, map) {
     const zoom = big ? 1.5 : 1;
     if (view.reach) at(view.reach.x, view.reach.z, false, () => { g.strokeStyle = INK.me; g.lineWidth = 1.6; g.setLineDash([5, 4]); g.beginPath(); g.arc(0, 0, view.reach.r * scale, 0, 7); g.stroke(); g.setLineDash([]); });
     if (view.landing) at(view.landing.x, view.landing.z, true, () => { g.strokeStyle = INK.me; g.lineWidth = 2.4; g.beginPath(); g.moveTo(-6, -6); g.lineTo(6, 6); g.moveTo(6, -6); g.lineTo(-6, 6); g.stroke(); });
+    g.fillStyle = INK.me; g.strokeStyle = '#0c0c0a'; g.lineWidth = 1.2; // tanklar: en yakını çerçevenin kenarında da görünür
+    for (const t of view.tanks ?? []) at(t.x, t.z, t === view.near, () => {
+      const r = 5 * zoom; g.rotate(turn + t.yaw);
+      g.beginPath(); g.rect(-r * 0.62, -r * 0.8, r * 1.24, r * 1.8); g.rect(-r * 0.14, -r * 1.9, r * 0.28, r * 1.1); g.stroke(); g.fill();
+    });
     g.fillStyle = INK.ally;
     for (const a of view.allies) at(a.x, a.z, false, () => { g.beginPath(); g.arc(0, 0, 2.6 * zoom, 0, 7); g.fill(); });
     g.strokeStyle = INK.foe; g.lineWidth = 2.1 * zoom;
@@ -154,7 +159,7 @@ export function createChart(root, map) {
     });
     const nx = Math.sin(turn), nz = -Math.cos(turn), k = big || air ? mid - 14 : (half - 12) / Math.max(Math.abs(nx), Math.abs(nz)); // kuzey
     g.fillStyle = INK.me; g.globalAlpha = 0.85; g.font = `600 ${11 * zoom}px Spectral, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('K', half + nx * k, mid + nz * k); g.globalAlpha = 1;
+    g.fillText('N', half + nx * k, mid + nz * k); g.globalAlpha = 1;
   }
 
   resize(); addEventListener('resize', resize);
@@ -169,7 +174,7 @@ export function createChart(root, map) {
       resize();
     },
     get big() { return big; },
-    show(on) { box.classList.toggle('on', on); root.classList.toggle('charted', on && !big); if (!on && big) this.toggle(); },
+    show(on) { box.classList.toggle('on', on); if (!on && big) this.toggle(); },
     update(dt, view) { time += dt; marks.update(dt); if ((wait -= dt) > 0) return; wait = STEP; draw(view); },
   };
 }

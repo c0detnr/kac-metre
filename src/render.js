@@ -258,7 +258,7 @@ export function createRender(canvas, { torch = false } = {}) {
       snow = 1; flying = want;
       mood.uFogAir.value.x = flying ? 1 : 0;
       if (flying) { scoped = null; zoom = 1; hold = 0; }
-      else { x = view.x; y = view.y; z = view.z; VIEWS[view.mode].forEach((k, i) => { pose[i] = k; speed[i] = 0; if (i < 3) rig[i] = k; }); }
+      else { x = view.x; y = view.y; z = view.z; (VIEWS[view.mode] ?? VIEWS.walk).forEach((k, i) => { pose[i] = k; speed[i] = 0; if (i < 3) rig[i] = k; }); }
       setFog();
     }
     finalPass.uniforms.uFeed.value.set(flying || snow > 0 ? 1 : 0, clamp(Math.max(snow, flying ? 1 - view.signal : 0), 0, 1), flying ? 0.35 : 0);
@@ -278,7 +278,7 @@ export function createRender(canvas, { torch = false } = {}) {
 
   let region = null, thin = 0;
   /** Havadayken sis incelir (0..1): inilecek yer yukarıdan seçilsin. */
-  function setThin(k) { if (k !== thin) { thin = k; setFog(); } }
+  function setThin(k) { if (k !== thin) { thin = k; if (!flying) mood.uFogAir.value.x = Math.min(1, k); setFog(); } }
   function setFog() {
     const d = density * (region?.fog ?? 1) * (1 - .82 * thin);
     Object.assign(mood.uMoodFog.value, { x: d * 0.4, y: d * 1.35 * (1 + .22 * (region?.town ?? 0)), z: THREE.MathUtils.lerp(sun.haze,4,fogAmount), w: 41 - fogAmount * 14 });
@@ -294,7 +294,7 @@ export function createRender(canvas, { torch = false } = {}) {
     if (view.mode === 'ghost') { // geliştirici kamerası: askerden bağımsız, sarsıntısız
       scoped = null; zoom = 1; hold = punch = 0; ghosting = true;
       x = view.x; y = view.y; z = view.z;
-      camera.position.copy(view.pos); camera.rotation.set(view.pitch, -view.yaw, 0);
+      camera.position.copy(view.pos); camera.rotation.set(view.pitch, -view.yaw, -view.roll);
       camera.fov = view.fov; camera.near = .2;
       camera.updateProjectionMatrix(); camera.updateMatrixWorld();
       return;

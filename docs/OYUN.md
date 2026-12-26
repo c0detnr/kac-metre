@@ -7,11 +7,17 @@ Bu belge web sürümünü anlatır. Godot sürümünün güncel kapsamı [Godot 
 **Tek cümle:** Siperin eriyor, karşıdan geliyorlar, ne kadar dayanırsın?
 Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgusal. Bayrak yalnızca oyuncunun görünümünü değiştirir.
 
-**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 5 dron, E düşen bombayı geri at, 1/2 ya da tekerlek M416 ve RPG, V basılı şarjöre bak, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
+**Bilgisayarda varsayılan oyun artık serbest haritadır** (`src/roam.js`, [plan ve kurallar](HARITA.md)). WASD yürü, Shift koş, Space sipere geç ve ayrıl, sağ tuş nişan, sol tuş ateş, C çömel, T fener, 3 dron, G el bombası (sınırsız, baktığın yere 9-32 m, değince patlar), E düşen bombayı geri at, 1/2 ya da tekerlek M416 ve RPG (haritanın solundaki siluet listesinde eldeki beyaz, ötekiler gri), V basılı şarjöre bak, R şarjör, M büyük harita. Sağ alttaki harita 45 m çevreyi gösterir; düşman yalnız ateş edince ya da görülünce 3 sn işaretlenir. 0 geliştirici serbest kamerası (WASD uç, Space ve C yüksel/alçal, Shift hızlan; asker vurulmaz). Aşağıdaki şeritli oyun `?map=trench|forest|convoy` ile ve telefonda açılır.
 
-**Tank (T, serbest harita).** İndiğin yerin yakınında bir Leopard durur. Yanında T bindirir, içerideyken T indirir; başka yerde T fenerdir. W/S gaz ve geri, A/D dönüş, fare kule, sol tuş top (3 sn'de bir). Siper, varil ve düşman ezilir, dost kenara çekilir. Tüfek mermisi seker, dron ve top mermisi işler: üç tam isabette tank yanar, sen dışarı fırlarsın. 110 m'den uzakta kalan tankın yerine yakınına yenisi gelir.
+**Tank (T, serbest harita).** Çevrende hep üç Leopard durur; ilki indiğin yerin dibinde, ötekiler 18-45 m uzakta. Haritada beyaz tank işaretidirler, en yakını çerçevenin kenarında da görünür. Yol yoksa açık araziye yerleşirler. Yanında T bindirir, içerideyken T indirir; başka yerde T fenerdir. W/S gaz ve geri, A/D dönüş, fare kule, sol tuş top (3 sn'de bir). Siper, varil ve düşman ezilir, dost kenara çekilir. Tüfek mermisi seker, dron ve top mermisi işler: üç tam isabette tank yanar, sen dışarı fırlarsın. 75 m'den uzakta kalan ya da yanıp 30 m geride bırakılan tankın yerine yakınına yenisi gelir (3 sn'de en çok bir tane, gözünün önünde değil).
 
-**Açılış: uçaktan atlayış (serbest harita).** Oyun F-35'te başlar.
+**Ana menü.** Oyuncuyu izleyen dronun yayını. Deploy, Soldier, Controls. Fare ya da yukarı ve aşağı ok ile Enter; Esc kontrollerden döner. Boşluğa tıklamak oyunu başlatmaz. Gergin müzik ilk tıklama ya da tuşla başlar (tarayıcı kuralı). Oyunun bütün metinleri İngilizcedir.
+
+**Duraklatma (Esc).** Oyunun donmuş karesi üstünde Resume, Soldier, Controls, Main menu. Savaş sesleri donar, menü müziği çalar. Main menu oyunu bırakır ve yeni oyunu hazırlar.
+
+**Hava.** Her oyun akşam ve fırtınayla başlar (`OPENING`), sonra hava ve vakit kendi değişir. Adresteki `?time=&weather=` bunu ezer. Saha ayarları menüde yoktur, P ile açılır.
+
+**Açılış: uçaktan atlayış (serbest harita).** Deploy seçilince hedef köşesi askere kilitlenir, yayın kesilir ve oyun F-35'te başlar.
 - **Uçakta:** A/D uçağı döndürür. Üstte altındaki ve ilerideki bölgenin adı yazar. Haritada bölgeler renkli ve adlıdır, kesikli daire şimdi atlarsan inebileceğin alandır. **Space** atlar, 28 sn'de atlamazsan kendiliğinden atlanır.
 - **Atlayış:** kanopi açılır, kokpitten atlarsın (fırlatma koltuğu yok), 1 sn sonra paraşüt açılır. Uçak sen atladıktan sonra füzeyle vurulur ve düşer.
 - **Paraşütte:** fare yön, W/S uzağa ve yakına, Shift hızlı iniş; yaklaşık 12 sn sürer. Haritadaki çarpı iniş yerindir. Son 24 m'de su, bina ve duvardan uzağa süzülür. Havadayken sana ateş edilir ama vurulmazsın.
@@ -21,7 +27,7 @@ Dalgalar oyuncu ölene kadar sürer. Aç, oyna, öl, tekrar bas. Birlikler kurgu
 - **R:** dolu şarjör takar. Yeni şarjör yuvaya oturmadan kesilirse eskisi kalır.
 - Şarjör ya da roket bitince asker kendiliğinden yenisini takar. İncelerken ateşe basılırsa önce şarjör oturur; tuş hâlâ basılıysa ateş edilir.
 
-**Dron (5):** çömelip 1,8 sn'de kaldırırsın, 20 sn uçar. Fare yön, W/S hız, sol tuş ya da çarpma patlatır, 5 bırakır. Bedenin yerinde kalır, vurulursa yayın kopar. Sayısı sınırsız: patladıktan ya da bırakıldıktan 5 sn sonra yenisi sırtında. [Ayrıntı](DRON.md)
+**Dron (3):** çömelip 1,8 sn'de kaldırırsın, 20 sn uçar. Fare yön, W/S hız, sol tuş ya da çarpma patlatır, 3 bırakır. Bedenin yerinde kalır, vurulursa yayın kopar. Sayısı sınırsız: patladıktan ya da bırakıldıktan 5 sn sonra yenisi sırtında. [Ayrıntı](DRON.md)
 
 **Serbest haritada korku ve duygu**
 - **Karanlık iç mekân:** çatı altında ortam kararır, dışarının sesi boğulur, betonda ayak sesi ve damla duyulur. Fenersiz oyuncuyu düşman en çok 12 m'den görür; ateş edince 1,5 sn görünür olur. T feneri yakar, düşmanın görüşü 15 m uzar.

@@ -105,6 +105,7 @@ Mermi 3B doğru parçasıdır (from, to: Vector3).
 Oynanış. `window.__game` test için durumu gösterir. Adım en çok 1/30 sn; sekme gizlenince ve fare kilidi bırakılınca durur. Adres: `?map=trench|forest|convoy&time=&weather=&wave=5`.
 - `rules.js` saf ve testli: dalga tablosu (`WAVES`), silah ve nişangâh tabloları (`WEAPONS`, `OPTICS`), oyuncu/düşman/dost sabitleri, iki silahlı envanter (`createLoadout`), mermi yolu (`trace`), tempo (`createDirector`), dostun siper seçimi. Denge yalnızca burada ayarlanır.
 - `game.js` birleştirir: oyuncu, mermiler, patlama tablosu (`BLASTS`) ve zincir, tutukluk, ölüm, yeniden başlama. Açılışta yalnızca seçilen harita yüklenir. Varsayılan Siper Hattı.
+- `src/menu.js` ana menü ve duraklatma menüsü: satırlar, ok tuşları, kontroller listesi, hedef köşesi, fare kilidi. `createMenu(game, canvas, free)` her karede `menu(mode, covered)` diye çağrılır (`'title' | 'pause' | null`; covered: üstünde P paneli açık). `game.home()` duraklatılmış oyunu bırakıp ana menüye döner. `audio.menu(on)` menü müziğini ayrı `AudioContext`'te çalar; `audio.pause` oyunun bağlamını dondurur, müziği durdurmaz. "Deploy" görüntüyü 620 ms askere kilitler (`LOCK`, `field.css` ile aynı), sonra `game.begin()`. Menüdeki tuşlar oyuna ulaşmaz. Serbest haritada kamera `roam.js` `watched()`: `mode: 'fpv'` yayını, atlayışa geçerken karıncalanma `render.js` `updateFeed`'den gelir. Hedef köşesi `soldier.joints` boyuna oturur.
 - `src/panel.js` P tuşuyla açılır, simülasyonu bekletir ve fare kilidini bırakır. Deneme avantajları kullanılan elde en iyi dalga kaydı güncellenmez. Görüntü tercihleri yerel depolamada tutulur.
 - `infantry.js` düşman, `allies.js` dost; ortak atış `gunner.js`. İkisi de `foes` listesini paylaşır (`foes[0]` oyuncudur). Vurulma her iki yanda yalnızca ışından çıkar.
 - `threats.js` dron, top, el bombası. `input.js`: `createControls` saf durum (testli), `bindInput` DOM bağı. `hud.js` ekrandaki yazılar.
@@ -192,6 +193,7 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 ## src/tank.js — `createTank({ space, groundY, bounds, loaded, crush, onBump })`
 - Sürüş saf ve testlidir: `drive(dt, gas, steer)`, `aimAt(target, dt)`, `muzzle(out, dir)`, `fire()`, `gap(x, z)` gövdeye uzaklık (içeride eksi), `hitTest(a, b)`, `exit(radius) → {x, z} | null`, `settle(near, [min, max], ok) → bool`. `park(on)` tankı `space`'e katı olarak koyar ya da kaldırır.
 - Bina, su ve `TANK.climb`'den (1,42 m) yüksek katı durdurur; alçak enkazın üstünden geçilir. `cover` taşıyan katı `crush(solid)` ile oyuna bildirilir, kaldırmak oyunun işidir.
+- `roam.js` üç tank tutar (`tanks`); `tank` binilen, yürürken en yakın sağlam tanktır. `column(from)` oyunun ve inişin tanklarını kurar, `resupply()` geride kalanı ve yananı yakına getirir. `chart` onları `view.tanks` ve `view.near` ile alır.
 - `dressTank(tank) → { ready, sync }` modeli giydirir (`models/tank.glb`, `tools/tank.py` üretir). Model açılmazsa tank hiç yerleşmez.
 - `roam.js`: `riding` iken `ride()` çalışır, `me` tankın yerini izler, `me.hitTest` tankınkidir. Tanka yalnız `ARMOR` türleri (`shell`, `bomb`) işler. `audio.engine()` → `{ set(devir, hız), stop() }`.
 
@@ -220,4 +222,4 @@ Siperleri ve prop'ları çizmez, yerini verir. `posts` doğuş yerleridir, harit
 - `rifle.js`: `buildRifle` = silah + `buildMag(m, kind, bone, clear)`. `FEEDS[k]` fişek yerlerini, takipçiyi, pencereyi ve tutuş noktasını verir; `n` şarjör kapasitesiyle aynı olmalı (testli). `grip` yoksa besleme silahta kalır.
 - `soldier.setAmmo(mag, yedek)` oyuncunun şarjörünü ve yeleğini doldurur; çağrılmazsa asker eskisi gibi görünür. `inspect(0..1)` şarjörü çıkarır, `peek(eye, focus)` bakış noktalarını yazar. `reload(süre, { from, rounds, keep })`: `from` başlangıç oranı, `rounds` yeni şarjör, `keep` eskisi yeleğe döner. Oran `SEAT` olunca `rules` tarafında da `load()` çağır.
 - `render.setPeek(0..1, eye, focus)` kamerayı omuzdan ele indirir. O sırada `aimRay` omuz ışınını vermeye devam eder.
-- `audio.magazine(out)`: çıkarma ya da takma sesi. `hud.guns` içinde `mag` yoksa sayı yazılmaz.
+- `audio.magazine(out)`: çıkarma ya da takma sesi. `hud.slots(kinds, active, ready)` silah listesini çizer; siluetler `src/silhouette.js` içinde oyundaki modelden çıkar.

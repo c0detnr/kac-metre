@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>Kaç Metre</title>
+<title>It Already Saw You</title>
 <link rel="icon" href="data:,">
 <link rel="preload" href="fonts/spectral-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/spectral-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
@@ -26,7 +26,7 @@
   .cross .l { right: var(--gap); } .cross .r { left: var(--gap); } .cross .t { bottom: var(--gap); } .cross .b { top: var(--gap); }
   .cross.scoped div { display: none; }
   .cross.blocked div { background: #d9774f; }
-  .cross.blocked::after { content: 'Siper önünde'; position: absolute; top: 26px; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 15px; color: #e09a78; }
+  .cross.blocked::after { content: 'Cover in the way'; position: absolute; top: 26px; left: 0; transform: translateX(-50%); white-space: nowrap; font-size: 15px; color: #e09a78; }
 
   #hud > .hitmark { left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; opacity: 0; transition: none; color: #f0ede4;
     background: linear-gradient(45deg, transparent 47%, currentColor 47% 53%, transparent 53%), linear-gradient(-45deg, transparent 47%, currentColor 47% 53%, transparent 53%);
@@ -41,7 +41,6 @@
   .name { font-size: 19px; }
   .mag { font-size: 34px; line-height: 1; min-width: 1.1em; }
   .reserve { font-size: 19px; color: #a3a196; min-width: 1.6em; }
-  .mag:empty, .reserve:empty { display: none; }
   .other { font-size: 16px; color: #a3a196; white-space: pre; }
   .low .mag { color: #d99a76; }
   .offer { transform: translate(-50%, -100%); white-space: nowrap; }
@@ -73,14 +72,22 @@
 </style>
 <link rel="stylesheet" href="src/field.css">
 <link rel="stylesheet" href="src/wardrobe.css">
-<canvas tabindex="-1" aria-label="Kaç Metre"></canvas>
+<canvas tabindex="-1" aria-label="It Already Saw You"></canvas>
 <div id="hud"></div>
-<section id="intro" hidden>
-  <small>SONSUZ CEPHE　 /　 <span id="location"></span></small>
-  <h1>Kaç Metre</h1>
-  <p id="start"></p>
-  <button id="prepare">Askeri hazırla</button>
-  <div id="keys"><b>Sağ tuş</b> Omuzla　 <b>Kısa tık</b> Optik　 <b>A D</b> Siper değiştir　 <b>P</b> Saha ayarları</div>
+<section id="intro" aria-label="Main menu" hidden>
+  <i id="target"></i>
+  <header>
+    <h1><img src="logo.png" alt="It Already Saw You"></h1>
+    <h2 id="paused" hidden>Paused</h2>
+  </header>
+  <nav>
+    <button id="enter">Deploy</button>
+    <button id="prepare">Soldier</button>
+    <button id="help">Controls</button>
+    <button id="quit" hidden>Main menu</button>
+  </nav>
+  <div id="keys" hidden><div></div><button id="back">Back</button></div>
+  <small id="location"></small>
 </section>
 <script type="importmap">{ "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }</script>
 <script type="module" src="src/main.js"></script>

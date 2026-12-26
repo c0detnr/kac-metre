@@ -24,9 +24,9 @@ import { createSquad } from './squad.js';
 import { createTempo, spawnPoint } from './tempo.js';
 import { FPV, createFlight } from './drone.js';
 import { TANK, createTank, dressTank } from './tank.js';
-import { DROP, createDrop, footprint } from './drop.js';
+import { createDrop, footprint, forecast } from './drop.js';
 import {
-  ALLY, BLASTS, BLIND, CHECK, DOWN, ENEMY, FREE, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, SWAP, TIMES, WEAPONS, WEATHERS,
+  ALLY, BLASTS, BLIND, CHECK, DOWN, ENEMY, FREE, OPENING, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, SWAP, THROW, WEAPONS,
   blastHits, clamp, createBag, createLoadout, lerp, parseForce, passDistance, range, recoilImpulse, trace,
 } from './rules.js';
 
@@ -37,7 +37,7 @@ const SIGHT = { fog: 26, other: 45 };
 const SEEN = 46; // sisin yuttuğu uzaklık: ötesindeki siper ve ceset çizilmez
 const TORCH = { x: 0.2, y: 1.38, z: 0.45 }; // göğüsteki fenerin yeri: sağ, yukarı, ileri (m)
 const CALL = { first: 150, again: 480, rings: 7, gap: 3.2 }; // ölünün telefonu (sn)
-const TANK_NEAR = [8, 22], TANK_AGAIN = [26, 55], TANK_LOST = 110; // başlangıçta, sonra yerleşme uzaklığı; bundan geride kalan tank yakına taşınır (m)
+const TANKS = 3, TANK_NEAR = [8, 22], TANK_AGAIN = [18, 45], TANK_LOST = 75, TANK_WRECK = 30; // ilk tankın, ötekilerin yerleşme uzaklığı; bundan geride kalan sağlam ve yanık tank yakına taşınır (m)
 const ARMOR = new Set(['shell', 'bomb']); // tanka işleyen patlamalar
 const PROP_BOX = { barrel: [0.3, 0.9, 0.3], crate: [0.5, 0.84, 0.3], vehicle: [3.1, 1.9, 1.1] };
 const { damp, smoothstep } = THREE.MathUtils;
@@ -50,8 +50,8 @@ function createScreen() {
   const c = document.createElement('canvas'), g = c.getContext('2d');
   c.width = 128; c.height = 256;
   g.fillStyle = '#0d1420'; g.fillRect(0, 0, 128, 256);
-  g.textAlign = 'center'; g.fillStyle = '#eef4ff'; g.font = '600 32px sans-serif'; g.fillText('Annem', 64, 84);
-  g.fillStyle = '#8fa3bd'; g.font = '15px sans-serif'; g.fillText('arıyor…', 64, 112);
+  g.textAlign = 'center'; g.fillStyle = '#eef4ff'; g.font = '600 32px sans-serif'; g.fillText('Mom', 64, 84);
+  g.fillStyle = '#8fa3bd'; g.font = '15px sans-serif'; g.fillText('calling…', 64, 112);
   for (const [x, color] of [[36, '#c8443c'], [92, '#3f9d58']]) { g.fillStyle = color; g.beginPath(); g.arc(x, 204, 17, 0, 7); g.fill(); }
   const map = new THREE.CanvasTexture(c);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -105,7 +105,7 @@ export function createRoam(canvas, hudRoot) {
   const taught = new Set(), rockets = [], fuses = [], fires = [], fallen = [];
   const arrivals = []; // asker kurmak ~7 ms: karede en çok biri doğar
   const env = { covers, targets: [], props, groundY }, step = { x: 0, z: 0, sprint: false };
-  let phase = 'loading', paused = false, time = 0, clock = 0, quiet = 99, lesson = null, tended = 0, ghost = null, inside = false, lull = 0, fpv = null, dropping = false, roar = null, called = false; // fpv: { stage: 'prep' | 'air' | 'static' | 'back', timer, flight, sound } · ghost: 0 tuşuyla serbest kamera
+  let phase = 'loading', paused = false, time = 0, clock = 0, quiet = 99, lesson = null, tended = 0, ghost = null, inside = false, lull = 0, fpv = null, dropping = false, roar = null, called = false, rush = null, warned = false, tilt = 0, tiltTo = 0; // tilt: bakışın kendiliğinden döndüğü süre // fpv: { stage: 'prep' | 'air' | 'static' | 'back', timer, flight, sound } · ghost: 0 tuşuyla serbest kamera
   let soldier, mood, p, gear, tempo, uniform = loadAppearance();
   let riding = false, motor = null, search = 0; // riding: oyuncu tankın içinde
 
@@ -113,19 +113,37 @@ export function createRoam(canvas, hudRoot) {
   const nav = createNav({ space, bounds: map.bounds, groundY, loaded: map.loaded });
   map.bind?.({ enter: enterChunk, leave: leaveChunk });
   const threats = createThreats({ scene, groundY, fx, audio, render, onBlast: blast, onSpot: spotted, space, max: SWARM });
-  const tank = createTank({ space, groundY, bounds: map.bounds, loaded: map.loaded, crush: flatten, onBump(v) { render.shake(Math.min(0.5, v * 0.06)); near.impact('metal', 0, 0); } });
-  const armor = dressTank(tank);
-  tank.group.visible = false; scene.add(tank.group);
+  const tanks = Array.from({ length: TANKS }, () => createTank({ space, groundY, bounds: map.bounds, loaded: map.loaded, crush: flatten, onBump(v) { render.shake(Math.min(0.5, v * 0.06)); near.impact('metal', 0, 0); } }));
+  const armors = tanks.map(dressTank);
+  let tank = tanks[0]; // binilen, yürürken en yakındaki sağlam tank
+  for (const t of tanks) { t.group.visible = false; scene.add(t.group); }
   const squad = createSquad({ scene, space, nav, covers, fx, sound, render, createSoldier, groundY, spots, onShot: squadShot, toss: enemyGrenade });
   const atmosphere = createAtmosphere({ scene, map: { coverSpots: [], ...map }, me, audio: near, fx, render });
   // Uçaktan atlayış. ?drop=0 yerde başlatır.
   const drop = createDrop({
     scene, groundY, fx,
     fits: (x, z) => nav.free(x, z) && groundY(x, z) > -0.2 && !map.indoor(x, z), // su, duvar ve çatı olmaz
-    onJump() { audio.swap(); hud.hint('Fare: yön. W, S: uzağa, yakına. Shift: hızlı in.', 6); soldier.setState('hang'); },
-    onOpen() { audio.chute(); render.shake(0.45); },
-    onHit(pos) { fx.explosion(pos, 2.2); render.flash(pos, 0xff7a2c, 900, 0.8); render.shake(0.5); near.explosion(pos.x - me.x, 1, pos.z - me.z); },
-    onCrash(pos) { blast(pos, 'vehicle'); roar?.stop(); roar = null; },
+    clear: (a, b) => !space.raycast(from.set(a.x, a.y - 1, a.z), to.set(b.x, groundY(b.x, b.z) + 1, b.z)),
+    step: (pos, dx, dz) => space.move(pos, dx, dz, RADIUS, groundY(pos.x, pos.z)),
+    hooks: {
+      onLid() { audio.goggles(); },
+      onJump() { tilt = 1.8; tiltTo = -0.98; audio.swap(); render.shake(0.35); hud.hint('WASD: glide. Shift: dive. Space: open the parachute.', 5); },
+      onDeploy() { tilt = 1.8; tiltTo = -0.34; audio.chute(false); hud.hint('Mouse, A, D: turn. W, S: farther, closer. Shift: descend faster.', 5); },
+      onOpen(g) { audio.chute(true); render.shake(Math.min(0.75, 0.25 + g * 0.1)); audio.breath(1); },
+      onHit(pos) { fx.explosion(pos, 2.6); for (let i = 0; i < 4; i++) fx.smoke(pos, 3); render.flash(pos, 0xff7a2c, 1100, 0.9); near.explosion(pos.x - me.x, 1, pos.z - me.z); render.shake(0.4); },
+      onCrash(pos) { blast(pos, 'vehicle'); roar?.stop(); roar = null; },
+      onFlak(pos) {
+        const d = Math.hypot(pos.x - me.x, pos.y - me.y, pos.z - me.z);
+        fx.explosion(pos, 0.8); for (let i = 0; i < 5; i++) fx.smoke(at.set(pos.x + (rnd() - 0.5) * 2.4, pos.y + (rnd() - 0.5) * 2.4, pos.z + (rnd() - 0.5) * 2.4), 1.5);
+        render.flash(pos, 0xffa050, 420, 0.25); near.explosion(pos.x - me.x, 0.45, pos.z - me.z); render.shake(clamp(9 / d, 0.1, 0.5));
+      },
+      onTracer(a, b, close) { fx.tracer(a, b, true); near.shot('enemy', a.x - me.x, a.z - me.z); if (close && rnd() < 0.5) audio.flyby(rnd() < 0.5 ? -0.6 : 0.6); },
+      onTouch(soft, speed) {
+        audio.bodyfall(0, 0); audio.step(); render.shake(soft ? 0.3 : clamp(speed * 0.09, 0.45, 0.8)); if (!soft) render.soil(0, 0.5 * render.climate.wet, 0.35);
+        for (let i = 0; i < (soft ? 3 : 7); i++) fx.dust(at.set(me.x + (rnd() - 0.5) * 2 - 1, groundY(me.x, me.z) + 0.25, me.z + (rnd() - 0.5) * 2));
+      },
+      onStep() { audio.bodyfall(0, 0); },
+    },
   });
   let flyable = false;
   // Hava ve uzak ateş eski oyundaki zamanlayıcıdan gelir; yan mevzi olayı şeritli oyuna özgü.
@@ -258,29 +276,41 @@ export function createRoam(canvas, hudRoot) {
     threats.clear(); squad.clear(); fx.clear(); hud.clear(); controls.reset(); audio.stopAll();
     rockets.length = fuses.length = fires.length = arrivals.length = 0;
     ground(); hangUp(); call.wait = CALL.first; lull = 0;
-    riding = false; motor = null; tank.placed = tank.group.visible = false; tank.park(false); // motoru stopAll susturdu
-    drop.stop(); roar?.stop(); roar = null; dropping = false; chart.wide(false); render.setThin(0);
-    weather(force.time ?? TIMES[Math.floor(rnd() * TIMES.length)], force.weather ?? WEATHERS[Math.floor(rnd() * WEATHERS.length)]);
+    riding = false; motor = null; for (const t of tanks) { t.placed = t.group.visible = false; t.park(false); } // motoru stopAll susturdu
+    drop.stop(); roar?.stop(); rush?.stop(); roar = rush = null; dropping = false; chart.wide(false); render.setThin(0);
+    weather(force.time ?? OPENING.time, force.weather ?? OPENING.weather);
     tempo = createTempo({ rnd });
     enlist(map.start.x, map.start.z, map.start.yaw);
-    if (!flyable) deploy(TANK_NEAR);
+    if (!flyable) column();
     for (let i = 0; i < 3; i++) reinforce('ally');
     for (let i = 0; i < 4; i++) reinforce('enemy');
     render.update(5, time); // kamera yerine sıçrar; ekran o sırada siyah
   }
 
   // ---- Tank ----
-  /** Yolun üstünde, düz ve yürünerek varılan bir yer; bulunmazsa eski yerinde kalır. */
-  function deploy(range, hidden, from = me) {
+  /** Yolun üstünde, yol yoksa açık arazide, düz ve yürünerek varılan bir yer; bulunmazsa eski yerinde kalır. */
+  function deploy(tank, range, hidden, from = me) {
     const road = (x, z) => { const t = map.chunks?.get(`${cell(x)},${cell(z)}`); return t ? t.surface(x, z).road : -9; };
-    if (tank.placed) nav.refresh(tank.x, tank.z, TANK.hd + 1);
-    tank.settle(from, range, (x, z, yaw) => {
+    const { x: wasX, z: wasZ, placed } = tank, moved = () => tank.placed && (!placed || tank.x !== wasX || tank.z !== wasZ);
+    for (const paved of [true, false]) if (!moved()) tank.settle(from, range, (x, z, yaw) => {
       const s = Math.sin(yaw) * 7, c = Math.cos(yaw) * 7, post = { x, z };
-      return road(x, z) < -1 && road(x + s, z - c) < 0 && road(x - s, z + c) < 0 && !map.indoor(x, z) && !(hidden && seen(post)) && !!nav.path(from, post, []);
+      return (!paved || (road(x, z) < -1 && road(x + s, z - c) < 0 && road(x - s, z + c) < 0)) && !map.indoor(x, z) && !(hidden && seen(post)) && !!nav.path(from, post, []);
     });
     tank.group.visible = tank.placed;
+    if (placed) nav.refresh(wasX, wasZ, TANK.hd + 1);
     if (tank.placed) nav.refresh(tank.x, tank.z, TANK.hd + 1);
-    armor.sync();
+    armors[tanks.indexOf(tank)].sync();
+  }
+  /** Oyunun ve inişin tankları: biri dibinde, ötekiler çevrede. */
+  function column(from) { tanks.forEach((t, i) => deploy(t, i ? TANK_AGAIN : TANK_NEAR, false, from)); }
+  const away = (t) => (t.placed ? Math.hypot(t.x - me.x, t.z - me.z) : Infinity);
+  /** Geride kalan, yanan ve yerleşememiş tank göz önünde olmadan yakına gelir; her seferinde bir tane. */
+  function resupply() {
+    const t = tanks.find((t) => !(riding && t === tank) && away(t) > (t.wreck ? TANK_WRECK : TANK_LOST) && !(t.placed && seen(t)));
+    if (t) deploy(t, TANK_AGAIN, true);
+  }
+  function nearest() {
+    if (!riding) for (const t of tanks) if (!t.wreck && (tank.wreck || away(t) < away(tank))) tank = t;
   }
   /** Paletin altında kalan siper dağılır, varil ve sandık patlar. */
   function flatten(solid) {
@@ -298,26 +328,26 @@ export function createRoam(canvas, hudRoot) {
     p.vx = p.vz = p.speed = p.alert = 0; p.low = false; controls.closeSight(); soldier.setState('walk'); me.state = 'walk';
     tank.park(false); nav.refresh(tank.x, tank.z, TANK.hd + 1);
     motor = audio.engine(); audio.swap(); hud.clear(); learned('tank');
-    teach('drive', 'W, S: gaz, geri. A, D: dön. Fare: kule. Sol tuş: top. T: in.', 8);
+    teach('drive', 'W, S: drive. A, D: turn. Mouse: turret. Left mouse: cannon. T: get out.', 8);
   }
   function leave(spot) {
     riding = false; motor?.stop(); motor = null;
     me.x = spot.x; me.z = spot.z; me.y = groundY(me.x, me.z);
     tank.park(true); nav.refresh(tank.x, tank.z, TANK.hd + 1);
     p.vx = p.vz = p.speed = 0; p.heading = p.yaw; p.cool = Math.max(p.cool, 0.3); // topa basılı kalan tuş tüfeği ateşlemesin
-    audio.swap(); hud.cross(false); showGuns();
+    audio.swap(); hud.cross(false); showAmmo();
   }
   /** Zırha işleyen darbe; bitince mürettebat dışarı fırlar, tank yanar. */
   function pierce(hits) {
     if (practice.invincible || p.grace > 0) return;
     quiet = 0; tank.hp -= hits; render.shake(0.7); near.impact('metal', 0, 0); me.suppress = 1;
-    if (tank.hp > 0) { hud.hint(tank.hp <= 3 ? 'Tank dayanmaz artık. T: in.' : 'Tank isabet aldı.', 3); return; }
+    if (tank.hp > 0) { hud.hint(tank.hp <= 3 ? 'The tank won’t take another. T: get out.' : 'The tank is hit.', 3); return; }
     const spot = tank.exit(RADIUS) ?? { x: tank.x, z: tank.z };
     tank.wreck = true; leave(spot);
     space.push(me, RADIUS, me.y); me.y = groundY(me.x, me.z);
     p.grace = DOWN.grace; p.stagger = 0.6; p.hits = Math.max(p.hits, 2); p.calm = 0;
     blast(at.set(tank.x, tank.y + 1.4, tank.z), 'tank');
-    hud.hint('Tank yandı. Son anda çıktın.', 4);
+    hud.hint('The tank is burning. You got out just in time.', 4);
   }
   /** Paletin önündeki düşman ezilir, dost ve sıhhiye yana çekilir. */
   function plough() {
@@ -356,7 +386,7 @@ export function createRoam(canvas, hudRoot) {
       if (name !== 'torch') continue;
       const spot = tank.exit(RADIUS);
       if (spot) { leave(spot); trackPlayer(dt); return; }
-      hud.hint('Burada inecek yer yok.', 2);
+      hud.hint('No room to get out here.', 2);
     }
     p.yaw += controls.look.yaw; p.pitch = clamp(p.pitch + controls.look.pitch, -0.6, 0.45);
     controls.look.yaw = controls.look.pitch = 0;
@@ -370,7 +400,7 @@ export function createRoam(canvas, hudRoot) {
     if (rnd() < pace * dt * 2.2 && !render.climate.wet) fx.dust(at.set(tank.x - Math.sin(tank.yaw) * 4, tank.y + 0.4, tank.z + Math.cos(tank.yaw) * 4));
     trackPlayer(dt); findAim(); tank.aimAt(aim, dt);
     if (controls.fire(now) && !tank.load) bombard();
-    armor.sync();
+    armors[tanks.indexOf(tank)].sync();
     // Artı, kule dönerken ve mermi sürülürken açılır
     hud.cross(true, 0.004 + (tank.steady ? 0 : 0.03) + 0.05 * tank.load / TANK.load, false, innerHeight * .5 / Math.tan(render.camera.fov * Math.PI / 360));
     hud.offer('');
@@ -380,7 +410,7 @@ export function createRoam(canvas, hudRoot) {
   function enlist(x, z, yaw) {
     Object.assign(me, { x, z, y: groundY(x, z), yaw, state: 'walk', suppress: 0, dead: false });
     gear = createLoadout({ endless: true });
-    soldier = createSoldier({ side: 'player', seed: 7, groundY: (x, z) => (dropping ? me.y : groundY(x, z)), appearance: uniform });
+    soldier = createSoldier({ side: 'player', seed: 7, groundY: (x, z) => (dropping && !drop.grounded ? soldier.group.position.y : groundY(x, z)), appearance: uniform });
     soldier.onBleed = (pos) => fx.drip(pos);
     soldier.group.position.set(me.x, me.y, me.z);
     soldier.setFacing(Math.PI / 2 - yaw, true);
@@ -388,14 +418,14 @@ export function createRoam(canvas, hudRoot) {
     p = {
       zoom: 1, scope: false, open: 0, hits: 0, hurt: 0, stagger: 0, tired: 0, kills: 0,
       vx: 0, vz: 0, speed: 0, steps: soldier.steps, low: false, hold: null, out: 0, heading: yaw, alert: 0,
-      cool: 0, streak: 0, bloom: 0, busy: 0, busyWith: null, clicked: false, seated: false, look: 0, looked: false, // look: şarjör ne kadar elde (0..1) · looked: V bırakılmadan yeniden çıkmaz
+      cool: 0, streak: 0, bloom: 0, busy: 0, busyWith: null, clicked: false, seated: false, thrown: false, look: 0, looked: false, // look: şarjör ne kadar elde (0..1) · looked: V bırakılmadan yeniden çıkmaz
       yaw, pitch: 0, kickYaw: 0, kickPitch: 0, pose: 0, hole: null, check: 0, blocked: false, onEnemy: false,
       calm: 0, dread: 0, down: null, grace: 0, torch: false, drones: 1, refit: 0, // calm: son isabetten beri · down: yerde, yardım bekliyor · refit: yeni drona kalan
     };
     soldier.setDrone(p.drones); wield();
     render.setHurt(0); render.setSuppress(0); controls.closeSight();
     render.setView({ x: me.x, y: me.y, z: me.z, mode: 'walk', yaw, pitch: 0, free: true });
-    showGuns();
+    showAmmo();
   }
 
   function begin() {
@@ -403,58 +433,63 @@ export function createRoam(canvas, hudRoot) {
     phase = 'play'; clock = 0; hud.card(null);
     if (flyable) takeOff(); else briefing();
   }
-  const briefing = () => teach('move', 'WASD: yürü. Shift: koş. Space: sipere geç. Sağ tuş: nişan al. M: harita.', 9);
+  const briefing = () => teach('move', 'WASD: move. Shift: sprint. Space: take cover. Right mouse: aim. M: map.', 9);
 
   // ---- Uçaktan atlayış ----
   function takeOff() {
-    dropping = true; called = false; p.pitch = -0.32; hud.clear();
-    drop.start(me.x, me.z, p.yaw); chart.wide(true, me.x, me.z); roar = audio.jet();
-    hud.hint('A, D: uçağı döndür. Bölgeni haritadan seç. Space: atla.', 9);
+    dropping = true; called = warned = false; tilt = 0; p.pitch = -0.32; hud.clear();
+    drop.start(me.x, me.z, p.yaw); chart.wide(true, me.x, me.z); roar = audio.jet(); rush = audio.rush();
+    hud.hint('A, D: steer the jet. Pick your area on the map. Space: jump.', 9);
   }
   /** Bölgenin adı: çatışmaya inmeden nereye düşeceğini bil. */
   const place = (x, z) => map.world.label(cell(x), cell(z));
   function descend(dt) {
-    for (const name of controls.events.splice(0)) if (name === 'cover') drop.jump();
+    for (const name of controls.events.splice(0)) if (name === 'cover') drop.act();
     controls.move(step);
-    const { jet } = drop, was = jet.yaw, flying = drop.stage === 'jet';
-    p.yaw += controls.look.yaw + (flying ? 0 : step.x * 1.1 * dt); p.pitch = clamp(p.pitch + controls.look.pitch, -1.35, 0.6);
+    const { jet, rig } = drop, was = jet.yaw, flying = drop.stage === 'jet';
+    p.yaw += controls.look.yaw + (drop.stage === 'chute' ? step.x * 1.15 * dt : 0); p.pitch = clamp(p.pitch + controls.look.pitch, -1.45, 0.7);
+    if (Math.abs(controls.look.pitch) > 0.02) tilt = 0; // fareyi oynatan kendi bakar
+    if (tilt > 0) { tilt -= dt; p.pitch = damp(p.pitch, tiltTo, 3, dt); }
     controls.look.yaw = controls.look.pitch = 0;
-    const down = drop.update(dt, { turn: step.x, gas: step.z, dive: step.sprint, yaw: p.yaw }), { body } = drop;
+    const input = { turn: step.x, gas: step.z, dive: step.sprint, brake: !!controls.holding('Space'), yaw: p.yaw, pitch: p.pitch };
+    const done = drop.update(dt, input, soldier), high = Math.max(0, drop.high);
     if (flying) p.yaw += jet.yaw - was; // bakış uçakla döner
-    me.x = body.x; me.y = body.y; me.z = body.z; me.yaw = p.yaw; me.suppress = 0;
-    p.heading = p.yaw; soldier.setFacing(Math.PI / 2 - p.yaw);
+    me.x = rig.x; me.z = rig.z; me.yaw = p.yaw; me.suppress = 0;
+    me.y = drop.grounded ? groundY(me.x, me.z) : rig.y - 1.36;
+    p.heading = p.yaw;
     roar?.set(right(jet.x - me.x, jet.z - me.z), Math.hypot(jet.x - me.x, jet.y - me.y, jet.z - me.z), flying ? 0.55 : 1);
-    const high = me.y - groundY(me.x, me.z);
     if (flying) {
       const sin = Math.sin(jet.yaw), cos = Math.cos(jet.yaw);
       plan.reach = footprint(me.x, me.z, jet.yaw); plan.landing = null;
-      hud.wave(`Altında: ${place(me.x, me.z)}  ·  İleride: ${place(me.x + sin * 150, me.z - cos * 150)}`, 0.2);
-    } else {
-      // Atlayış hızı ~0,6 sn'de söner, sonrası bakılan yöne süzülmedir
-      const left = high / (step.sprint ? DROP.dive : DROP.sink), v = DROP.glide[1] + step.z * (step.z < 0 ? DROP.glide[1] - DROP.glide[0] : DROP.glide[2] - DROP.glide[1]), gx = Math.sin(p.yaw) * v, gz = -Math.cos(p.yaw) * v;
-      const spot = body.spot ?? { x: me.x + gx * left + (body.vx - gx) * 0.6, z: me.z + gz * left + (body.vz - gz) * 0.6 };
+      hud.wave(`Below: ${place(me.x, me.z)}  ·  Ahead: ${place(me.x + sin * 150, me.z - cos * 150)}`, 0.2);
+    } else if (!drop.grounded) {
+      const spot = rig.spot && high < 26 ? rig.spot : forecast(rig, high, input);
       plan.reach = null; plan.landing = spot;
-      hud.wave(`İniş: ${place(spot.x, spot.z)}  ·  ${Math.max(0, Math.round(high))} m`, 0.2);
+      hud.wave(`Landing: ${place(spot.x, spot.z)}  ·  ${Math.round(high)} m`, 0.2);
+      if (!warned && drop.stage === 'chute' && high < 24) { warned = true; hud.hint('Hold Space before you land: brake.', 4); }
     }
-    if (!called && !flying && high < 45) { // iniş yeri belli: çevresine iki taraf
-      called = true; arrivals.length = 0; deploy(TANK_NEAR, false, plan.landing); // tank inilecek yere önceden konur, gözünün önünde belirmez
+    if (!called && drop.stage === 'chute' && high < 45) { // iniş yeri belli: çevresine iki taraf
+      called = true; arrivals.length = 0; column(plan.landing); // tanklar inilecek yere önceden konur, gözünün önünde belirmesin
       for (let i = squad.count('ally'); i < 3; i++) reinforce('ally');
       for (let i = squad.count('enemy'); i < 4; i++) reinforce('enemy');
     }
-    const low = drop.stage === 'chute' ? 1 - clamp(high / 12, 0, 1) : 0;
-    if (low) p.pitch = damp(p.pitch, 0, 2.2 * low, dt);
-    render.setThin(smoothstep(high, 4, 40));
-    const pos = drop.camera(dt, p.yaw, p.pitch);
-    if (down) { touchDown(); return; }
-    render.setView({ mode: 'ghost', free: true, pos, fov: lerp(60, 47, low), x: me.x, y: groundY(me.x, me.z), z: me.z, yaw: p.yaw, pitch: p.pitch });
+    const view = drop.camera(dt), aloft = Math.max(0, high - 4);
+    if (view.near > 0) p.pitch = damp(p.pitch, -0.06, 2.4 * view.near, dt);
+    // Bulutun içinde sis geri gelir, altından çıkınca yer açılır
+    const deck = drop.grounded ? 0 : 1 - Math.min(1, Math.abs(high - 158) / 16);
+    render.setThin(drop.grounded ? 0 : smoothstep(aloft, 0, 36) * (1 + 0.15 * smoothstep(aloft, 40, 120)) * (1 - 0.8 * deck));
+    const wind = Math.hypot(rig.vx, rig.vy, rig.vz);
+    rush?.set(flying ? 0.12 : drop.stage === 'climb' ? 0.4 : drop.grounded ? 0 : clamp(wind / 46, 0, 1.2), drop.stage === 'chute' ? clamp(1.25 - rig.fill, 0.12, 1) + 0.25 * rig.brake : 0);
+    audio.breath(drop.stage === 'jet' ? 0.2 : drop.stage === 'fall' ? 0.95 : 0.6);
+    if (done) { touchDown(); return; }
+    render.setView({ mode: 'ghost', free: true, pos: view.eye, fov: view.fov, roll: view.roll, x: me.x, y: groundY(me.x, me.z), z: me.z, yaw: view.yaw, pitch: view.pitch });
     render.track(dt, time, 0);
   }
   function touchDown() {
-    dropping = false; render.setThin(0); me.y = groundY(me.x, me.z); me.state = 'walk'; soldier.setState('crouch'); p.stagger = 0.35; p.low = false; p.grace = DOWN.grace;
+    dropping = false; render.setThin(0); rush?.stop(); rush = null; me.y = groundY(me.x, me.z); me.state = 'walk'; soldier.setState('walk'); p.stagger = 0; p.low = false; p.grace = DOWN.grace;
     p.vx = p.vz = p.speed = 0; plan.reach = plan.landing = null; chart.wide(false);
-    audio.bodyfall(0, 0); render.shake(0.4); for (let i = 0; i < 4; i++) fx.dust(at.set(me.x + (rnd() - 0.5) * 2 - 1, me.y + 0.3, me.z + (rnd() - 0.5) * 2));
-    if (Math.hypot(tank.x - me.x, tank.z - me.z) > 50 || !tank.placed) deploy(TANK_NEAR);
-    showGuns(); briefing(); trackPlayer(0);
+    nearest(); if (away(tank) > TANK_AGAIN[1]) column();
+    showAmmo(); briefing(); trackPlayer(0);
   }
 
   // ---- Öğretme: her yazı bir kez, yapınca söner ----
@@ -566,7 +601,7 @@ export function createRoam(canvas, hudRoot) {
     const climb = gun.climb * practice.recoil * (blind ? 1.5 : p.scope ? SIGHTED.climb : 1), side = (rnd() - 0.45) * climb * 0.7;
     p.pitch += climb * 0.35; p.yaw += side * 0.35;
     p.kickPitch += climb * 0.65; p.kickYaw += side * 0.65;
-    showGuns();
+    showAmmo();
   }
 
   function land(gun, blind) {
@@ -618,13 +653,13 @@ export function createRoam(canvas, hudRoot) {
     at.copy(dir).multiplyScalar(2.4).setY(0.5);
     if (hit.target === me) {
       p.threat = { x: e.x, y: e.y + 1, z: e.z, left: 1.6 };
-      hurt(1, p.hold ? 'Siperi eridi, mermi delikten geçti.' : me.state === 'run' ? 'Koşarken vuruldu.' : 'Açıkta vuruldu.', at);
+      hurt(1, p.hold ? 'Your cover wore away. A round came through.' : me.state === 'run' ? 'Shot while running.' : 'Shot in the open.', at);
     } else squad.hit(hit.target.e, hit.part, at, enemy ? 1 : ALLY.damage);
     return true;
   }
   function enemyGrenade(a, x, z) {
     const thrown = threats.toss(a, x, z, false);
-    if (thrown && Math.hypot(x - me.x, z - me.z) < 7) teach('grenade', 'El bombası. Kaç ya da E ile geri at.', 4);
+    if (thrown && Math.hypot(x - me.x, z - me.z) < 7) teach('grenade', 'Grenade. Run, or E: throw it back.', 4);
     return thrown;
   }
 
@@ -687,7 +722,7 @@ export function createRoam(canvas, hudRoot) {
     sound.treeFall(x, z); render.shake(0.5 * Math.max(0, 1 - Math.hypot(x - me.x, z - me.z) / 25));
     from.set(x, y + 0.5, z); to.set(x + dirX * length, y + 0.5, z + dirZ * length);
     for (const e of [...squad.list]) if (!e.dead && passDistance(from, to, e.x, y + 0.5, e.z) < 0.6) squad.kill(e, at.set(dirX * 2, -1, dirZ * 2));
-    if (!me.dead && passDistance(from, to, me.x, y + 0.5, me.z) < 0.55) hurt(FREE.hits, 'Ağaç üstüne devrildi.', new THREE.Vector3(dirX * 2, -1, dirZ * 2));
+    if (!me.dead && passDistance(from, to, me.x, y + 0.5, me.z) < 0.55) hurt(FREE.hits, 'A tree fell on you.', new THREE.Vector3(dirX * 2, -1, dirZ * 2));
   }
 
   // ---- Yerde kalma ----
@@ -716,7 +751,7 @@ export function createRoam(canvas, hudRoot) {
   function rise() {
     p.down = null; p.hits = 1; p.calm = 0; p.grace = DOWN.grace; p.low = false;
     me.dead = false; me.state = 'walk'; me.suppress = 0; soldier.setState('walk');
-    audio.music(null); p.dread = 0; showGuns(); hud.hint(`“Kalk hadi. ${nextMan().name} ben.”`, 4);
+    audio.music(null); p.dread = 0; showAmmo(); hud.hint(`“On your feet. I’m ${nextMan().name}.”`, 4);
   }
   function visible(a, b) {
     from.set(a.x, groundY(a.x, a.z) + 1.5, a.z); to.set(b.x, groundY(b.x, b.z) + 1.4, b.z);
@@ -751,37 +786,47 @@ export function createRoam(canvas, hudRoot) {
     if (p.busyWith === 'reload') seatMag();
     if (p.busyWith === 'swap') wield();
     if (p.busyWith) p.streak = 0;
-    p.busyWith = null; showGuns();
+    p.busyWith = null; showAmmo();
   }
   function swap() {
     if (fpv || p.busyWith === 'swap' || !gear.swap()) return;
     p.streak = 0; p.bloom = 0; controls.closeSight(); p.looked = true;
     if (p.busyWith === 'reload' || p.look) wield();
     else if (!soldier.swapWeapons(SWAP)) wield();
-    work('swap', SWAP); audio.swap(); learned('swap'); showGuns();
+    work('swap', SWAP); audio.swap(); learned('swap'); showAmmo();
   }
   function wield() { p.look = 0; soldier.setWeapon(gear.gun.weapon); soldier.setBack(gear.back?.weapon ?? null, !gear.back?.mag); }
   /** Mermi ekrana yazılmaz: şarjörde ve yelekte görünür. Değişim sürerken modeli hareketin kendisi günceller. */
-  function showGuns() {
-    const view = (s) => s && { name: WEAPONS[s.weapon].name }, { mag, weapon } = gear.gun;
-    hud.guns(view(gear.gun), view(gear.back), false, p.drones);
+  function showAmmo() {
+    const { mag, weapon } = gear.gun;
     if (!p.busyWith) soldier.setAmmo(mag, WEAPONS[weapon].vest);
   }
   /** E: ayağının dibindeki bombayı baktığı yere geri atar. */
   function use() {
     const g = threats.reach(me);
     if (!g) return;
-    threats.drop(g); soldier.throwGrenade(0.5); learned('grenade');
+    threats.drop(g); soldier.throwGrenade(0.5); learned('grenade'); fling();
+  }
+  /** G: el bombası. Sayısı sınırsız; atış sürerken ateş edilmez, o sırada yere düşerse bomba elden çıkmaz. */
+  function throwGrenade() {
+    if (p.busy > 0 || p.look || p.stagger > 0) return;
+    from.set(me.x, me.y + 1.5, me.z); to.set(me.x + Math.sin(p.yaw) * 1.6, me.y + 1.5, me.z - Math.cos(p.yaw) * 1.6);
+    if (space.raycast(from, to, { covers: true })) { hud.hint('No room to throw.', 1.5); return; } // duvardan ayağının dibine dönmesin
+    if (!soldier.throwGrenade(THROW)) return;
+    p.thrown = false; work('grenade', THROW); audio.swap();
+  }
+  /** Bomba elden çıkar, bakılan yere gider. */
+  function fling() {
     from.set(me.x, me.y + 1.5, me.z);
     const d = clamp(Math.hypot(aim.x - me.x, aim.z - me.z), 9, 32);
     threats.toss(from, me.x + Math.sin(p.yaw) * d, me.z - Math.cos(p.yaw) * d, true);
   }
 
   // ---- Oyuncunun dronu ----
-  /** 5: çömel, dronu çıkar, gözlüğü tak. Hazırlıkta yeniden basılırsa vazgeçer. */
+  /** 3: çömel, dronu çıkar, gözlüğü tak. Hazırlıkta yeniden basılırsa vazgeçer. */
   function toggleDrone() {
     if (fpv) { if (fpv.stage === 'prep') { ground(); soldier.cancel(); } return; }
-    if (!p.drones) { hud.hint('Yeni dron hazırlanıyor.', 1.5); return; }
+    if (!p.drones) { hud.hint('Next drone isn’t ready yet.', 1.5); return; }
     if (p.busy > 0 || p.look || p.stagger > 0) return;
     controls.closeSight(); p.alert = 0; p.vx = p.vz = 0;
     fpv = { stage: 'prep', timer: 0, on: false, worn: false, armed: false, flight: null, sound: null };
@@ -806,11 +851,11 @@ export function createRoam(canvas, hudRoot) {
       if (!space.raycast(from, to, { covers: true })) break;
       to.copy(from);
     }
-    soldier.piloting(true); soldier.setDrone(p.drones = 0); showGuns();
+    soldier.piloting(true); soldier.setDrone(p.drones = 0); showAmmo();
     fpv.stage = 'air'; fpv.timer = 0; fpv.sound = near.drone();
     fpv.flight = me.air = createFlight({ space, groundY, bounds: map.bounds, from: to, yaw: p.yaw });
     controls.look.yaw = controls.look.pitch = 0; hud.cross(false); hud.offer('');
-    hud.hint('Fare: yön. W, S: hız. Sol tuş: patlat. 5: bırak.', 5);
+    hud.hint('Mouse: steer. W, S: speed. Left mouse: detonate. 3: let go.', 5);
   }
   /** Yayın bir an karlanır, sonra beden görünür. */
   function cutFeed() {
@@ -856,7 +901,7 @@ export function createRoam(canvas, hudRoot) {
     const found = space.findCover(me, p.yaw, 3);
     if (!found) return;
     p.hold = found; p.low = false; p.vx = p.vz = 0; p.check = 0; audio.step(); learned('cover'); learned('move');
-    teach('leave', found.tall ? 'Uca kay, sağ tuşla çık. Space: siperden ayrıl.' : 'Sağ tuş: doğrul, nişan al. Sol tuş: kör ateş. Space: ayrıl.', 6);
+    teach('leave', found.tall ? 'Slide to the edge, right mouse: lean out. Space: leave cover.' : 'Right mouse: stand and aim. Left mouse: blind fire. Space: leave cover.', 6);
   }
   function release() { p.hold = null; p.out = 0; p.hole = null; soldier.setLean?.(0); }
 
@@ -906,6 +951,7 @@ export function createRoam(canvas, hudRoot) {
       else if (name === 'crouch') { if (!p.hold) p.low = !p.low; }
       else if (name === 'reload') reload();
       else if (name === 'use') use();
+      else if (name === 'grenade') throwGrenade();
       else if (name === 'swap' || (name === 'slot0' && gear.held) || (name === 'slot1' && !gear.held)) swap();
     }
     p.yaw += controls.look.yaw / p.zoom;
@@ -919,6 +965,7 @@ export function createRoam(canvas, hudRoot) {
     if (p.busy > 0) {
       p.busy -= dt;
       if (p.busyWith === 'reload' && p.busy <= WEAPONS[gear.gun.weapon].reload * (1 - SEAT)) seatMag();
+      if (p.busyWith === 'grenade' && !p.thrown && p.busy <= THROW * 0.4) { p.thrown = true; fling(); }
       if (p.busy <= 0) finish();
     }
     inspect(dt, now);
@@ -975,8 +1022,8 @@ export function createRoam(canvas, hudRoot) {
     me.suppress = Math.max(0, me.suppress - dt * (p.hold && state !== 'aim' ? 0.34 : 0.16));
     const pixels = innerHeight * .5 / Math.tan(render.camera.fov * Math.PI / 360);
     hud.cross(state === 'aim' || state === 'crouchAim', aimSpread(gun) + 0.012 * me.suppress, p.blocked, pixels, p.scope);
-    if (boardable() && project(tank.x, tank.y + 1.9, tank.z)) hud.offer('T: tanka bin', at.x, at.y);
-    else if (call.on && Math.hypot(call.x - me.x, call.z - me.z) < 3.5 && project(call.x, call.y + 0.45, call.z)) hud.offer(call.left >= 0 ? 'Annem arıyor…' : 'Annem. Cevapsız arama.', at.x, at.y); else hud.offer('');
+    if (boardable() && project(tank.x, tank.y + 1.9, tank.z)) hud.offer('T: get in the tank', at.x, at.y);
+    else if (call.on && Math.hypot(call.x - me.x, call.z - me.z) < 3.5 && project(call.x, call.y + 0.45, call.z)) hud.offer(call.left >= 0 ? 'Mom is calling…' : 'Mom. Missed call.', at.x, at.y); else hud.offer('');
   }
   /** Dururken gövde bakışa ancak boyun yetmeyince döner. */
   function settle(heading, yaw) {
@@ -997,11 +1044,11 @@ export function createRoam(canvas, hudRoot) {
   /** Asker yerinde durur ve vurulmaz, savaş sürer. */
   function toggleGhost() {
     controls.look.yaw = controls.look.pitch = 0; controls.closeSight();
-    if (ghost) { ghost = null; hud.hideHint(); if (!riding) showGuns(); return; }
+    if (ghost) { ghost = null; hud.hideHint(); if (!riding) showAmmo(); return; }
     const { x, y, z } = render.camera.position;
     ghost = { pos: new THREE.Vector3(x, y + 1, z), yaw: p.yaw, pitch: p.pitch };
     p.vx = p.vz = p.speed = 0; p.alert = 0;
-    render.clearEffects(); hud.clear(); hud.hint('Serbest kamera. WASD: uç. Space, C: yüksel, alçal. Shift: hızlan. 0: askere dön.', 6);
+    render.clearEffects(); hud.clear(); hud.hint('Free camera. WASD: fly. Space, C: up, down. Shift: faster. 0: back to the soldier.', 6);
   }
   /** Bakanın yeri: uzaktakini gizleme ve harita buna göre. */
   const seat = () => ghost?.pos ?? (fpv?.flight ? fpv.flight : me);
@@ -1053,7 +1100,7 @@ export function createRoam(canvas, hudRoot) {
     if (event.type === 'drone') {
       const kind = event.kind ?? 'dive', friends = kind === 'dive' && rnd() < 0.3 ? squad.list.filter((e) => e.side === 'ally' && !e.dead) : [];
       threats.sendDrone(me, kind, friends[Math.floor(rnd() * friends.length)] ?? me);
-      teach('drone', 'Dron. Vur, binaya gir ya da son anda yana kaç.', 5);
+      teach('drone', 'Drone. Shoot it, get indoors, or dodge at the last moment.', 5);
     }
     if (event.type === 'shell') threats.shell(me.x + (rnd() - 0.5) * 9, me, null, me.z + (rnd() - 0.5) * 9);
     if (event.type === 'phone') dial();
@@ -1061,7 +1108,7 @@ export function createRoam(canvas, hudRoot) {
   /** Keşif dronu oyuncuyu gördü: düşman yerini öğrenir, yakınına top ayarlanır. */
   function spotted() {
     if (me.dead || ghost) return;
-    squad.hear(me.x, me.z); teach('scout', 'Keşif dronu yerini bildirdi. Yer değiştir.', 4);
+    squad.hear(me.x, me.z); teach('scout', 'A scout drone reported your position. Move.', 4);
     const a = rnd() * Math.PI * 2, r = 4 + rnd() * 5;
     threats.shell(me.x + Math.cos(a) * r, me, null, me.z + Math.sin(a) * r);
   }
@@ -1086,18 +1133,20 @@ export function createRoam(canvas, hudRoot) {
   function updateChart(dt) {
     const on = phase === 'play';
     chart.show(on);
+    hud.slots(on && !ghost && !dropping && !chart.big ? [...gear.slots.map((s) => s.weapon), 'drone'] : null, fpv ? 2 : gear.held, (i) => i < 2 || p.drones > 0 || !!fpv);
     if (!on) return;
     plan.x = seat().x; plan.z = seat().z; plan.yaw = ghost ? ghost.yaw : me.air ? me.air.yaw : dropping && drop.stage === 'jet' ? drop.jet.yaw : p.yaw;
     plan.allies.length = 0;
     if (me.air) plan.allies.push(me);
     for (const e of squad.list) if (!e.dead && e.side === 'ally') plan.allies.push(e);
+    plan.tanks = tanks.filter((t) => t.placed && !t.wreck); plan.near = tank;
     chart.update(dt, plan);
   }
 
   const state = { contact: false, enemies: 0, allies: 0, drones: 0, down: false, inside: false, open: 0.4 };
   function updatePlay(dt, now) {
-    if (!p.drones && !me.air && (p.refit -= dt) <= 0) { soldier.setDrone(p.drones = 1); showGuns(); }
-    if (dropping) descend(dt); else drop.drift(dt);
+    if (!p.drones && !me.air && (p.refit -= dt) <= 0) { soldier.setDrone(p.drones = 1); showAmmo(); }
+    if (dropping) { descend(dt); drop.settle(dt); } else drop.drift(dt);
     if (dropping) { if (arrivals.length) { const a = arrivals.shift(); squad.spawn(a.side, a.x, a.z); } front.update(dt, mood, practice.dynamic); return; }
     if (p.down) lie(dt); else if (ghost) drift(dt); else if (riding) ride(dt, now); else if (fpv?.flight) pilot(dt, now); else updatePlayer(dt, now);
     if (phase !== 'play' || practice.freeze) return;
@@ -1105,7 +1154,7 @@ export function createRoam(canvas, hudRoot) {
     state.contact = quiet === 0; quiet += dt;
     state.enemies = squad.count('enemy') + arrivals.filter((a) => a.side === 'enemy').length; state.allies = squad.count('ally') + arrivals.filter((a) => a.side === 'ally').length;
     state.drones = threats.drones.length; state.down = me.dead; state.inside = !!me.indoor; if (map.world) state.open = 1 - map.region.echo;
-    if (!riding && (search -= dt) <= 0) { search = 3; if (Math.hypot(tank.x - me.x, tank.z - me.z) > TANK_LOST || !tank.placed) deploy(TANK_AGAIN, true); }
+    nearest(); if ((search -= dt) <= 0) { search = 3; resupply(); }
     lookout(); updateCall(dt);
     if (!p.down && !ghost) dread(dt);
     const event = tempo.update(dt, state);
@@ -1146,13 +1195,25 @@ export function createRoam(canvas, hudRoot) {
   function updateGloom() {
     const on = me.indoor = !ghost && !dropping && map.indoor(me.x, me.z);
     render.setShelter(on && !fpv?.flight);
-    if (on !== inside) { inside = on; audio.setIndoor(on); if (on && phase === 'play') teach('torch', 'Karanlık. T: fener. Yanarken düşman da seni görür.', 5); }
+    if (on !== inside) { inside = on; audio.setIndoor(on); if (on && phase === 'play') teach('torch', 'It’s dark. T: flashlight. The enemy can see it too.', 5); }
     me.lit = p.torch && !me.dead; me.dark = inside && !p.torch && p.cool < -1.5;
     if (!me.lit) { render.setTorch(null); return; }
     const sin = Math.sin(me.yaw), cos = Math.cos(me.yaw), low = me.state === 'crouch' || me.state === 'crouchAim' || me.state === 'blind' ? 0.55 : 0;
     spot.set(me.x + cos * TORCH.x + sin * TORCH.z, me.y + TORCH.y - low, me.z + sin * TORCH.x - cos * TORCH.z);
     if (riding) spot.set(me.x + Math.sin(tank.yaw) * 4, me.y + 1.5, me.z - Math.cos(tank.yaw) * 4); // far burnun önünde
     render.setTorch(spot, chest.set(spot.x + sin * 10, spot.y + Math.tan(p.pitch) * 10 - 0.5, spot.z - cos * 10));
+  }
+
+  /** Açılış: karşıda süzülen düşman dronunun yayını. Asker sağda kalır, solu menüye bırakır. */
+  function watched(dt) {
+    const turn = p.yaw + 0.55 + 0.16 * Math.sin(time * 0.17), far = 2.8 + 0.2 * Math.sin(time * 0.23);
+    chest.set(me.x, me.y + 1.2, me.z);
+    at.set(me.x + Math.sin(turn) * far, me.y + 2.2 + 0.1 * Math.sin(time * 0.9), me.z - Math.cos(turn) * far);
+    const wall = space.raycast(chest, at, { covers: true });
+    if (wall) at.lerpVectors(chest, at, wall.t * 0.85);
+    const aside = render.camera.aspect > 1 ? 0.46 : 0;
+    render.setView({ mode: 'fpv', free: true, pos: at, x: me.x, y: me.y, z: me.z, yaw: turn + Math.PI - aside, pitch: -0.36, roll: 0.03 * Math.sin(time * 0.7), signal: 0.95 });
+    render.track(dt, time, 0);
   }
 
   // ---- Akış ----
@@ -1181,8 +1242,8 @@ export function createRoam(canvas, hudRoot) {
     audio.setHurt(phase === 'play' ? hurtGoal * 0.8 : 0);
     render.setFade(fade);
 
-    if (phase !== 'play') trackPlayer(dt);
-    soldier.group.position.set(me.x, me.y, me.z);
+    if (phase === 'title') watched(dt); else if (phase !== 'play') trackPlayer(dt);
+    if (!dropping) soldier.group.position.set(me.x, me.y, me.z);
     soldier.group.visible = !render.scoped && !riding && (!dropping || drop.out);
     soldier.update(dt);
     if (!practice.freeze && phase === 'play') { squad.update(dt, me); threats.update(dt, time, me); }
@@ -1217,7 +1278,12 @@ export function createRoam(canvas, hudRoot) {
   function setPaused(on) {
     if (paused === on || phase !== 'play') return;
     paused = on; audio.pause(on); controls.reset();
-    hud.card(on ? [['Durdu'], ['Tıkla, devam et', 'small']] : null);
+  }
+
+  /** Duraklatılmış oyunu bırakıp ana menüye döner; yeni oyun hazır bekler. */
+  function home() {
+    paused = false; audio.pause(false);
+    reset(); phase = 'title'; clock = 0;
   }
 
   reset();
@@ -1237,8 +1303,8 @@ export function createRoam(canvas, hudRoot) {
   for (const b of blocks) covers.remove(b);
   for (const s of crowd) s.dispose();
   scene.remove(samples); samples.children.forEach((o) => o.geometry.dispose()); // malzeme bırakılmaz: programı da silinirdi
-  Promise.all([audio.ready, map.world && query.get('drop') !== '0' ? drop.ready : false, armor.ready]).then(([, plane, dressed]) => {
-    if (!dressed) { tank.park(false); tank.placed = tank.group.visible = false; tank.settle = () => false; } // görünmeyen tank olmaz
+  Promise.all([audio.ready, map.world && query.get('drop') !== '0' ? drop.ready : false, armors[0].ready]).then(([, plane, dressed]) => {
+    if (!dressed) for (const t of tanks) { t.park(false); t.placed = t.group.visible = false; t.settle = () => false; } // görünmeyen tank olmaz
     else { render.setTorch(eye, look); render.render(); render.setTorch(null); render.render(); } // shader'ı siyah ekranda derlensin
     flyable = plane;
     if (plane) { drop.show(true, aim.copy(render.camera.position).addScaledVector(render.camera.getWorldDirection(look), 25)); render.render(); drop.show(false); } // shader'ı siyah ekranda derlensin
@@ -1246,17 +1312,17 @@ export function createRoam(canvas, hudRoot) {
   });
 
   return {
-    update, draw: render.render, resize: render.resize, render, reinforce, covers, props, squad, threats, chart, space, nav, spots, me, controls, audio, fx, practice, weather, blast, hurt, reset, begin,
+    update, draw: render.render, resize: render.resize, render, reinforce, covers, props, squad, threats, chart, space, nav, spots, me, controls, audio, fx, practice, weather, blast, hurt, reset, begin, home,
     front: { ...front, available: () => false }, demo() {},
     customize(data) { uniform = appearance(data); soldier.setAppearance(uniform); return saveAppearance(uniform); },
     equip(weapon) {
       if (p.busy > 0 || me.dead) return false;
       if (gear.back.weapon === weapon) gear.swap();
-      wield(); showGuns();
+      wield(); showAmmo();
       return true;
     },
     guns: gear.slots.map((s) => s.weapon), setPaused, held: false, event: happen,
     get paused() { return paused; }, get phase() { return phase; }, get player() { return p; }, get clock() { return clock; }, get tempo() { return tempo; },
-    tank, get riding() { return riding; }, drop, get dropping() { return dropping; }, get fpv() { return fpv; }, get map() { return map; }, get mood() { return mood; }, get aim() { return aim; }, get soldier() { return soldier; }, get gear() { return gear; },
+    tanks, get tank() { return tank; }, get riding() { return riding; }, drop, get dropping() { return dropping; }, get fpv() { return fpv; }, get map() { return map; }, get mood() { return mood; }, get aim() { return aim; }, get soldier() { return soldier; }, get gear() { return gear; },
   };
 }

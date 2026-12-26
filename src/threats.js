@@ -8,7 +8,7 @@ const HIT_RADIUS = 0.42;
 const LOST = 3; // çatı altına gireni bu kadar arar (sn)
 const DIVE = { from: 24, speed: 12.5, turn: 9, lock: 0.8, burst: 0.9, tired: 14 }; // dalan dron: kilitlendiği uzaklık (m), hız, dönüş ivmesi, uyarı (sn), patladığı uzaklık (m), hedefi göremezse vazgeçme (sn)
 const SCOUT = { high: 13, orbit: 15, spot: 2.5, stay: 24 }; // keşif: yükseklik ve daire (m), yer bildirmeden önce görmesi, kalış (sn)
-const GRENADES = 3;
+const GRENADES = 4;
 export const WHISTLE = 2.6; // ıslıktan patlamaya (sn): komşu sipere koşmaya yeter
 const p = new THREE.Vector3(), q = new THREE.Vector3();
 
@@ -31,7 +31,7 @@ export function buildDrone() {
   return { group, led };
 }
 
-/** onBlast(pos, kind): kind 'bomb' | 'crash' | 'shell' | 'grenade' · onSpot(): keşif dronu oyuncuyu bildirdi · max: aynı anda havadaki dron */
+/** onBlast(pos, kind, own): own oyuncunun attığı el bombası · kind 'bomb' | 'crash' | 'shell' | 'grenade' · onSpot(): keşif dronu oyuncuyu bildirdi · max: aynı anda havadaki dron */
 export function createThreats({ scene, groundY, fx, audio, render, onBlast, onSpot = () => {}, space = null, max = 1 }) {
   const dark = new THREE.MeshStandardMaterial({ color: 0x2b2e24, roughness: 0.6 });
   const shape = mergeGeometries([new THREE.SphereGeometry(0.055, 8, 6).scale(1, 1.5, 1), new THREE.CylinderGeometry(0.018, 0.035, 0.12, 6).translate(0, 0.12, 0)]);
@@ -178,14 +178,16 @@ export function createThreats({ scene, groundY, fx, audio, render, onBlast, onSp
   function updateGrenade(g, dt, player) {
     const o = g.mesh.position;
     if (g.landed) { if ((g.fuse -= dt) <= 0) { burst(g); } return; }
+    const { x, y, z } = o;
     g.v.y -= 9.8 * dt; o.addScaledVector(g.v, dt);
+    if (g.ours && blocked(x, y, z, o.x, o.y, o.z, p)) { o.copy(p); burst(g); return; } // duvara çarpan orada patlar
     g.mesh.rotation.x += dt * 9; g.mesh.rotation.z += dt * 6;
     if (o.y > groundY(o.x, o.z) + 0.06 || g.v.y > 0) return;
     o.y = groundY(o.x, o.z) + 0.06; g.landed = true;
     audio.impact('metal', pan(o.x, o.z, player));
-    if (g.ours) burst(g); // geri atılanın süresi yolda doldu
+    if (g.ours) burst(g); // oyuncununkinin süresi yolda doldu
   }
-  function burst(g) { g.on = g.mesh.visible = false; onBlast(p.copy(g.mesh.position), 'grenade'); }
+  function burst(g) { g.on = g.mesh.visible = false; onBlast(p.copy(g.mesh.position), 'grenade', g.ours); }
 
   /** Oyuncunun elinin altındaki bomba */
   const reach = (player) => grenades.find((g) => g.on && g.landed && !g.ours && Math.hypot(g.mesh.position.x - player.x, g.mesh.position.z - (player.z ?? 0)) < 1.9) ?? null;

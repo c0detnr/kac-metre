@@ -626,7 +626,7 @@ export function createConvoy(scene) {
     [68.4, -4.6, 1.7], [76.4, -2.4, 4.8], [84.3, 1.2, 2.1], [92.3, -3.6, 0.8], [108.4, -2.8, 3.8], [116.4, -3.4, 5.7]].map(([x, z, rot]) => ({ x, z, rot }));
 
   return {
-    id: 'convoy', name: 'Vurulmuş konvoy', length: COVERS.at(-1)[0], start: START, ...terrain,
+    id: 'convoy', name: 'Broken Convoy', length: COVERS.at(-1)[0], start: START, ...terrain,
     coverSpots: COVERS.map(([x, w, h, material]) => ({ x, w, h, material })),
     enemySpots, props, corpseSpots,
     obstacles, chains, // yalnızca denetim için (dev/convoy.html)
