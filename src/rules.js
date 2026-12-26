@@ -28,7 +28,7 @@ export const PLAYER = {
 };
 // Sabit 1× refleks nişangâh; RPG'de yok.
 export const OPTICS = {
-  reddot: { name: 'Kırmızı nokta', tag: '1×', zoom: 1, open: 0.05 },
+  reddot: { name: 'Red dot', tag: '1×', zoom: 1, open: 0.05 },
 };
 export const SIGHTED = { spread: 0.7, climb: 0.8 }; // nişangâhtan bakarken
 // Silahlar tek yerde. damage: gövdeye göre çarpan (1.82 ve üstü gövdeden tek atış) · rate: atış arası (sn) · spread: omuzdan sapma (radyan)
@@ -37,9 +37,9 @@ export const SIGHTED = { spread: 0.7, climb: 0.8 }; // nişangâhtan bakarken
 export const WEAPONS = {
   m416: { recovery: 11, impulse: 1.14, name: 'M416', damage: 1, rate: 0.088, spread: 0.0018, bloom: 0.0016, climb: 0.0105, power: 1, mag: 30, reserve: 90, pack: 90, vest: 6, reload: 2.3, sight: 'reddot' },
   aug: { recovery: 13, impulse: 0.84, name: 'AUG', damage: 1.05, rate: 0.1, spread: 0.0007, bloom: 0.0009, climb: 0.0075, power: 1, mag: 30, reserve: 60, pack: 60, vest: 6, reload: 2.6, sight: 'reddot' },
-  sniper: { recovery: 5, impulse: 2.05, name: 'Keskin nişancı', damage: 2, rate: 1.3, spread: 0.012, scoped: 0.0002, bloom: 0, climb: 0.045, power: 3, mag: 5, reserve: 15, pack: 10, vest: 6, reload: 2.8, bolt: 1.05, sight: 'reddot' },
-  mg: { recovery: 7, impulse: 0.92, name: 'Makineli', damage: 1.2, rate: 0.074, spread: 0.007, bloom: 0.0014, climb: 0.0085, power: 1.3, mag: 90, reserve: 90, pack: 90, vest: 3, reload: 3.4, sight: 'reddot' },
-  shotgun: { recovery: 6, impulse: 2.35, name: 'Pompalı', damage: 0.6, rate: 0.62, spread: 0.03, bloom: 0, climb: 0.05, power: 0.6, mag: 8, reserve: 24, pack: 16, vest: 32, reload: 2.8, pellets: 8, sight: 'reddot' },
+  sniper: { recovery: 5, impulse: 2.05, name: 'Sniper', damage: 2, rate: 1.3, spread: 0.012, scoped: 0.0002, bloom: 0, climb: 0.045, power: 3, mag: 5, reserve: 15, pack: 10, vest: 6, reload: 2.8, bolt: 1.05, sight: 'reddot' },
+  mg: { recovery: 7, impulse: 0.92, name: 'Machine gun', damage: 1.2, rate: 0.074, spread: 0.007, bloom: 0.0014, climb: 0.0085, power: 1.3, mag: 90, reserve: 90, pack: 90, vest: 3, reload: 3.4, sight: 'reddot' },
+  shotgun: { recovery: 6, impulse: 2.35, name: 'Shotgun', damage: 0.6, rate: 0.62, spread: 0.03, bloom: 0, climb: 0.05, power: 0.6, mag: 8, reserve: 24, pack: 16, vest: 32, reload: 2.8, pellets: 8, sight: 'reddot' },
   launcher: { recovery: 4, impulse: 1.7, name: 'RPG', damage: 0, rate: 0.6, spread: 0.002, bloom: 0, climb: 0.06, power: 0, mag: 1, reserve: 2, pack: 1, vest: 3, reload: 2.5, sight: null },
 };
 /** Görsel omuz darbesi. Mermi sapması ve oyuncunun kontrol ettiği geri tepmeden bağımsız. */
@@ -69,15 +69,15 @@ export const ALLY = {
 };
 // fx: efekt boyu · sound: audio.explosion · size: blastHits ölçeği · covers: [yarıçap, güç] · flash: kandela · burn: yangın süresi
 export const BLASTS = {
-  shell: { fx: 1.7, sound: 1, size: 1.9, covers: [1.7, 9], flash: 600, shake: 1, cause: 'Top mermisi siperini buldu.' },
-  bomb: { fx: 0.8, sound: 0.4, size: 1.35, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'Dron tam üstündeydi.' },
-  fpv: { fx: 0.8, sound: 0.4, size: 1.5, covers: [0.9, 4], flash: 250, shake: 0.7, cause: 'Kendi dronu yanında patladı.' },
-  crash: { fx: 0.35, sound: 0.2, size: 0.5, covers: [0.3, 1], flash: 90, shake: 0.3, cause: 'Düşen dron üstüne geldi.' },
-  grenade: { fx: 0.8, sound: 0.45, size: 1.25, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'El bombası ayağının dibindeydi.' },
-  rocket: { fx: 1.1, sound: 0.6, size: 2.1, covers: [1.2, 6], flash: 350, shake: 0.6, cause: 'Kendi roketi çok yakındı.' },
-  barrel: { fx: 1.3, sound: 0.7, size: 1.9, covers: [1.2, 5], flash: 420, shake: 0.8, burn: 14, cause: 'Yanındaki varil patladı.' },
-  crate: { fx: 1.4, sound: 0.8, size: 2.2, covers: [1.3, 6], flash: 450, shake: 0.9, burn: 6, cause: 'Yanındaki mühimmat patladı.' },
-  vehicle: { fx: 1.8, sound: 1, size: 2.6, covers: [1.6, 7], flash: 600, shake: 1, burn: 40, cause: 'Yanındaki araç patladı.' },
+  shell: { fx: 1.7, sound: 1, size: 1.9, covers: [1.7, 9], flash: 600, shake: 1, cause: 'A shell found the cover.' },
+  bomb: { fx: 0.8, sound: 0.4, size: 1.35, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'The drone was right overhead.' },
+  fpv: { fx: 0.8, sound: 0.4, size: 1.5, covers: [0.9, 4], flash: 250, shake: 0.7, cause: 'Own drone went off too close.' },
+  crash: { fx: 0.35, sound: 0.2, size: 0.5, covers: [0.3, 1], flash: 90, shake: 0.3, cause: 'Hit by a falling drone.' },
+  grenade: { fx: 0.8, sound: 0.45, size: 1.25, covers: [0.8, 3], flash: 250, shake: 0.7, cause: 'The grenade landed too close.' },
+  rocket: { fx: 1.1, sound: 0.6, size: 2.1, covers: [1.2, 6], flash: 350, shake: 0.6, cause: 'Own rocket hit too close.' },
+  barrel: { fx: 1.3, sound: 0.7, size: 1.9, covers: [1.2, 5], flash: 420, shake: 0.8, burn: 14, cause: 'A barrel exploded nearby.' },
+  crate: { fx: 1.4, sound: 0.8, size: 2.2, covers: [1.3, 6], flash: 450, shake: 0.9, burn: 6, cause: 'Ammunition exploded nearby.' },
+  vehicle: { fx: 1.8, sound: 1, size: 2.6, covers: [1.6, 7], flash: 600, shake: 1, burn: 40, cause: 'A vehicle exploded nearby.' },
 };
 export const PROP_HP = { barrel: 2, crate: 4, vehicle: 9 };
 // Serbest harita. Hızlar m/sn; hits: yere düşüren isabet.
@@ -93,13 +93,13 @@ export const range = ([a, b], rnd = Math.random) => lerp(a, b, rnd());
 // ---- Askerler ----
 // Adlar bilerek karışık; hiçbiri bir yeri göstermez.
 export const SOLDIERS = [
-  ['Danilo', 23, 'Fırıncıydı.'], ['İlyas', 31, 'Otobüs şoförüydü.'], ['Marek', 19, 'Lise yeni bitmişti.'], ['Teo', 27, 'Çatı ustasıydı.'],
-  ['Kerim', 34, 'İki kızı vardı.'], ['Anselm', 22, 'Klarnet çalardı.'], ['Yunus', 26, 'Balıkçıydı.'], ['Viktor', 41, 'Tarih öğretmeniydi.'],
-  ['Emre', 20, 'Bisiklet tamir ederdi.'], ['Luca', 29, 'Berberdi.'], ['Oskar', 24, 'Yüzmeyi yeni öğrenmişti.'], ['Selim', 37, 'Marangozdu.'],
-  ['Henrik', 21, 'Postacıydı.'], ['Baran', 28, 'Arıları vardı.'], ['Nikola', 33, 'Tramvay sürerdi.'], ['Cemil', 45, 'Kendi yerine oğlu gitmesin istedi.'],
-  ['Pavel', 25, 'Aşçı yamağıydı.'], ['Tomas', 30, 'Saat tamir ederdi.'], ['Rıza', 22, 'Nişanlıydı.'], ['Aleks', 18, 'Yaşını büyük söylemişti.'],
-  ['Matei', 36, 'Kitapçıydı.'], ['Levent', 27, 'Kaleciydi.'], ['Simon', 32, 'Veterinerdi.'], ['Davut', 39, 'Bağ budardı.'],
-  ['Jonas', 23, 'Mektup yazmayı sevmezdi.'], ['Haluk', 29, 'Sinemada makinistti.'],
+  ['Danilo', 23, 'He was a baker.'], ['Ilyas', 31, 'He drove a bus.'], ['Marek', 19, 'He had just finished school.'], ['Teo', 27, 'He was a roofer.'],
+  ['Kerim', 34, 'He had two daughters.'], ['Anselm', 22, 'He played the clarinet.'], ['Yunus', 26, 'He was a fisherman.'], ['Viktor', 41, 'He taught history.'],
+  ['Emre', 20, 'He fixed bicycles.'], ['Luca', 29, 'He was a barber.'], ['Oskar', 24, 'He had just learned to swim.'], ['Selim', 37, 'He was a carpenter.'],
+  ['Henrik', 21, 'He delivered the mail.'], ['Baran', 28, 'He kept bees.'], ['Nikola', 33, 'He drove a tram.'], ['Cemil', 45, 'He went so his son wouldn’t have to.'],
+  ['Pavel', 25, 'He was a kitchen hand.'], ['Tomas', 30, 'He repaired watches.'], ['Riza', 22, 'He was engaged.'], ['Aleks', 18, 'He had lied about his age.'],
+  ['Matei', 36, 'He ran a bookshop.'], ['Levent', 27, 'He was a goalkeeper.'], ['Simon', 32, 'He was a vet.'], ['Davut', 39, 'He pruned vines.'],
+  ['Jonas', 23, 'He hated writing letters.'], ['Haluk', 29, 'He was a cinema projectionist.'],
 ].map(([name, age, was]) => ({ name, age, was }));
 
 /** Torbadan çeker: hepsi bitmeden kimse tekrar etmez. */
@@ -117,6 +117,7 @@ export function parseBest(text) {
 }
 
 export const TIMES = ['morning', 'noon', 'evening', 'night'], WEATHERS = ['dry', 'rain', 'storm', 'fog', 'gale', 'winter'];
+export const OPENING = { time: 'evening', weather: 'gale' }; // her oyun böyle başlar, hava sonra kendi değişir
 /** Adres satırındaki zorlamalar; bilinmeyen değer yok sayılır. */
 export function parseForce(search, maps) {
   const q = new URLSearchParams(search), one = (name, list) => (list.includes(q.get(name)) ? q.get(name) : null);

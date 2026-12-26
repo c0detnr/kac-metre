@@ -6,7 +6,7 @@ export const DECK = .16; // kır köprüsünün tabliyesi
 export const QUAY = 19, LIP = 1.15, COPING = 3, STEPS = 4.6;
 const CREEK = 6.6; // kırdaki yarı genişlik
 const SPANS = { great:[44,10.4], broken:[44,8], foot:[44,2.6], bridge:[20,7], ford:[20,6] };
-const NAMES = { great:'Büyük köprü', broken:'Çökmüş köprü', foot:'Yaya köprüsü', bridge:'Köprü', ford:'Sığlık' };
+const NAMES = { great:'Great Bridge', broken:'Fallen Bridge', foot:'Footbridge', bridge:'Bridge', ford:'Ford' };
 export const cell = x => Math.floor((x + HALF) / SIZE);
 export const key = (i, j) => i + ',' + j;
 const mod = (a, n) => (a % n + n) % n;
@@ -18,14 +18,14 @@ export function ease(a, b, x) {
 
 // Sis, gök ışığı, rüzgâr, metal yankısı, ufkun RGB çarpanları
 export const zones = {
-  city: ['Şehir merkezi', 1.17, .87, .48, .87, .99, .94, .89],
-  river: ['Taşkın ovası', 1.45, .94, .8, .2, .83, 1.08, 1.15],
-  town: ['Banliyö', 1, .97, .62, .45, 1.06, 1, .92],
-  station: ['Tren istasyonu', 1.09, .93, .9, 1, .91, .98, 1.12],
-  works: ['Sanayi kuşağı', 1.25, .88, .74, .9, 1.19, .95, .79],
-  pine: ['Yanmış çamlık', 1.28, .74, .44, 0, 1.08, .98, .87],
-  farm: ['Çiftlik', .85, 1.09, 1.55, .04, 1.1, 1.07, .84],
-  trench: ['Siper hattı', 1.14, .91, 1.12, .12, .95, .99, .94],
+  city: ['City Center', 1.17, .87, .48, .87, .99, .94, .89],
+  river: ['Floodplain', 1.45, .94, .8, .2, .83, 1.08, 1.15],
+  town: ['Suburbs', 1, .97, .62, .45, 1.06, 1, .92],
+  station: ['Train Station', 1.09, .93, .9, 1, .91, .98, 1.12],
+  works: ['Industrial Belt', 1.25, .88, .74, .9, 1.19, .95, .79],
+  pine: ['Burnt Pines', 1.28, .74, .44, 0, 1.08, .98, .87],
+  farm: ['Farmland', .85, 1.09, 1.55, .04, 1.1, 1.07, .84],
+  trench: ['Trench Line', 1.14, .91, 1.12, .12, .95, .99, .94],
 };
 
 export function geography(seed) {
@@ -149,7 +149,7 @@ export function geography(seed) {
   }
   function label(i,j) {
     const type = zone(i,j);
-    if (type==='river') return NAMES[crossingAt(i,j)?.type] ?? 'Rıhtım';
+    if (type==='river') return NAMES[crossingAt(i,j)?.type] ?? 'Quayside';
     if (type!=='city') return zones[type][0];
     return cityOf(urban(i,j)).label(i,j);
   }

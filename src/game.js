@@ -18,7 +18,7 @@ import { createAtmosphere } from './atmosphere.js';
 import { createFront } from './front.js';
 import { createThreats } from './threats.js';
 import {
-  ALLY, BLASTS, BLIND, ENEMY, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, START_GUN, SWAP, TIMES, WEAPONS, WEATHERS,
+  ALLY, BLASTS, BLIND, ENEMY, OPENING, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, START_GUN, SWAP, WEAPONS,
   blastHits, clamp, createBag, createDirector, createLoadout, jamChance, nextCover, parseBest, parseForce, passDistance, recoilImpulse, trace, waveAt,
 } from './rules.js';
 
@@ -105,7 +105,7 @@ export function createGame(canvas, hudRoot) {
     rockets.length = fuses.length = fires.length = 0;
     soldier?.dispose();
     map.setVisible(true);
-    mood = { time: force.time ?? TIMES[Math.floor(rnd() * TIMES.length)], weather: force.weather ?? WEATHERS[Math.floor(rnd() * WEATHERS.length)] };
+    mood = { time: force.time ?? OPENING.time, weather: force.weather ?? OPENING.weather };
     render.setMood(mood); audio.setWeather(mood.weather);
 
     map.spots = map.coverSpots.map((c) => ({ ...c })).sort((a, b) => a.x - b.x);
@@ -237,7 +237,7 @@ export function createGame(canvas, hudRoot) {
     const { weapon } = gear.gun, gun = WEAPONS[weapon], blind = me.state === 'blind';
     if (gun.bloom && rnd() < jamChance(p.streak, mood.weather === 'storm')) {
       p.jam = true; audio.jam(); controls.fired();
-      teach('jam', 'Tutukluk. Düğmeye bas.', 'Tutukluk. R ile aç.', 4);
+      teach('jam', 'Jammed. Tap the button.', 'Jammed. R: clear it.', 4);
       return;
     }
     p.cool = gun.rate + (p.cool >= -dtShot ? p.cool : 0);
@@ -318,7 +318,7 @@ export function createGame(canvas, hudRoot) {
       return true;
     }
     if (hit?.kind === 'target') {
-      const cause = p.mode === 'run' ? 'Siper değiştirirken vuruldu.' : me.state === 'aim' ? 'Ateş ederken vuruldu.' : 'Siperi eridi, mermi delikten geçti.';
+      const cause = p.mode === 'run' ? 'Shot while changing cover.' : me.state === 'aim' ? 'Shot while firing.' : 'The cover wore away. A round came through.';
       fx.blood(b, dir, 0.8);
       audio.impact('flesh', 0, 0);
       hurt(1, cause, at.copy(dir).multiplyScalar(2.4).setY(0.5));
@@ -346,7 +346,7 @@ export function createGame(canvas, hudRoot) {
 
   function enemyGrenade(a) {
     threats.toss(a, me.x + (rnd() - 0.5) * 1.6, -0.35 + rnd() * 0.9, false);
-    teach('grenade', 'El bombası. Kaç ya da düğmeyle geri at.', 'El bombası. A ya da D ile kaç, E ile geri at.', 4);
+    teach('grenade', 'Grenade. Move, or tap to throw it back.', 'Grenade. A or D: move. E: throw it back.', 4);
   }
 
   function hurt(hits, cause, impulse, sever) {
@@ -357,7 +357,7 @@ export function createGame(canvas, hudRoot) {
     if (p.hits >= PLAYER.hits) { die(cause, impulse, sever); return; }
     soldier.flinch(impulse); infantry.lull();
     if (p.bleed <= 0) p.bleed = PLAYER.bleed;
-    teach('wrap', 'Kanıyorsun. Sar düğmesini basılı tut.', 'Kanıyorsun. F basılı tut, sar.', 6);
+    teach('wrap', 'You’re bleeding. Hold the bandage button.', 'You’re bleeding. Hold F to bandage.', 6);
   }
 
   /** mine: oyuncunun patlaması dostu vurmaz, kendisini vurur. */
@@ -411,7 +411,7 @@ export function createGame(canvas, hudRoot) {
     from.set(x, y + 0.5, z); to.set(x + dirX * length, y + 0.5, z + dirZ * length);
     for (const e of [...infantry.list]) if (passDistance(from, to, e.x, y + 0.5, e.z) < 0.6) infantry.kill(e, at.set(dirX * 2, -1, dirZ * 2));
     allies.blast(at.set(x + dirX * length * 0.6, y, z + dirZ * length * 0.6), 0.5, me.x);
-    if (passDistance(from, to, me.x, y + 0.5, 0) < 0.55) hurt(3, 'Ağaç üstüne devrildi.', new THREE.Vector3(dirX * 2, -1, dirZ * 2));
+    if (passDistance(from, to, me.x, y + 0.5, 0) < 0.55) hurt(3, 'Crushed by a falling tree.', new THREE.Vector3(dirX * 2, -1, dirZ * 2));
   }
 
   function die(cause, impulse, sever) {
@@ -422,7 +422,7 @@ export function createGame(canvas, hudRoot) {
     atmosphere.clear(); audio.stopAll(); audio.bodyfall(0, 0);
     const wave = director.wave, last = store.read(), best = p.training ? last : Math.max(last, wave);
     if (!p.training && wave > last) store.write(wave);
-    p.epitaph = [[`${man.name}, ${man.age}. ${man.was}`], [`${wave}. dalgaya kadar dayandı.`], [cause, 'small'], [`En iyi: ${best}. dalga`, 'small']];
+    p.epitaph = [[`${man.name}, ${man.age}. ${man.was}`], [`He held until wave ${wave}.`], [cause, 'small'], [`Best: wave ${best}`, 'small']];
   }
 
   // ---- Oyuncunun yaptıkları ----
@@ -487,10 +487,10 @@ export function createGame(canvas, hudRoot) {
     k.left = true; k.state = state;
   }
   function label(k) {
-    if (k.weapon === 'ammo') return 'mermi al';
+    if (k.weapon === 'ammo') return 'take ammo';
     const { name } = WEAPONS[gear.gun.weapon];
     const item = WEAPONS[k.weapon].name;
-    return gear.back && !gear.slots.some((s) => s.weapon === k.weapon) ? `${item} al, ${name} bırak` : `${item} al`;
+    return gear.back && !gear.slots.some((s) => s.weapon === k.weapon) ? `take ${item}, drop ${name}` : `take ${item}`;
   }
   function use() {
     const g = threats.reach(me);
@@ -511,7 +511,7 @@ export function createGame(canvas, hudRoot) {
       const { how, dropped } = gear.take(weapon, state);
       if (dropped && dropped.mag + dropped.reserve > 0) leave(dropped.weapon, x, dropped);
       if (how !== 'ammo') { controls.closeSight(); wield(); p.streak = 0; work('swap', how === 'hand' ? SWAP : 0.3); }
-      if (how === 'back') teach('swap', 'İkinci silah sırtında. Düğmeyle değiştir.', 'İkinci silah sırtında. 1, 2 ya da tekerlek: değiştir.', 5);
+      if (how === 'back') teach('swap', 'Second weapon on your back. Tap to swap.', 'Second weapon on your back. 1, 2 or wheel: swap.', 5);
     }
     showGuns();
   }
@@ -561,7 +561,7 @@ export function createGame(canvas, hudRoot) {
     if (p.bleed > 0) {
       if (!wrapping) p.bleed -= dt;
       if (rnd() < dt * 5) { at.set(me.x + (rnd() - 0.5) * 0.3, me.y + 0.7, 0.1); fx.drip(at); }
-      if (p.bleed <= 0) { die('Kanaması durmadı.', null); return; }
+      if (p.bleed <= 0) { die('Bled out.', null); return; }
     }
 
     // Duruş
@@ -602,8 +602,8 @@ export function createGame(canvas, hudRoot) {
     hud.cross(state === 'aim' || (holeSight && !wrapping), aimSpread(gun) + 0.012 * me.suppress, p.blocked, innerHeight * .5 / Math.tan(render.camera.fov * Math.PI / 360), p.scope);
     hud.wrap(p.bleed > 0 ? p.bleed / PLAYER.bleed : null, p.wrap / PLAYER.wrap);
     const nade = threats.reach(me), pick = pickupNear();
-    hud.pads(touch, { reload: p.jam ? 'Tutukluk' : gear.canLoad && gear.gun.mag < gun.mag * 0.4 && p.busy <= 0 ? 'Şarjör' : '', wrap: p.bleed > 0 ? 'Sar' : '', use: nade ? 'Geri at' : pick ? 'Al' : '', swap: gear.back ? 'Değiştir' : '', sight: 'Nişangâh' });
-    if (pick && !nade && state !== 'aim') { const line = label(pick); at.set(pick.x, pick.y + 0.55, pick.z).project(render.camera); hud.offer(touch ? line[0].toLocaleUpperCase('tr') + line.slice(1) : `E: ${line}`, at.x / 2 + 0.5, 0.5 - at.y / 2); }
+    hud.pads(touch, { reload: p.jam ? 'Clear jam' : gear.canLoad && gear.gun.mag < gun.mag * 0.4 && p.busy <= 0 ? 'Reload' : '', wrap: p.bleed > 0 ? 'Bandage' : '', use: nade ? 'Throw back' : pick ? 'Take' : '', swap: gear.back ? 'Swap' : '', sight: 'Sight' });
+    if (pick && !nade && state !== 'aim') { const line = label(pick); at.set(pick.x, pick.y + 0.55, pick.z).project(render.camera); hud.offer(touch ? line[0].toUpperCase() + line.slice(1) : `E: ${line}`, at.x / 2 + 0.5, 0.5 - at.y / 2); }
     else hud.offer('');
   }
 
@@ -625,15 +625,15 @@ export function createGame(canvas, hudRoot) {
     if (event.type === 'wave') {
       infantry.begin({ ...waveAt(event.n), first: event.n === force.wave });
       allies.wave(event.n, me);
-      hud.wave(`${event.n}. dalga`);
+      hud.wave(`Wave ${event.n}`);
       if (mood.time === 'night' && !front.previewing) { render.flare(me.x + (rnd() - 0.5) * 10); audio.flare(6, 20); }
-      if (event.n === force.wave && !front.previewing) teach('stand', 'Sağ yarıyı basılı tut: doğrul, sürükle: nişan al. Sol yarı: ateş.', 'Sağ tuş basılı: doğrul. Sol tuş: ateş. Bırak: siperlen.', 8);
+      if (event.n === force.wave && !front.previewing) teach('stand', 'Hold the right half to stand, drag to aim. Left half: fire.', 'Hold right mouse: stand. Left mouse: fire. Release: take cover.', 8);
     }
     if (event.type === 'calm') { p.calm = 5; supply(event.n); }
-    if (event.type === 'drone') { threats.sendDrone(me); teach('drone', 'Dron. Vur ya da üstüne gelince kaç.', 'Dron. Vur ya da üstüne gelince kaç.', 5); }
+    if (event.type === 'drone') { threats.sendDrone(me); teach('drone', 'Drone. Shoot it, or move when it dives.', 'Drone. Shoot it, or move when it dives.', 5); }
     if (event.type === 'shell') {
       threats.shell(me.x + event.off * (rnd() < 0.5 ? -1 : 1), me);
-      teach('dash', 'Yerini buldular. Solda yana kaydır: siper değiştir.', 'Yerini buldular. A ya da D: siper değiştir.', 5);
+      teach('dash', 'They found you. Swipe sideways on the left: change cover.', 'They found you. A or D: change cover.', 5);
     }
   }
 
@@ -645,7 +645,7 @@ export function createGame(canvas, hudRoot) {
     p.calm -= dt;
     const event = director.update(dt, { cover: p.index, cleared: infantry.cleared });
     if (event) happen(event);
-    if (standingCover(p.index) < 0.55 && p.mode !== 'run') teach('melt', 'Siperin eriyor. Solda yana kaydır: yenisine koş.', 'Siperin eriyor. A ya da D: yenisine koş.', 5);
+    if (standingCover(p.index) < 0.55 && p.mode !== 'run') teach('melt', 'Your cover is failing. Swipe sideways on the left: run to the next.', 'Your cover is failing. A or D: run to the next.', 5);
     front.update(dt,mood,practice.dynamic);
     audio.breath(Math.min(1, 0.15 + p.tired * 0.35 + me.suppress * 0.35 + p.hits * 0.2 + (p.bleed > 0 ? 0.15 : 0)));
     threats.warn((x, y, z, urgency) => { at.set(x, y, z).project(render.camera); hud.mark(at.x / 2 + 0.5, 0.5 - at.y / 2, urgency); });
@@ -683,7 +683,7 @@ export function createGame(canvas, hudRoot) {
       hurtGoal = Math.max([0, 0.38, 0.7, 1][Math.min(3, p.hits)], p.bleed > 0 ? 0.5 + 0.4 * (1 - p.bleed / PLAYER.bleed) : 0);
     } else if (phase === 'dead') {
       fade = 0.82 * smoothstep(clock, 0.5, 2.4); hurtGoal = 0.8 * (1 - smoothstep(clock, 0.6, 2));
-      if (clock >= 0.9 && clock - dt < 0.9) hud.card([...p.epitaph, [touch ? 'Dokun, yeniden dene' : 'Tıkla, yeniden dene', 'small']]);
+      if (clock >= 0.9 && clock - dt < 0.9) hud.card([...p.epitaph, [touch ? 'Tap to try again' : 'Click to try again', 'small']]);
       if (controls.events.splice(0).includes('tap') && clock > 1.1) { reset(); begin(); return; }
     }
 
@@ -717,7 +717,12 @@ export function createGame(canvas, hudRoot) {
   function setPaused(on) {
     if (paused === on || phase !== 'play') return;
     paused = on; audio.pause(on); controls.reset();
-    hud.card(on ? [['Durdu'], ['Tıkla, devam et', 'small']] : null);
+  }
+
+  /** Duraklatılmış oyunu bırakıp ana menüye döner; yeni oyun hazır bekler. */
+  function home() {
+    paused = false; audio.pause(false);
+    reset(); phase = 'title'; clock = 0;
   }
 
   reset();
@@ -770,6 +775,6 @@ export function createGame(canvas, hudRoot) {
     get phase() { return phase; }, get player() { return p; }, get clock() { return clock; }, get director() { return director; },
     get map() { return map; }, get mood() { return mood; }, get man() { return man; }, get aim() { return aim; }, get soldier() { return soldier; },
     get gear() { return gear; }, pickupNear,
-    event: happen, hurt, blast, reset, begin,
+    event: happen, hurt, blast, reset, begin, home,
   };
 }

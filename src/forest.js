@@ -525,7 +525,7 @@ export function createForest(scene) {
     [68.3, -5.2, 1.7], [76.4, -2.4, 4.8], [92.2, 1.2, 2.1], [100.6, -4, 0.8], [116.5, -2.8, 3.8], [124.6, -3.6, 5.7]].map(([x, z, rot]) => ({ x, z, rot }));
 
   return {
-    id: 'forest', name: 'Yanık orman', length: COVERS.at(-1)[0], start: START, ...terrain,
+    id: 'forest', name: 'Burnt Forest', length: COVERS.at(-1)[0], start: START, ...terrain,
     coverSpots: COVERS.map(([x, w, h, material]) => ({ x, w, h, material })),
     enemySpots, props, corpseSpots,
     obstacles, // {x, z, r, top}: yalnızca denetim için (dev/forest.html)

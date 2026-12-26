@@ -103,6 +103,7 @@ const S = {
   fire: [10, 1, 'burning vehicle fire, steady crackling and roaring flames, close, no music, no voices', 0.5],
   pickup: [0.9, 0, 'soldier grabbing a rifle and ammunition from a wooden crate, metal rattle, gear, close foley, no gunshot, no music', 0.6],
   music_tension: [28, 1, `very dark minimal ambient score, low bowed cello drone, distant metallic groans, sub bass, slow dread, no melody, no drums, war horror atmosphere`],
+  music_menu: [30, 1, `tense war thriller score, loud bright dissonant tremolo violins and scraping bowed cello in the foreground, high sustained nervous string cluster, fast ticking clock pulse, low heartbeat drum underneath, feeling of being watched and hunted, high suspense, crisp clear mix, seamless loop, no vocals, no gunshots`, 0.6],
   music_death: [14, 0, `sparse mournful solo cello, slow, grieving, long reverb, a few notes fading into silence, war film ending`],
 };
 

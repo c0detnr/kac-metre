@@ -381,9 +381,9 @@ export function cityPlan({ i0, i1, j0, j1, river, hub, seed, crossings }, { nois
     sites, blocks, streets, rx, x0, x1, z0, z1, surface, road, paving, inTown,
     start: { x:sx, z:sz, yaw:Math.atan2(ex-sx, sz-ez) },
     label(i,j) {
-      if (stalls.has(key(i,j))) return 'Pazar meydanı';
-      if (Math.abs(i-river) < 2 && Math.abs(j-hub) < 2) return 'Şehir merkezi';
-      return j<hub ? 'Kuzey mahallesi' : j>hub ? 'Güney mahallesi' : i<river ? 'Batı mahallesi' : 'Doğu mahallesi';
+      if (stalls.has(key(i,j))) return 'Market Square';
+      if (Math.abs(i-river) < 2 && Math.abs(j-hub) < 2) return 'City Center';
+      return j<hub ? 'North Quarter' : j>hub ? 'South Quarter' : i<river ? 'West Quarter' : 'East Quarter';
     },
     chunk(i,j) {
       const id = key(i,j), get = map => map.get(id) ?? [];

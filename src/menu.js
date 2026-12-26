@@ -1,25 +1,24 @@
 import { Vector3 } from 'three';
 
-// Açılış menüsü: oyuncuyu izleyen dronun yayını. Kamerayı oyun kurar, burası yazıları ve hedef köşesini çizer.
+// Ana menü ve duraklatma menüsü aynı satırları paylaşır. Ana menüde arka plan oyuncuyu izleyen dronun yayınıdır:
+// kamerayı oyun kurar, burası yazıları ve hedef köşesini çizer. Duraklatınca arkada oyunun donmuş karesi kalır.
 const ROAM = {
-  Hareket: { 'W A S D': 'Yürü', Shift: 'Koş', Space: 'Sipere geç', C: 'Çömel' },
-  Silah: { 'Sağ tuş': 'Nişan al', 'Sol tuş': 'Ateş et', '1 2': 'Tüfek, RPG', R: 'Şarjör değiştir', 'V basılı': 'Şarjöre bak' },
-  Ekipman: { 3: 'Dron', G: 'El bombası', T: 'Fener', M: 'Harita', P: 'Saha ayarları' },
+  Movement: { 'W A S D': 'Move', Shift: 'Sprint', Space: 'Take cover', C: 'Crouch' },
+  Weapon: { 'Right mouse': 'Aim', 'Left mouse': 'Fire', '1 2': 'Rifle, RPG', R: 'Reload', 'Hold V': 'Check magazine' },
+  Gear: { 3: 'Drone', G: 'Grenade', E: 'Throw grenade back', T: 'Flashlight', M: 'Map' },
 };
-const TRENCH = { Kontroller: { 'Sağ tuş': 'Omuzla', 'Kısa tık': 'Optik', 'A D': 'Siper değiştir', P: 'Saha ayarları' } };
+const TRENCH = { Controls: { 'Right mouse': 'Stand and aim', 'Quick right click': 'Optic', 'Left mouse': 'Fire', 'A D': 'Change cover', R: 'Reload', E: 'Take, throw back', 'Hold F': 'Bandage' } };
 const LOCK = 620; // hedef köşesi kilitlenirken geçen süre (ms), field.css ile aynı
 const BEND = 1.1; // shortcut: yayının mercek bükülmesi kadrajın bu bölgesinde sabit sayılır, kamera açısı değişirse yeniden ölç
 
-/** visible her karede verilir; menü görününce odak kaldığı satıra döner. */
+/** Her karede menu(mode, covered) ile çağrılır. mode: 'title' | 'pause' | null; covered: üstünde panel açık. */
 export function createMenu(game, canvas, free) {
   const intro = document.querySelector('#intro'), get = (id) => intro.querySelector('#' + id);
-  const nav = intro.querySelector('nav'), keys = get('keys'), target = get('target');
+  const nav = intro.querySelector('nav'), keys = get('keys'), target = get('target'), enter = get('enter'), quit = get('quit');
   const rows = [...nav.querySelectorAll('button')], head = new Vector3(), foot = new Vector3();
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let last = rows[0], locked = false;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches, touch = matchMedia('(pointer: coarse)').matches;
+  let mode = null, last = enter, locked = false;
 
-  get('location').textContent = game.map.name.toLocaleUpperCase('tr');
-  if (!free) { rows[0].textContent = 'Cepheye gir'; target.hidden = true; } // bu haritalarda atlayış ve dron kamerası yok
   keys.querySelector('div').innerHTML = Object.entries(free ? ROAM : TRENCH).map(([name, list]) =>
     `<section><h2>${name}</h2><dl>${Object.entries(list).map(([key, what]) => `<dt>${key}</dt><dd>${what}</dd>`).join('')}</dl></section>`).join('');
 
@@ -27,23 +26,37 @@ export function createMenu(game, canvas, free) {
     keys.hidden = !on; nav.hidden = on;
     (on ? get('back') : get('help')).focus();
   }
+  /** Fare kilidi. Esc'den hemen sonra tarayıcı bir süre reddeder, o yüzden birkaç kez denenir; olmazsa oyun kilitsiz sürer. */
+  function grab(tries = 4) {
+    if (touch || game.paused || document.pointerLockElement) return;
+    canvas.requestPointerLock?.()?.catch?.(() => { if (tries) setTimeout(grab, 450, tries - 1); });
+  }
   function start() {
     if (locked) return;
     locked = true;
     game.audio.unlock();
-    // Kilit ancak tıklamanın içinde istenebilir; reddedilirse oyun kilitsiz sürer
-    if (!matchMedia('(pointer: coarse)').matches) canvas.requestPointerLock?.()?.catch?.(() => {});
+    grab();
     canvas.focus({ preventScroll: true });
     document.body.classList.add('locked');
     setTimeout(() => {
       document.body.classList.remove('locked');
+      locked = false;
       if (game.phase === 'title') game.begin();
     }, still ? 0 : LOCK);
   }
-  rows[0].onclick = start;
+  function resume() {
+    game.setPaused(false);
+    canvas.focus({ preventScroll: true });
+    grab();
+  }
+  enter.onclick = () => (mode === 'pause' ? resume() : start());
   get('help').onclick = () => help(true);
   get('back').onclick = () => help(false);
+  quit.onclick = game.home;
 
+  // Kilit alınamadıysa Esc kilidi bırakamaz, duraklatmayı burası yapar
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.pointerLockElement) game.setPaused(true); });
+  for (const e of ['pointerup', 'keydown']) intro.addEventListener(e, () => { if (mode === 'title') game.audio.unlock(); }); // menünün ardında rüzgâr
   intro.addEventListener('focusin', (e) => { if (rows.includes(e.target)) last = e.target; });
   intro.addEventListener('pointerover', (e) => e.target.closest('button')?.focus());
   intro.addEventListener('pointerdown', (e) => { if (!e.target.closest('button')) e.preventDefault(); }); // boşluğa tıklamak odağı düşürmesin
@@ -68,9 +81,25 @@ export function createMenu(game, canvas, free) {
     canvas.style.transformOrigin = `${cx}px ${cy}px`;
   }
 
-  return (visible) => {
-    if (visible && !locked) aim();
-    if (intro.hidden === !visible) return;
+  function change(next) {
+    mode = next;
+    game.audio.menu(!!mode);
+    if (!mode) return;
+    const halt = mode === 'pause';
+    intro.classList.toggle('halt', halt);
+    intro.setAttribute('aria-label', halt ? 'Paused' : 'Main menu');
+    enter.textContent = halt ? 'Resume' : 'Deploy';
+    get('paused').hidden = quit.hidden = !halt;
+    target.hidden = halt || !free; // eski haritalarda dron kamerası yok
+    get('location').textContent = halt && game.map.region ? game.map.region.name : game.map.name;
+    keys.hidden = true; nav.hidden = false; last = enter;
+  }
+
+  return (next, covered) => {
+    const changed = next !== mode, visible = !!next && !covered;
+    if (changed) change(next);
+    if (visible && mode === 'title' && !locked) aim();
+    if (!changed && intro.hidden === !visible) return;
     intro.hidden = !visible;
     if (visible) (nav.hidden ? get('back') : last).focus({ preventScroll: true });
   };

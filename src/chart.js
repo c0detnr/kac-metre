@@ -154,7 +154,7 @@ export function createChart(root, map) {
     });
     const nx = Math.sin(turn), nz = -Math.cos(turn), k = big || air ? mid - 14 : (half - 12) / Math.max(Math.abs(nx), Math.abs(nz)); // kuzey
     g.fillStyle = INK.me; g.globalAlpha = 0.85; g.font = `600 ${11 * zoom}px Spectral, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText('K', half + nx * k, mid + nz * k); g.globalAlpha = 1;
+    g.fillText('N', half + nx * k, mid + nz * k); g.globalAlpha = 1;
   }
 
   resize(); addEventListener('resize', resize);

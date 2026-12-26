@@ -188,7 +188,7 @@ export function createLandscape(scene, seed, palette = createPalette()) {
   }
   restart(seed);
   return {
-    id:'world', name:'Sonsuz dünya', chunks, posts, loaded, restart,
+    id:'world', name:'Endless Front', chunks, posts, loaded, restart,
     get seed() { return seed; }, get world() { return world; }, get start() { return world.start; },
     bounds:{x0:-Infinity,x1:Infinity,z0:-Infinity,z1:Infinity}, solids:[], covers:[], props:[], corpseSpots:[],
     groundY, indoor, crater, clearCraters, update,

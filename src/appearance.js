@@ -1,35 +1,35 @@
 // İlk seçenek varsayılandır. Kayıtta sıra veya çevrilmiş metin yerine sabit kimlikler tutulur.
-const toggle = { on: 'Takılı', off: 'Yok' };
-const dirt = { light: 'Hafif', heavy: 'Yoğun', none: 'Yok' };
-const camo = { forest: 'Orman', steppe: 'Bozkır', digital: 'Dijital', snow: 'Kar' };
+const toggle = { on: 'On', off: 'None' };
+const dirt = { light: 'Light', heavy: 'Heavy', none: 'None' };
+const camo = { forest: 'Woodland', steppe: 'Steppe', digital: 'Digital', snow: 'Snow' };
 export const sections = [
-  ['Üniforma', {
-    camo: ['Kamuflaj', camo],
-    flag: ['Arma', { tr: 'Türkiye', ua: 'Ukrayna', ru: 'Rusya', de: 'Almanya', us: 'ABD' }],
+  ['Uniform', {
+    camo: ['Camouflage', camo],
+    flag: ['Patch', { tr: 'Türkiye', ua: 'Ukraine', ru: 'Russia', de: 'Germany', us: 'USA' }],
   }],
-  ['Yüz', {
-    face: ['Yüz yapısı', { angular: 'Köşeli', narrow: 'İnce', wide: 'Geniş' }],
-    skin: ['Ten rengi', { olive: 'Buğday', light: 'Açık', tan: 'Esmer', dark: 'Koyu' }],
-    beard: ['Sakal', { short: 'Kirli sakal', full: 'Tam sakal', none: 'Tıraşlı' }],
-    mask: ['Maske', { open: 'Yüz açık', hood: 'Balaklava', gaiter: 'Boyunluk' }],
-    glasses: ['Balistik gözlük', { none: 'Yok', clear: 'Şeffaf', black: 'Siyah', yellow: 'Sarı' }],
+  ['Face', {
+    face: ['Face shape', { angular: 'Angular', narrow: 'Narrow', wide: 'Wide' }],
+    skin: ['Skin tone', { olive: 'Olive', light: 'Light', tan: 'Tan', dark: 'Dark' }],
+    beard: ['Beard', { short: 'Stubble', full: 'Full beard', none: 'Clean shaven' }],
+    mask: ['Mask', { open: 'No mask', hood: 'Balaclava', gaiter: 'Neck gaiter' }],
+    glasses: ['Ballistic glasses', { none: 'None', clear: 'Clear', black: 'Black', yellow: 'Yellow' }],
   }],
-  ['Kask', {
-    helmet: ['Model', { fast: 'Yüksek kesim', patrol: 'Tam kesim', steel: 'Çelik' }],
-    cover: ['Kaplama', { match: 'Üniformayla aynı', plain: 'Düz haki', ...camo }],
-    accessory: ['Aksesuar', { mount: 'Gece görüş yuvası', lamp: 'Yan fener', none: 'Yok' }],
-    headset: ['Kulaklık', toggle],
+  ['Helmet', {
+    helmet: ['Model', { fast: 'High cut', patrol: 'Full cut', steel: 'Steel' }],
+    cover: ['Cover', { match: 'Match uniform', plain: 'Plain olive', ...camo }],
+    accessory: ['Accessory', { mount: 'Night vision mount', lamp: 'Side lamp', none: 'None' }],
+    headset: ['Headset', toggle],
   }],
-  ['Ekipman', {
-    vest: ['Taktik yelek', { olive: 'Haki', sand: 'Kum', black: 'Siyah', off: 'Yok' }],
-    pouches: ['Şarjör cepleri', { three: 'Üçlü', two: 'İkili', off: 'Yok' }],
-    gloves: ['Eldiven', { black: 'Siyah', sand: 'Kum', off: 'Yok' }],
-    knees: ['Dizlik', toggle], radio: ['Telsiz', toggle], pack: ['Operasyon çantası', toggle],
+  ['Gear', {
+    vest: ['Tactical vest', { olive: 'Olive', sand: 'Sand', black: 'Black', off: 'None' }],
+    pouches: ['Magazine pouches', { three: 'Triple', two: 'Double', off: 'None' }],
+    gloves: ['Gloves', { black: 'Black', sand: 'Sand', off: 'None' }],
+    knees: ['Knee pads', toggle], radio: ['Radio', toggle], pack: ['Field pack', toggle],
   }],
-  ['İzler', {
-    mud: ['Çamur', dirt], wet: ['Islaklık', { dry: 'Kuru', damp: 'Nemli', soaked: 'Sırılsıklam' }],
-    wear: ['Aşınma', dirt], blood: ['Kan', { none: 'Yok', light: 'Hafif', heavy: 'Yoğun' }],
-    bandage: ['Bandaj', { none: 'Yok', arm: 'Sol kol', leg: 'Sağ bacak', both: 'Kol ve bacak' }],
+  ['Wear', {
+    mud: ['Mud', dirt], wet: ['Wetness', { dry: 'Dry', damp: 'Damp', soaked: 'Soaked' }],
+    wear: ['Scuffs', dirt], blood: ['Blood', { none: 'None', light: 'Light', heavy: 'Heavy' }],
+    bandage: ['Bandage', { none: 'None', arm: 'Left arm', leg: 'Right leg', both: 'Arm and leg' }],
   }],
 ];
 const fields = Object.assign({}, ...sections.map(([, group]) => group));

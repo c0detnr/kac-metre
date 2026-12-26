@@ -59,7 +59,7 @@ export function createHud(root, onPad) {
     /** Dron ekranı: kalan pil (sn) ve sinyal (0..1); null kapatır. */
     feed(battery, signal) {
       show(feed, battery !== null);
-      if (battery !== null) { text(feed, `PİL ${Math.max(0, Math.ceil(battery))}   SİNYAL ${Math.round(signal * 100)}`); flag(feed, 'low', battery < 5 || signal < 0.4); }
+      if (battery !== null) { text(feed, `BATTERY ${Math.max(0, Math.ceil(battery))}   SIGNAL ${Math.round(signal * 100)}`); flag(feed, 'low', battery < 5 || signal < 0.4); }
     },
     /** Yerdeki eşyanın üstündeki yazı (ekran oranı, kadraja sığar); boşsa kaybolur. */
     offer(line, x, y) {

@@ -55,6 +55,7 @@ const SOUNDS = {
   radio: { n: 1, at: 0.05, dur: 3.2 },
   music_death: { n: 1, loop: 1.2, dur: 8.2, stereo: true }, // kaydın gerisi sessiz
   music_tension: { n: 1, loop: 1.5, stereo: true },
+  music_menu: { n: 1, loop: 0.4, dur: 27.52, stereo: true }, // ritim 3 sn'lik: döngü tam 27 sn
   drone: { n: 2, loop: 0.15 },
   drone_body: { n: 1, loop: 0.3 },
   rain: { n: 1, loop: 0.4, stereo: true },
@@ -612,7 +613,31 @@ export function createAudio({ ctx = null, ambient = true, regions = false } = {}
     track = { name, src, amp };
   }
 
+  let lobby = null;
+  /** Menü müziği kendi bağlamında çalar: duraklayınca savaşın sesleri donar, müzik sürer. */
+  function menu(on) {
+    const Ctx = window.AudioContext || window.webkitAudioContext, buffer = bank?.music_menu.list[0];
+    if (!Ctx || !buffer || (!lobby && !on)) return;
+    if (!lobby) {
+      const c = new Ctx(), src = c.createBufferSource(), amp = c.createGain();
+      src.buffer = buffer; src.loop = true; amp.gain.value = 0;
+      src.connect(amp).connect(c.destination); src.start();
+      lobby = { c, amp, on, rest: 0 };
+      // Tarayıcı ilk tıklama ya da tuşa kadar sesi açmaz; menü tuşları yuttuğu için yakalama aşamasında dinlenir
+      const wake = () => { if (lobby.on && !document.hidden && c.state !== 'running') c.resume().catch(() => {}); };
+      for (const e of ['pointerdown', 'pointerup', 'keydown']) window.addEventListener(e, wake, { capture: true, passive: true });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) c.suspend().catch(() => {}); else wake(); });
+    }
+    const { c, amp } = lobby;
+    lobby.on = on;
+    clearTimeout(lobby.rest);
+    if (on) c.resume().catch(() => {}); else lobby.rest = setTimeout(() => c.suspend().catch(() => {}), 2500);
+    amp.gain.cancelScheduledValues(c.currentTime);
+    amp.gain.setTargetAtTime(on ? 0.65 : 0, c.currentTime, on ? 0.8 : 0.4);
+  }
+
   return {
+    menu,
     pause(on) {
       paused = on;
       if (!ctx || offline) return;

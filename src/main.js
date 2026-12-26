@@ -26,7 +26,7 @@ try {
     const tuning = panel(now);
     if (!game.held && !tuning) game.update(dt);
     game.draw();
-    menu(game.phase === 'title' && !tuning); // çizimden sonra: hedef köşesi bu karenin kamerasını okur
+    menu(game.phase === 'title' ? 'title' : game.paused ? 'pause' : null, tuning); // çizimden sonra: hedef köşesi bu karenin kamerasını okur
     if (game.phase === 'play') game.render.pace(ms);
   };
   const run = () => {
@@ -40,5 +40,5 @@ try {
   run();
 } catch (error) {
   console.error(error);
-  root.innerHTML = '<div class="card on"><p>Oyun açılamadı.</p><p class="small">Tarayıcının WebGL 2 desteği açık olmalı.</p></div>';
+  root.innerHTML = '<div class="card on"><p>The game couldn’t start.</p><p class="small">Your browser needs WebGL 2 turned on.</p></div>';
 }
