@@ -49,6 +49,7 @@ export function recoilImpulse(weapon, streak) {
 }
 export const START_GUN = 'm416';
 export const SWAP = 0.6; // silah değiştirme (sn)
+export const THROW = 0.9; // el bombası atma (sn); sürenin %60'ında elden çıkar
 export const CHECK = { out: 0.45, in: 0.4 }; // V: şarjörü çıkarma ve geri takma (sn)
 export const BLIND = 0.085; // kör ateşin dağılması (radyan)
 export const ENEMY = {

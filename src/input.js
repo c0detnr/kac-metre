@@ -9,7 +9,7 @@ const LOOK = { mouse: 0.0021, touch: 0.0052 }; // radyan/px
 const PRESS = { KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyR: 'reload', KeyE: 'use', Digit1: 'slot0', Digit2: 'slot1', Numpad1: 'slot0', Numpad2: 'slot1', Space: 'tap', Enter: 'tap' };
 
 // Serbest haritada A/D siper değil yön demektir; Space sipere geçer.
-const FREE_PRESS = { ...PRESS, KeyA: undefined, KeyD: undefined, ArrowLeft: undefined, ArrowRight: undefined, Space: 'cover', KeyC: 'crouch', KeyM: 'map', KeyT: 'torch', Digit3: 'drone', Numpad3: 'drone', Digit0: 'ghost', Numpad0: 'ghost' };
+const FREE_PRESS = { ...PRESS, KeyA: undefined, KeyD: undefined, ArrowLeft: undefined, ArrowRight: undefined, Space: 'cover', KeyC: 'crouch', KeyM: 'map', KeyT: 'torch', KeyG: 'grenade', Digit3: 'drone', Numpad3: 'drone', Digit0: 'ghost', Numpad0: 'ghost' };
 const MOVE = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', ShiftLeft: 'shift', ShiftRight: 'shift' };
 
 export function createControls({ free = false } = {}) {

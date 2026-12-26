@@ -48,6 +48,21 @@ test('bomba oyuncunun derinliğinde elle alınır, sesi bakışa göre yandan ge
   assert.equal(threats.reach({ x: 0, y: 0 }), null);
 });
 
+test('oyuncunun bombası düştüğü yerde, arada duvar varsa duvarda patlar', async () => {
+  const { createSpace } = await import('./body.js'), noop = () => {}, me = { x: 0, y: 0, z: 0, yaw: 0 };
+  const land = (solids) => {
+    let blast = null;
+    const space = createSpace({ solids, bounds: { x0: -50, x1: 50, z0: -50, z1: 50 } });
+    const threats = createThreats({ scene: new THREE.Scene(), space, groundY: () => 0, fx: {}, render: {}, audio: { impact: noop }, onBlast: (pos, kind, own) => { blast = { z: pos.z, kind, own }; } });
+    threats.toss(new THREE.Vector3(0, 1.5, 0), 0, -20, true);
+    for (let t = 0; t < 4 && !blast; t += 1 / 30) threats.update(1 / 30, t, me);
+    return blast;
+  };
+  const open = land([]), wall = land([{ x: 0, z: -10, hw: 5, hd: 0.15, rot: 0, y0: 0, y1: 11, material: 'concrete' }]);
+  assert.ok(open.kind === 'grenade' && open.own && Math.abs(open.z + 20) < 0.5, `${open.z}`);
+  assert.ok(wall.z > -9.9 && wall.z < -9, `${wall.z}`);
+});
+
 test('dron binanın içinden geçmez, bombası çatıda patlar', async () => {
   const { createSpace } = await import('./body.js');
   const bounds = { x0: -90, x1: 90, z0: -90, z1: 90 }, wall = (x, z, hw, hd, y0, y1) => ({ x, z, hw, hd, rot: 0, y0, y1, material: 'concrete' });

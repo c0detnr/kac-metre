@@ -12,7 +12,7 @@ try {
   const wardrobe = createWardrobe(game);
   const panel = createPanel(game,document.querySelector('canvas'),wardrobe);
   const intro = document.querySelector('#intro');
-  if (free) document.querySelector('#keys').innerHTML = '<b>W A S D</b> Yürü　 <b>Shift</b> Koş　 <b>Space</b> Sipere geç　 <b>Sağ tuş</b> Nişan　 <b>C</b> Çömel　 <b>1 2 3</b> Tüfek, RPG, dron　 <b>R</b> Şarjör değiştir　 <b>V basılı</b> Şarjöre bak　 <b>T</b> Fener　 <b>M</b> Harita　 <b>P</b> Saha ayarları';
+  if (free) document.querySelector('#keys').innerHTML = '<b>W A S D</b> Yürü　 <b>Shift</b> Koş　 <b>Space</b> Sipere geç　 <b>Sağ tuş</b> Nişan　 <b>C</b> Çömel　 <b>1 2 3</b> Tüfek, RPG, dron　 <b>R</b> Şarjör değiştir　 <b>V basılı</b> Şarjöre bak　 <b>G</b> El bombası　 <b>T</b> Fener　 <b>M</b> Harita　 <b>P</b> Saha ayarları';
   document.querySelector('#location').textContent = game.map.name.toLocaleUpperCase('tr');
   document.querySelector('#start').textContent = matchMedia('(pointer:coarse)').matches ? 'Başlamak için dokun' : 'Başlamak için tıkla';
   let last = 0, frame = 0;

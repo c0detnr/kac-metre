@@ -25,7 +25,7 @@ import { createTempo, spawnPoint } from './tempo.js';
 import { FPV, createFlight } from './drone.js';
 import { createDrop, footprint, forecast } from './drop.js';
 import {
-  ALLY, BLASTS, BLIND, CHECK, DOWN, ENEMY, FREE, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, SWAP, TIMES, WEAPONS, WEATHERS,
+  ALLY, BLASTS, BLIND, CHECK, DOWN, ENEMY, FREE, OPTICS, PLAYER, PROP_HP, SIGHTED, SOLDIERS, SWAP, THROW, TIMES, WEAPONS, WEATHERS,
   blastHits, clamp, createBag, createLoadout, lerp, parseForce, passDistance, range, recoilImpulse, trace,
 } from './rules.js';
 
@@ -289,7 +289,7 @@ export function createRoam(canvas, hudRoot) {
     p = {
       zoom: 1, scope: false, open: 0, hits: 0, hurt: 0, stagger: 0, tired: 0, kills: 0,
       vx: 0, vz: 0, speed: 0, steps: soldier.steps, low: false, hold: null, out: 0, heading: yaw, alert: 0,
-      cool: 0, streak: 0, bloom: 0, busy: 0, busyWith: null, clicked: false, seated: false, look: 0, looked: false, // look: şarjör ne kadar elde (0..1) · looked: V bırakılmadan yeniden çıkmaz
+      cool: 0, streak: 0, bloom: 0, busy: 0, busyWith: null, clicked: false, seated: false, thrown: false, look: 0, looked: false, // look: şarjör ne kadar elde (0..1) · looked: V bırakılmadan yeniden çıkmaz
       yaw, pitch: 0, kickYaw: 0, kickPitch: 0, pose: 0, hole: null, check: 0, blocked: false, onEnemy: false,
       calm: 0, dread: 0, down: null, grace: 0, torch: false, drones: 1, refit: 0, // calm: son isabetten beri · down: yerde, yardım bekliyor · refit: yeni drona kalan
     };
@@ -669,7 +669,18 @@ export function createRoam(canvas, hudRoot) {
   function use() {
     const g = threats.reach(me);
     if (!g) return;
-    threats.drop(g); soldier.throwGrenade(0.5); learned('grenade');
+    threats.drop(g); soldier.throwGrenade(0.5); learned('grenade'); fling();
+  }
+  /** G: el bombası. Sayısı sınırsız; atış sürerken ateş edilmez, o sırada yere düşerse bomba elden çıkmaz. */
+  function throwGrenade() {
+    if (p.busy > 0 || p.look || p.stagger > 0) return;
+    from.set(me.x, me.y + 1.5, me.z); to.set(me.x + Math.sin(p.yaw) * 1.6, me.y + 1.5, me.z - Math.cos(p.yaw) * 1.6);
+    if (space.raycast(from, to, { covers: true })) { hud.hint('Önün kapalı.', 1.5); return; } // duvardan ayağının dibine dönmesin
+    if (!soldier.throwGrenade(THROW)) return;
+    p.thrown = false; work('grenade', THROW); audio.swap();
+  }
+  /** Bomba elden çıkar, bakılan yere gider. */
+  function fling() {
     from.set(me.x, me.y + 1.5, me.z);
     const d = clamp(Math.hypot(aim.x - me.x, aim.z - me.z), 9, 32);
     threats.toss(from, me.x + Math.sin(p.yaw) * d, me.z - Math.cos(p.yaw) * d, true);
@@ -801,6 +812,7 @@ export function createRoam(canvas, hudRoot) {
       else if (name === 'crouch') { if (!p.hold) p.low = !p.low; }
       else if (name === 'reload') reload();
       else if (name === 'use') use();
+      else if (name === 'grenade') throwGrenade();
       else if (name === 'swap' || (name === 'slot0' && gear.held) || (name === 'slot1' && !gear.held)) swap();
     }
     p.yaw += controls.look.yaw / p.zoom;
@@ -814,6 +826,7 @@ export function createRoam(canvas, hudRoot) {
     if (p.busy > 0) {
       p.busy -= dt;
       if (p.busyWith === 'reload' && p.busy <= WEAPONS[gear.gun.weapon].reload * (1 - SEAT)) seatMag();
+      if (p.busyWith === 'grenade' && !p.thrown && p.busy <= THROW * 0.4) { p.thrown = true; fling(); }
       if (p.busy <= 0) finish();
     }
     inspect(dt, now);
